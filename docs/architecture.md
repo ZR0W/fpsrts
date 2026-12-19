@@ -20,6 +20,7 @@ The server runs the game 30 times a second and sends each player their own view 
 - **Map:** write another `MapDef` in `shared/map.ts`; `tests/terrain.test.ts` checks that every house and point can be reached. The room and the page both use `CROSSROADS` directly today, so choosing between maps needs a lobby setting sent in the room state.
 - **Computer commander:** `sim/ai.ts` gives orders through the same calls as a person. Each kind of squad has its own routine, and `STYLE` holds the personalities as numbers: to add one, add a row there and a name to `AI_STYLES` in `shared/defs.ts`. For heavy planning, run it in a `worker_threads` worker and apply its orders when they arrive, so the 30-a-second loop never waits.
 - **Models, textures, sounds:** put files in `client/public/`; they are served under `/files/`. Load models with three.js's `GLTFLoader` (`three/addons/loaders/GLTFLoader.js`) inside `Stage.warmUp()`, which finishes before the match starts, and return them from `man()` and `jeep()` in `client/gfx/units.ts`.
+- **Drawing many things:** units are never in the scene themselves. `Crowd` in `client/gfx/units.ts` collects their parts each frame and draws every copy of a shape at once, so reuse shapes from `GEO`: each different geometry is one more draw (two with its shadow). Smoke, dust, flashes and flames go through `Puffs` in `client/gfx/fx.ts`; don't add a sprite or mesh per effect.
 - **Message format:** change `shared/protocol.ts` and raise `PROTOCOL`, so an old open tab is told to reload.
 
 ## Measuring
@@ -27,5 +28,7 @@ The server runs the game 30 times a second and sends each player their own view 
 `shared/probe.ts` is a stopwatch that the server and the page share. `sim/` never reads a clock: the server hands its probe to the game, and `step()` calls `lap('name')` after each part. To measure something new, add a `lap` or `add` call; new server parts show up in the report by themselves, and new page parts also need a name in `PERF_PARTS`.
 
 `server/perf.ts` writes one line of JSON every 5 seconds to `logs/`, plus a line for each tick over 20 ms with what it was made of. Pages send their own numbers in `perf` and `loadinfo` messages, checked like any other message. `server/report.ts` turns the lines into tables and findings; its limits for "fine" and "at its limit" are at each `findings.push`.
+
+`npm run bench -- <name>` draws the same five scenes in one window, with up to 24 squads, and saves pictures of every unit. Add `--against <older name>` to compare with an earlier run, or `--screen` to keep to the screen's refresh rate, as players see it. Close other programs first.
 
 There is no bundler: `scripts/build.ts` strips the types and copies files. The browser may import only `three`, `three/addons/...` and our own files; anything else fails the build.
