@@ -206,7 +206,7 @@ export class Room {
     if (m.t === 'build') { const why = g.queueBuild(me.team, m.type); if (why) this.note(p, why); }
     else if (m.t === 'cancel') g.cancelBuild(me.team, m.i);
     else if (m.t === 'reinf') { let any = false; for (const q of mine(m.ids)) while (g.reinforce(q)) any = true; if (!any) this.note(p, 'Reinforce: the squad must be inside the HQ zone (30 MP per man)'); }
-    else if (m.t === 'mark') { if (++c.marks > 4) return; g.teams[me.team].ping = { x: m.x, z: m.z, color: p.color, until: g.t + PING_TIME }; g.events.push({ e: 'mark', x: m.x, z: m.z, name: p.name, color: p.color, team: me.team, spot: false }); }
+    else if (m.t === 'mark') { if (++c.marks > 4) return; g.teams[me.team].ping = { x: m.x, z: m.z, color: p.color, until: g.t + PING_TIME }; g.events.push({ e: 'mark', x: m.x, z: m.z, name: p.name, color: p.color, team: me.team, spot: false, what: '' }); }
     else if (m.t === 'strike') { const why = g.airstrike(me.team, m.x, m.z, m.dir); if (why) this.note(p, why); }
     else if (m.t === 'order') {
       const sqs = mine(m.ids), foe = m.target ? g.squads.find(q => q.id === m.target && q.alive && q.team !== me.team && q.men.some(s => g.vis[me.team].has(s))) : undefined;

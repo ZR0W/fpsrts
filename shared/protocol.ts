@@ -6,7 +6,7 @@ import { BTN_ALL, type Cmd, type Ctl } from './control.ts';
 import type { Summary } from './probe.ts';
 import type { Vec2, Vec3 } from './world.ts';
 
-export const PROTOCOL = 6;
+export const PROTOCOL = 7;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -105,7 +105,7 @@ export type GameEvent =
   | { e: 'hurt'; player: number; d: number; x: number; z: number }
   | { e: 'hit'; player: number; kill: boolean }
   /** `spot`: an officer pointing something out to the commander, rather than the commander to the officers */
-  | { e: 'mark'; x: number; z: number; name: string; color: number; team: Team; spot: boolean };
+  | { e: 'mark'; x: number; z: number; name: string; color: number; team: Team; spot: boolean; /** what was spotted, or '' for open ground */ what: string };
 
 export interface SquadInfo {
   id: number; type: SquadType; n: number; hp: number; x: number; z: number; o: string; path: number[]; q: number[]; nq: number;
@@ -122,7 +122,7 @@ export interface SlowInfo {
   /** a cheat: fog of war switched off */ reveal: boolean;
   /** which walls are gone (World.broken) */ broken: string;
   mates: { id: number; ent: number; up: boolean }[];
-  cmd: { mp: number; inc: number; queue: SquadType[]; prod: number; tickets: [number, number]; /** seconds until the next airstrike */ strike: number; squads: SquadInfo[]; /** what officers have pointed out through binoculars; id: which player */ spots: { id: number; x: number; z: number; color: number }[] } | null;
+  cmd: { mp: number; inc: number; queue: SquadType[]; prod: number; tickets: [number, number]; /** seconds until the next airstrike */ strike: number; squads: SquadInfo[]; /** what officers have pointed out through binoculars; id: which player */ spots: { id: number; x: number; z: number; color: number; what: string }[] } | null;
 }
 export interface SnapHead { T: number; view: 'cmd' | 'field' | 'spec'; team: Team; me: SelfInfo | null; slow?: SlowInfo; ev: GameEvent[] }
 export interface Ent {

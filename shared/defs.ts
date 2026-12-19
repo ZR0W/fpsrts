@@ -55,6 +55,9 @@ export const WEAP: Record<WeaponKey, WeaponDef> = {
   binoc: { name: 'Binoculars', range: 0, dmg: 0, rof: 1, acc: 0, mag: 0, reload: 0, spread: 0, kick: 0, auto: false, supp: 0, scope: [3, 10] },
 };
 
+const UNIT: Partial<Record<WeaponKey, string>> = { hmg: 'heavy MG', mortar: 'mortar', sniper: 'sniper', bazooka: 'bazooka', jeepmg: 'Jeep', cannon: 'Tank' };
+/** what to call a man or vehicle, going by his weapon */
+export const unitName = (w: WeaponKey) => UNIT[w] ?? 'rifleman';
 /** how far a soldier reveals the map for the commander */
 export const sightOf = (w: WeaponKey) => (w === 'sniper' ? 70 : SIGHT);
 /** a retreating squad runs this much faster than its usual pace, however hard it is being shot at */

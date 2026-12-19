@@ -1,6 +1,6 @@
 // The officer's first-person view. Your own movement runs here immediately, using the same code as the server; each
 // snapshot then replaces it with the server's version plus whatever you've done since, so the two can't drift apart.
-import { CAP_R, clamp, COLORS, kitOf, lerp, SPOT_RANGE, TAU, TYPES, vehicleOf, WEAP, wrapA, type WeaponKey } from '../shared/defs.ts';
+import { CAP_R, clamp, COLORS, kitOf, lerp, SPOT_RANGE, TAU, TYPES, unitName, vehicleOf, WEAP, wrapA, type WeaponKey } from '../shared/defs.ts';
 import { afterShot, aimDir, BTN, CMD_DT, eyeHeight, mortarAim, spreadOf, stepControl, type Cmd, type Ctl } from '../shared/control.ts';
 import type { SelfInfo } from '../shared/protocol.ts';
 import { rayPost } from '../shared/world.ts';
@@ -11,7 +11,6 @@ import type { Match } from './match.ts';
 import { $, el, prefs, show, text, toast, typing } from './ui.ts';
 
 const SLOT_NAME: Partial<Record<WeaponKey, string>> = { pistol: 'Pistol', smg: 'SMG', binoc: 'Binoculars', rifle: 'Rifle' };
-const MAN: Partial<Record<WeaponKey, string>> = { hmg: 'heavy MG', mortar: 'mortar', sniper: 'sniper', bazooka: 'bazooka', jeepmg: 'Jeep', cannon: 'Tank' };
 const COVER: Record<string, [string, string]> = { house: ['house', 'Building'], '': ['open', 'No cover'], grass: ['grass', 'Tall grass'], wall: ['wall', 'Low wall'], vehicle: ['vehicle', 'Vehicle'] };
 
 export class Field {
@@ -110,7 +109,7 @@ export class Field {
     if (b) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, hq = [0, 1].find(i => W.inHQ(x, z, i)); name = b.hedge ? 'Tank trap' : b.house >= 0 ? (b.low ? 'Window' : 'House') : b.low ? 'Low wall' : hq === undefined ? 'House' : hq === this.m.team ? 'Your HQ' : 'Enemy HQ'; }
     for (const p of W.map.points) { const k = rayPost(o, d, p.x, p.z, 0.5, p.vp ? 8 : 6, W.ground(p.x, p.z)); if (k >= 0 && k < t) { t = k; name = 'Flag'; } }
     for (const e of this.m.ents) { // a little generous, so a distant man isn't hard to pick out
-      if (!e.alive || e.id === this.me?.ent) continue; const V = vehicleOf(e.w), more = Math.hypot(e.x - o.x, e.z - o.z) * 0.004, k = rayPost(o, d, e.x, e.z, (V?.hitR ?? 0.4) + more, (V?.h ?? 1.9) + more, W.ground(e.x, e.z)); if (k >= 0 && k < t + 0.5) { t = k; name = `${e.team === this.m.team ? 'Friendly' : 'ENEMY'} ${MAN[e.w] ?? 'rifleman'}`; }
+      if (!e.alive || e.id === this.me?.ent) continue; const V = vehicleOf(e.w), more = Math.hypot(e.x - o.x, e.z - o.z) * 0.004, k = rayPost(o, d, e.x, e.z, (V?.hitR ?? 0.4) + more, (V?.h ?? 1.9) + more, W.ground(e.x, e.z)); if (k >= 0 && k < t + 0.5) { t = k; name = `${e.team === this.m.team ? 'Friendly' : 'ENEMY'} ${unitName(e.w)}`; }
     }
     if (!name) return null; const x = o.x + d.x * t, z = o.z + d.z * t, near = W.map.points.find(p => Math.hypot(p.x - x, p.z - z) < 20); return { text: `${name}${near ? ` · ${near.name}` : ''} · ${Math.round(t)} m`, x, z };
   }

@@ -34,6 +34,12 @@ test('a retreating squad runs, however hard it is being shot at', () => {
   const walk = pace('move', 0), run2 = pace('retreat', 2.5); assert.ok(Math.abs(walk - TYPES.rifle.speed) < 0.2, `walks ${walk}`); assert.ok(Math.abs(run2 - walk * RETREAT_SPEED) < 0.2, `runs ${run2}`); assert.ok(Math.abs(pace('move', 2.5) - walk / 2) < 0.2, 'suppression still slows everyone else');
   const g = quiet(), q = g.spawnSquad(0, 'rifle', 0, 0), shown = () => viewFor(g, g.players.get(1)!, true).head.slow!.cmd!.squads.find(x => x.id === q.id)!.supp; q.supp = 2.5; g.step(DT); assert.ok(shown()); g.order(q, 'retreat'); g.step(DT); assert.ok(!shown()); g.order(q, 'stop'); g.step(DT); assert.ok(shown(), 'calling off the retreat does not shake it off');
 });
+test('a ping names an enemy the officer can see, and never one he cannot', () => {
+  const g = quiet(), p = g.players.get(2)!, at = (x: number, z: number) => { g.spot(p, x, z); return g.teams[0].spots.get(2)!.what; }; p.c.wpn = 'binoc';
+  const tank = g.spawnSquad(1, 'tank', p.ent!.x + 30, p.ent!.z).men[0]; p.seen.clear(); p.viewTime = g.t;
+  assert.notEqual(at(tank.x - 1.9, tank.z), 'enemy Tank', 'not seen yet'); p.seen.set(tank.id, g.t); assert.equal(at(tank.x - 1.9, tank.z), 'enemy Tank'); assert.notEqual(at(tank.x - 8, tank.z), 'enemy Tank', 'too far from it');
+  const q = g.points[0]; assert.equal(at(q.x, q.z), q.name);
+});
 test('the computer refills a worn squad at HQ before sending it out', () => {
   const g = quiet([OFF]), q = g.squadsOf(0)[0]; q.men.slice(1).forEach(m => g.kill(m)); q.cx = -50; q.men[0].x = -50; g.teams[0].mp = 0; g.teams[0].bonus = 0; g.freezeAI = false; run(g, 25); assert.ok(world.inHQ(q.px, q.pz, 0)); assert.equal(aliveMen(q).length, 1); run(g, 10); assert.ok(world.inHQ(q.px, q.pz, 0), 'waits');
   g.teams[0].mp = 200; run(g, 2); assert.equal(aliveMen(q).length, 5); run(g, 12); assert.ok(!world.inHQ(q.px, q.pz, 0), 'back to the front');
