@@ -1,0 +1,161 @@
+// Everything that crosses the network. Clients send small JSON messages, which parseClient() checks field by field;
+// nothing a client sends is trusted or passed on unchecked. The server answers with JSON, plus a compact binary
+// snapshot of the battlefield 20 times a second.
+import { clamp, SQUAD_KEYS, STYLE_CHOICES, TICKET_OPTIONS, WEAPON_KEYS, wrapA, type Difficulty, type StyleChoice, type SquadType, type Team, type WeaponKey } from './defs.ts';
+import { BTN_ALL, type Cmd, type Ctl } from './control.ts';
+import type { Summary } from './probe.ts';
+import type { Vec2, Vec3 } from './world.ts';
+
+export const PROTOCOL = 5;
+export const MAX_MESSAGE = 4096; // bytes a client may send at once
+export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
+
+// ---------- client → server ----------
+export type Role = 'commander' | 'officer' | 'spectator';
+export type DebugKey = 'ally' | 'foe' | 'reveal' | 'freeze' | 'enemy';
+export type ClientMsg =
+  | { t: 'hello'; v: number; name: string; host: string; token: string; takeover: boolean }
+  | { t: 'set'; name?: string; team?: Team; role?: Role; color?: number; ready?: boolean }
+  | { t: 'cfg'; difficulty?: Difficulty; style?: StyleChoice; tickets?: number; locked?: boolean; cheats?: boolean }
+  | { t: 'start'; sandbox: boolean } | { t: 'end' } | { t: 'lobby' } | { t: 'pause'; on: boolean } | { t: 'kick'; id: number }
+  | { t: 'chat'; text: string } | { t: 'loaded' } | { t: 'ping'; n: number } | { t: 'leave' }
+  | { t: 'in'; rt: number; c: Cmd[] }
+  | { t: 'order'; ids: number[]; k: 'move' | 'amove' | 'stop' | 'retreat'; x: number; z: number; target: number; q: boolean }
+  | { t: 'build'; type: SquadType } | { t: 'cancel'; i: number } | { t: 'reinf'; ids: number[] } | { t: 'mark'; x: number; z: number } | { t: 'strike'; x: number; z: number; dir: number }
+  | { t: 'view' } | { t: 'debug'; k: DebugKey }
+  /** every 5 s of a match, for the performance log: how this page is doing. gpu: ms a frame, -1 if the browser won't say */
+  | { t: 'perf'; view: 'cmd' | 'field' | 'spec'; parts: Partial<Record<PerfPart, Summary>>; gpu: number; calls: number; tris: number; heapMB: number; ping: number }
+  /** once per page load: milliseconds for each step, and what it runs on */
+  | { t: 'loadinfo'; ms: Record<'download' | 'world' | 'scene' | 'warm', number>; files: number; kb: number; gpu: string; w: number; h: number; low: boolean };
+/** gap: time between frames. js: our own work in a frame, made up of the parts after it. snapgap: time between snapshots arriving */
+export const PERF_PARTS = ['gap', 'js', 'snapgap', 'decode', 'interpolate', 'control', 'fog', 'units', 'effects', 'scenery', 'labels', 'render', 'hud'] as const;
+export type PerfPart = (typeof PERF_PARTS)[number];
+
+const num = (v: unknown, lo: number, hi: number): number => { if (typeof v !== 'number' || !Number.isFinite(v)) throw 0; return clamp(v, lo, hi); };
+const int = (v: unknown, lo: number, hi: number): number => { if (!Number.isInteger(v) || (v as number) < lo || (v as number) > hi) throw 0; return v as number; };
+const bool = (v: unknown): boolean => { if (typeof v !== 'boolean') throw 0; return v; };
+const str = (v: unknown, max: number): string => { if (typeof v !== 'string' || v.length > max * 4) throw 0; return cleanText(v, max); };
+const oneOf = <T>(v: unknown, list: readonly T[]): T => { if (!list.includes(v as T)) throw 0; return v as T; };
+const ids = (v: unknown): number[] => { if (!Array.isArray(v) || v.length > 16) throw 0; return v.map(i => int(i, 0, 65535)); };
+const opt = <T>(v: unknown, f: (v: unknown) => T): T | undefined => (v === undefined ? undefined : f(v));
+/** drop control, zero-width and text-direction characters, collapse spaces, and cut to length without splitting an emoji */
+export const cleanText = (s: string, max: number) => [...s.replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cs}\u2028\u2029]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim();
+
+export function parseClient(raw: string): ClientMsg | null {
+  try {
+    const m = JSON.parse(raw) as Record<string, unknown>; if (typeof m !== 'object' || m === null) return null;
+    switch (m.t) {
+      case 'hello': return { t: 'hello', v: int(m.v, 0, 1e6), name: str(m.name, 16), host: str(m.host, 64), token: str(m.token, 64), takeover: bool(m.takeover) };
+      case 'set': return { t: 'set', name: opt(m.name, v => str(v, 16)), team: opt(m.team, v => oneOf(v, [0, 1] as const)), role: opt(m.role, v => oneOf(v, ['commander', 'officer', 'spectator'] as const)), color: opt(m.color, v => int(v, 0, 7)), ready: opt(m.ready, bool) };
+      case 'cfg': return { t: 'cfg', difficulty: opt(m.difficulty, v => oneOf(v, ['easy', 'normal', 'hard'] as const)), style: opt(m.style, v => oneOf(v, STYLE_CHOICES)), tickets: opt(m.tickets, v => oneOf(v, TICKET_OPTIONS)), locked: opt(m.locked, bool), cheats: opt(m.cheats, bool) };
+      case 'start': return { t: 'start', sandbox: bool(m.sandbox) };
+      case 'pause': return { t: 'pause', on: bool(m.on) };
+      case 'kick': return { t: 'kick', id: int(m.id, 0, 65535) };
+      case 'chat': { const text = str(m.text, 160); return text ? { t: 'chat', text } : null; }
+      case 'end': case 'lobby': case 'loaded': case 'view': case 'leave': return { t: m.t };
+      case 'ping': return { t: 'ping', n: num(m.n, 0, 1e12) };
+      case 'in': {
+        if (!Array.isArray(m.c) || m.c.length > 30) return null;
+        return { t: 'in', rt: num(m.rt, 0, 1e7), c: m.c.map((c: unknown) => { if (!Array.isArray(c) || c.length !== 4) throw 0; return { s: int(c[0], 1, 4e9), b: int(c[1], 0, BTN_ALL), y: wrapA(num(c[2], -1e4, 1e4)), p: num(c[3], -1.5, 1.5) }; }) };
+      }
+      case 'order': return { t: 'order', ids: ids(m.ids), k: oneOf(m.k, ['move', 'amove', 'stop', 'retreat'] as const), x: num(m.x, -1e3, 1e3), z: num(m.z, -1e3, 1e3), target: int(m.target, 0, 65535), q: bool(m.q) };
+      case 'build': return { t: 'build', type: oneOf(m.type, SQUAD_KEYS) };
+      case 'cancel': return { t: 'cancel', i: int(m.i, 0, 4) };
+      case 'reinf': return { t: 'reinf', ids: ids(m.ids) };
+      case 'mark': return { t: 'mark', x: num(m.x, -1e3, 1e3), z: num(m.z, -1e3, 1e3) };
+      case 'strike': return { t: 'strike', x: num(m.x, -1e3, 1e3), z: num(m.z, -1e3, 1e3), dir: wrapA(num(m.dir, -10, 10)) };
+      case 'debug': return { t: 'debug', k: oneOf(m.k, ['ally', 'foe', 'reveal', 'freeze', 'enemy'] as const) };
+      case 'perf': {
+        const given = m.parts as Record<string, unknown>, parts: Partial<Record<PerfPart, Summary>> = {}; if (typeof given !== 'object' || given === null) return null;
+        for (const k of PERF_PARTS) { const v = given[k]; if (v === undefined) continue; if (!Array.isArray(v) || v.length !== 6) return null; parts[k] = v.map(x => num(x, 0, 1e6)) as Summary; }
+        return { t: 'perf', view: oneOf(m.view, ['cmd', 'field', 'spec'] as const), parts, gpu: num(m.gpu, -1, 1e4), calls: num(m.calls, 0, 1e6), tris: num(m.tris, 0, 1e9), heapMB: num(m.heapMB, 0, 1e5), ping: num(m.ping, 0, 1e5) };
+      }
+      case 'loadinfo': { const v = (m.ms ?? {}) as Record<string, unknown>, ms = (k: string) => num(v[k], 0, 1e6); return { t: 'loadinfo', ms: { download: ms('download'), world: ms('world'), scene: ms('scene'), warm: ms('warm') }, files: int(m.files, 0, 1e4), kb: num(m.kb, 0, 1e7), gpu: str(m.gpu, 120), w: int(m.w, 0, 1e5), h: int(m.h, 0, 1e5), low: bool(m.low) }; }
+      default: return null;
+    }
+  } catch { return null; }
+}
+
+// ---------- server → client ----------
+export type Phase = 'lobby' | 'loading' | 'countdown' | 'playing' | 'results';
+export interface LobbyPlayer { id: number; name: string; team: Team; role: Role; color: number; ready: boolean; connected: boolean; host: boolean; inMatch: boolean }
+export interface ResultRow { name: string; team: Team; role: Role; color: number; kills: number; deaths: number }
+export interface RoomState {
+  t: 'room'; phase: Phase; you: number; locked: boolean; difficulty: Difficulty; style: StyleChoice; tickets: number; sandbox: boolean; cheats: boolean;
+  paused: '' | 'host' | 'hostgone'; count: number; players: LobbyPlayer[];
+  results: { winner: Team | null; time: number; tickets: [number, number]; rows: ResultRow[] } | null;
+}
+export type ServerMsg =
+  | RoomState
+  | { t: 'welcome'; token: string; you: number }
+  | { t: 'denied'; why: string; form: boolean }
+  | { t: 'chat'; from: string; color: number; text: string; team: boolean }
+  | { t: 'note'; text: string }
+  | { t: 'pong'; n: number };
+
+/** things that happen at a moment; `player` / `team` limit who may hear of them */
+export type GameEvent =
+  | { e: 'shot'; src: number; a: Vec3; b: Vec3; team: Team; big: boolean; hit: boolean; dust: boolean }
+  | { e: 'shell'; src: number; a: Vec2; b: Vec2; T: number; apex: number; team: Team }
+  | { e: 'proj'; id: number; src: number; a: Vec3; d: Vec3; v: number; team: Team; w: WeaponKey }
+  | { e: 'boom'; x: number; z: number; k: number; fire: boolean; /** the projectile that ends here */ id?: number }
+  /** an airstrike was called: bombs fall in T seconds, flying towards `dir` */
+  | { e: 'strike'; x: number; z: number; dir: number; T: number; team: Team }
+  | { e: 'msg'; text: string; team?: Team; player?: number }
+  | { e: 'hurt'; player: number; d: number; x: number; z: number }
+  | { e: 'hit'; player: number; kill: boolean }
+  | { e: 'mark'; x: number; z: number; name: string; color: number; team: Team };
+
+export interface SquadInfo {
+  id: number; type: SquadType; n: number; hp: number; x: number; z: number; o: string; path: number[]; q: number[]; nq: number;
+  supp: boolean; setup: boolean; moving: boolean; cov: string; rep: boolean; lead: number; hq: boolean;
+}
+export interface SelfInfo {
+  ent: number; hp: number; dead: boolean; wait: number; ep: number; seq: number; c: Ctl; supp: boolean; cov: string; hq: boolean; rep: boolean;
+  sq: { type: SquadType; n: number; lead: boolean; state: 'hold' | 'follow' | 'fight'; hp: number[] } | null; near: SquadType | null;
+}
+/** refreshed a few times a second rather than in every snapshot */
+export interface SlowInfo {
+  points: { own: -1 | Team; prog: number; con: boolean }[];
+  /** the commander's latest ping, while it lasts */ ping: { x: number; z: number; color: number } | null;
+  /** a cheat: fog of war switched off */ reveal: boolean;
+  /** which walls are gone (World.broken) */ broken: string;
+  mates: { id: number; ent: number; up: boolean }[];
+  cmd: { mp: number; inc: number; queue: SquadType[]; prod: number; tickets: [number, number]; /** seconds until the next airstrike */ strike: number; squads: SquadInfo[] } | null;
+}
+export interface SnapHead { T: number; view: 'cmd' | 'field' | 'spec'; team: Team; me: SelfInfo | null; slow?: SlowInfo; ev: GameEvent[] }
+export interface Ent {
+  id: number; sq: number; x: number; z: number; yaw: number; tyaw: number; hp: number; color: number; w: WeaponKey; team: Team;
+  alive: boolean; moving: boolean; officer: boolean; up: boolean; player: boolean;
+}
+export interface Snapshot { head: SnapHead; ents: Ent[] }
+
+/** bytes for one soldier or vehicle */
+export const ENT = 16;
+const ANG = 10000, POS = 150; // 16-bit positions: steps of 7 mm, up to 218 m from the centre
+const F = { ALIVE: 1, MOVING: 2, OFFICER: 4, UP: 8, PLAYER: 16, TEAM: 32 };
+const encoder = new TextEncoder(), decoder = new TextDecoder();
+
+export function encodeSnapshot(s: Snapshot): Uint8Array<ArrayBuffer> {
+  const j = encoder.encode(JSON.stringify(s.head)), out = new Uint8Array(4 + j.length + s.ents.length * ENT), d = new DataView(out.buffer);
+  d.setUint32(0, j.length); out.set(j, 4); let o = 4 + j.length;
+  for (const e of s.ents) {
+    d.setUint16(o, e.id); d.setUint16(o + 2, e.sq); d.setInt16(o + 4, Math.round(e.x * POS)); d.setInt16(o + 6, Math.round(e.z * POS));
+    d.setInt16(o + 8, Math.round(wrapA(e.yaw) * ANG)); d.setInt16(o + 10, Math.round(wrapA(e.tyaw) * ANG));
+    d.setUint8(o + 12, e.hp > 0 ? Math.max(1, Math.round(clamp(e.hp, 0, 1) * 255)) : 0); d.setUint8(o + 13, e.color); d.setUint8(o + 14, WEAPON_KEYS.indexOf(e.w));
+    d.setUint8(o + 15, (e.alive ? F.ALIVE : 0) | (e.moving ? F.MOVING : 0) | (e.officer ? F.OFFICER : 0) | (e.up ? F.UP : 0) | (e.player ? F.PLAYER : 0) | (e.team ? F.TEAM : 0)); o += ENT;
+  }
+  return out;
+}
+export function decodeSnapshot(buf: ArrayBuffer): Snapshot {
+  const d = new DataView(buf), n = d.getUint32(0), head = JSON.parse(decoder.decode(new Uint8Array(buf, 4, n))) as SnapHead, ents: Ent[] = [];
+  for (let o = 4 + n; o + ENT <= buf.byteLength; o += ENT) {
+    const f = d.getUint8(o + 15);
+    ents.push({
+      id: d.getUint16(o), sq: d.getUint16(o + 2), x: d.getInt16(o + 4) / POS, z: d.getInt16(o + 6) / POS, yaw: d.getInt16(o + 8) / ANG, tyaw: d.getInt16(o + 10) / ANG,
+      hp: d.getUint8(o + 12) / 255, color: d.getUint8(o + 13), w: WEAPON_KEYS[d.getUint8(o + 14)], team: f & F.TEAM ? 1 : 0,
+      alive: !!(f & F.ALIVE), moving: !!(f & F.MOVING), officer: !!(f & F.OFFICER), up: !!(f & F.UP), player: !!(f & F.PLAYER),
+    });
+  }
+  return { head, ents };
+}

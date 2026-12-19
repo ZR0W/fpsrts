@@ -1,0 +1,91 @@
+// One player's body: walking, aiming, reloading, setting up, driving. The server runs this for real; the client runs the
+// very same code ahead of time so your own movement feels instant, then replays it on top of each server correction.
+import { clamp, lerp, SPRINT, turn, vehicleOf, WALK, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
+import type { Vec3, World } from './world.ts';
+
+export const CMD_DT = 1 / 60;
+export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, TRIG: 64, ADS: 128, SETUP: 256, RELOAD: 512, SWITCH: 1024, USE: 2048, BRAKE: 4096, DRIVE: 8192, SLOT1: 16384, SLOT2: 32768, SLOT3: 65536 } as const;
+export const BTN_ALL = 131071;
+/** s: sequence number, b: buttons, y: yaw (or the look offset while driving), p: pitch */
+export interface Cmd { s: number; b: number; y: number; p: number }
+export interface Ctl {
+  x: number; z: number; yaw: number; pitch: number; wpn: WeaponKey; ammo: Record<WeaponKey, number>;
+  cd: number; rel: number; ads: number; set: number; setting: boolean; setTo: boolean; setDir: number;
+  drive: boolean; vel: number; steer: number; look: number; moving: boolean; kick: number;
+  /** tank: where the gun points, relative to the hull; it trails behind where you look */ tur: number;
+}
+export const fullAmmo = () => Object.fromEntries(WEAPON_KEYS.map(k => [k, WEAP[k].mag])) as Record<WeaponKey, number>;
+export const newCtl = (x: number, z: number, yaw: number, wpn: WeaponKey = 'pistol'): Ctl => ({
+  x, z, yaw, pitch: 0, wpn, ammo: fullAmmo(), cd: 0, rel: 0, ads: 0, set: 0, setting: false, setTo: false, setDir: 0,
+  drive: false, vel: 0, steer: 0, look: 0, moving: false, kick: 0, tur: 0,
+});
+export type FireResult = 'fire' | 'setup' | null;
+
+export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean; kit: readonly WeaponKey[] }): FireResult {
+  const dt = CMD_DT, b = cmd.b, on = (m: number) => (b & m) !== 0;
+  c.pitch = clamp(cmd.p, -1.35, 1.35);
+  if (c.drive) {
+    stepDrive(c, cmd, world); if (c.wpn !== 'cannon') return null;
+    c.pitch = clamp(c.pitch, -0.3, 0.35); tickGun(c); return on(BTN.DRIVE) && on(BTN.TRIG | BTN.FIRE) ? pull(c) : null;
+  }
+  if (on(BTN.DRIVE)) return null; // sent before we stepped out of the jeep
+  const w = WEAP[c.wpn];
+  c.yaw = wrapA(cmd.y);
+  if (on(BTN.SETUP) && w.setup && !c.setting && c.rel <= 0) { c.setTo = c.set < 0.5; c.setting = true; if (c.setTo) c.setDir = c.yaw; }
+  if (c.setting) { c.set = clamp(c.set + (c.setTo ? 1 : -1) * dt / 1.4, 0, 1); if (c.set === (c.setTo ? 1 : 0)) c.setting = false; }
+  if (c.set >= 1 && c.wpn === 'hmg') c.yaw = wrapA(c.setDir + clamp(wrapA(c.yaw - c.setDir), -0.9, 0.9));
+  let mx = +on(BTN.RIGHT) - +on(BTN.LEFT), mz = +on(BTN.FWD) - +on(BTN.BACK);
+  if (c.set > 0 || c.setting) mx = mz = 0;
+  const spd = WALK * (on(BTN.SPRINT) && mz > 0 ? SPRINT : 1) * (c.ads > 0.5 ? 0.55 : 1) * (env.supp ? 0.6 : 1);
+  const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), vx = fx * mz - fz * mx, vz = fz * mz + fx * mx, l = Math.hypot(vx, vz);
+  c.moving = l > 0;
+  if (l) { const go = spd * world.climb(c.x, c.z, vx / l, vz / l) * dt; c.x += vx / l * go; c.z += vz / l * go; }
+  world.pushOut(c, 0.35);
+  // weapon
+  tickGun(c);
+  const i = env.kit.indexOf(c.wpn), want = on(BTN.SLOT1) ? env.kit[0] : on(BTN.SLOT2) ? env.kit[1] : on(BTN.SLOT3) ? env.kit[2] : on(BTN.SWITCH) && i >= 0 ? env.kit[(i + 1) % env.kit.length] : undefined;
+  if (want && want !== c.wpn) { c.wpn = want; c.ads = c.rel = c.kick = 0; c.cd = 0.35; return null; }
+  if (on(BTN.RELOAD)) startReload(c);
+  c.ads = clamp(c.ads + ((on(BTN.ADS) || c.wpn === 'binoc') && !w.setup && c.rel <= 0 ? 1 : -1) * dt * 6, 0, 1);
+  if (!((w.auto && on(BTN.FIRE)) || on(BTN.TRIG))) return null;
+  return pull(c);
+}
+function tickGun(c: Ctl) { c.cd = Math.max(0, c.cd - CMD_DT); c.kick = Math.max(0, c.kick - CMD_DT * 0.35); if (c.rel > 0) { c.rel -= CMD_DT; if (c.rel <= 0) { c.rel = 0; c.ammo[c.wpn] = WEAP[c.wpn].mag; } } }
+function pull(c: Ctl): FireResult {
+  const w = WEAP[c.wpn]; if (c.cd > 0 || c.rel > 0 || !w.mag) return null;
+  if (c.ammo[c.wpn] <= 0) { startReload(c); return null; }
+  if (w.setup && c.set < 1) return 'setup';
+  c.cd = 1 / w.rof; c.ammo[c.wpn]--;
+  return 'fire'; // the caller fires along aimDir(), then calls afterShot()
+}
+export function afterShot(c: Ctl) { c.kick += WEAP[c.wpn].kick; if (c.ammo[c.wpn] <= 0) startReload(c); }
+function startReload(c: Ctl) { if (c.rel > 0 || c.ammo[c.wpn] >= WEAP[c.wpn].mag) return; c.rel = WEAP[c.wpn].reload; c.ads = 0; }
+
+function stepDrive(c: Ctl, cmd: Cmd, world: World) {
+  const dt = CMD_DT, on = (m: number) => (cmd.b & m) !== 0 && (cmd.b & BTN.DRIVE) !== 0, V = vehicleOf(c.wpn)!, tank = c.wpn === 'cannon';
+  if (cmd.b & BTN.DRIVE) c.look = tank ? wrapA(cmd.y) : clamp(cmd.y, -2.7, 2.7);
+  if (tank) c.tur = wrapA(turn(c.tur, c.look, 1.2 * dt));
+  const thr = +on(BTN.FWD) - +on(BTN.BACK), steer = +on(BTN.LEFT) - +on(BTN.RIGHT), slow = (a: number) => { c.vel -= Math.sign(c.vel) * Math.min(Math.abs(c.vel), a * dt); };
+  if (thr > 0) c.vel += (c.vel < 0 ? 16 : V.acc) * dt; else if (thr < 0) c.vel -= (c.vel > 0 ? 16 : V.acc * 0.75) * dt; else slow(3);
+  if (on(BTN.BRAKE)) slow(22);
+  c.vel = clamp(c.vel, -V.rev, V.max);
+  if (!tank && c.vel > 7 && world.inGrass(c.x, c.z)) c.vel -= V.acc * 1.3 * dt;
+  c.steer = lerp(c.steer, steer, Math.min(1, dt * 6));
+  c.yaw = wrapA(c.yaw + c.steer * V.turn * (tank ? 1 : clamp(Math.abs(c.vel) / 4, 0, 1)) * (c.vel < -0.1 ? -1 : 1) * dt);
+  const dir = Math.sign(c.vel), go = c.vel * world.climb(c.x, c.z, Math.sin(c.yaw) * dir, Math.cos(c.yaw) * dir) * dt; c.x += Math.sin(c.yaw) * go; c.z += Math.cos(c.yaw) * go;
+  const bx = c.x, bz = c.z; world.pushOut(c, V.r);
+  if (Math.abs(c.x - bx) + Math.abs(c.z - bz) > 1e-4) c.vel *= Math.pow(0.05, dt); // scraping a wall
+  c.moving = Math.abs(c.vel) > 0.5;
+}
+
+/** a tank's commander looks out of the hatch; a set-up HMG sits high enough to clear the 1.15 m low walls; the others kneel */
+export const eyeHeight = (c: Ctl) => (c.drive ? 2.95 : c.set > 0.5 ? (c.wpn === 'hmg' ? 1.45 : 1.25) : 1.62);
+export function aimDir(c: Ctl, spreadX = 0, spreadY = 0, spreadZ = 0): Vec3 {
+  const p = c.pitch + c.kick, yaw = c.yaw + c.tur, d = { x: Math.sin(yaw) * Math.cos(p) + spreadX, y: Math.sin(p) + spreadY, z: Math.cos(yaw) * Math.cos(p) + spreadZ }, l = Math.hypot(d.x, d.y, d.z);
+  d.x /= l; d.y /= l; d.z /= l; return d;
+}
+export const spreadOf = (c: Ctl, supp: boolean) => WEAP[c.wpn].spread * (c.ads > 0.5 ? WEAP[c.wpn].adsSpread ?? 0.3 : 1) * (c.moving ? 1.8 : 1) * (supp ? 1.6 : 1);
+export function mortarAim(c: Ctl) {
+  const w = WEAP.mortar, r = lerp(w.min!, w.range, clamp((c.pitch + 0.5) / 1.1, 0, 1));
+  return { r, x: c.x + Math.sin(c.yaw) * r, z: c.z + Math.cos(c.yaw) * r };
+}

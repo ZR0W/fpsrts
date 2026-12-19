@@ -1,0 +1,44 @@
+# Squad Command
+
+Co-op real-time strategy and first-person shooter for up to 8 players on one Wi-Fi network. One commander sees the battlefield from above; officers fight on the ground. Any side without people is played by the computer.
+
+The host picks the computer's difficulty (how much income it gets) and personality: **Balanced** (pairs of squads, guards ★ points), **Aggressive** (constant attacks, guards nothing), **Death ball** (one big army), **Turtle** (digs in with HMGs and mortars) or **Random**. A computer commander helping human officers is always Balanced.
+
+## Play
+
+**Host:** double-click `start.cmd` (or run `npm start`). Your browser opens as the host. Keep that link private, because it controls the room.
+
+**Everyone else:** open the address shown in the lobby in Chrome or Edge and type a name. Nothing to install.
+
+- `npm run local`: play on this PC only.
+- `node server/main.ts --ip 192.168.1.20 --port 8000`: choose the address or port.
+- If others can't connect: check they are on the same Wi-Fi and not its guest network, then run `scripts\firewall.ps1` to see the firewall rules. Some routers have "client isolation", which must be off.
+
+Roles are fixed once a match starts. **Debug sandbox** in the lobby keeps the old Tab switch between command and field views, plus buttons to freeze the enemy AI and spawn an enemy squad.
+
+**Allow cheats** in the lobby gives the host buttons to lift the fog of war for their side and to give either side 500 manpower. They are in the corner of the command view, or in the Esc menu for an officer. Every use is announced to all players.
+
+**The ground matters.** Hills block sight and bullets and slow you down on the way up. Tall grass hides whoever is deep in it until they fire or someone comes close. Houses can be entered and give the best cover, but explosions break their walls, and a house that loses half of them loses its roof.
+
+**Airstrike** (commander, H): press where it should hit, drag for the direction, let go. It costs 200 manpower, bombs a 40 by 11 m strip after 6 seconds, marks it with red smoke that nearby enemies also see, and takes 75 seconds to be ready again. It does not hurt your own side. The computer commander uses it too.
+
+If someone drops out, their place is held for two minutes and refreshing the page returns them to it. The match pauses for the host, and the computer covers for a missing commander after 20 seconds.
+
+## What keeps it on your network
+
+- The server listens on one private address only, never on the internet-facing or IPv6 ones, and drops connections from outside that subnet.
+- It checks the address and the website each connection came from, so a web page open in a player's browser can't reach it.
+- Anyone on the same network can join until the host sets Room to Locked; the host can also remove players. Host controls need the host key. Floods and malformed messages are cut off.
+- The server decides everything. A player's PC is sent only what that player may know, so hidden enemies can't be revealed by a modified page.
+- The game loads nothing from the internet. The server stores one thing: performance logs in `logs/`, on this PC only. They hold player numbers, roles, frame rates and graphics chip names, but no names, addresses or chat.
+- Traffic is plain HTTP, not encrypted: someone already on your Wi-Fi with the right tools could read it. Don't use a real password as a name or chat message. Don't set up port forwarding for it.
+
+## Is something slow?
+
+The server writes a performance log for every session. After playing, run `npm run perf`. The report shows what the server spent its time on, the traffic to each player, what was loaded, and how smoothly each player's browser ran. It ends with plain findings: whether the server, the network or a player's PC is the limit, what to change, and whether leaving the browser would help.
+
+The newest 20 logs are kept. `npm run perf -- logs/<file>` reads an older one; start the server with `--no-perf` to write none.
+
+## Develop
+
+`npm run typecheck`, `npm test`, `npm run test:browser` (uses installed Chrome; add `-- --lag` or `-- --lan`). See [docs/architecture.md](docs/architecture.md).

@@ -1,0 +1,83 @@
+// Every balance number, shared by the server (which decides) and the client (which predicts and labels).
+export const TAU = Math.PI * 2;
+export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
+export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+export const wrapA = (a: number) => { a = a % TAU; return a > Math.PI ? a - TAU : a < -Math.PI ? a + TAU : a; };
+export const turn = (a: number, b: number, m: number) => a + clamp(wrapA(b - a), -m, m);
+export const dd2 = (ax: number, az: number, bx: number, bz: number) => (ax - bx) ** 2 + (az - bz) ** 2;
+
+export type Team = 0 | 1;
+export const other = (t: Team): Team => (t ? 0 : 1);
+export const TEAMS = [
+  { name: 'Allies', css: '#5aa0ff', hex: 0x5c7591, dark: 0x343f4d },
+  { name: 'Axis', css: '#ff6a55', hex: 0x8c5747, dark: 0x4a3029 },
+];
+export const COLORS = ['#ffd24a', '#4fd1c5', '#f472b6', '#a3e635', '#c084fc', '#fb923c', '#f4f4f5', '#38bdf8'];
+
+export type SquadType = 'rifle' | 'hmg' | 'mortar' | 'jeep' | 'sniper' | 'bazooka' | 'tank';
+export type WeaponKey = 'pistol' | 'rifle' | 'smg' | 'hmg' | 'jeepmg' | 'mortar' | 'sniper' | 'bazooka' | 'cannon' | 'binoc';
+export const WEAPON_KEYS: WeaponKey[] = ['pistol', 'rifle', 'smg', 'hmg', 'jeepmg', 'mortar', 'sniper', 'bazooka', 'cannon', 'binoc'];
+export const SQUAD_KEYS: SquadType[] = ['rifle', 'hmg', 'mortar', 'jeep', 'sniper', 'bazooka', 'tank'];
+
+export interface SquadDef { name: string; short: string; cost: number; build: number; men: number; hp: number; speed: number; weapon: WeaponKey; heavy?: WeaponKey; vehicle?: boolean; /** share of a bullet's damage that gets through */ armor?: number }
+export const TYPES: Record<SquadType, SquadDef> = {
+  rifle: { name: 'Riflemen', short: 'RIF', cost: 240, build: 12, men: 5, hp: 100, speed: 3.2, weapon: 'rifle' },
+  hmg: { name: 'HMG Team', short: 'HMG', cost: 280, build: 15, men: 3, hp: 85, speed: 2.7, weapon: 'rifle', heavy: 'hmg' },
+  mortar: { name: 'Mortar Team', short: 'MOR', cost: 300, build: 17, men: 3, hp: 85, speed: 2.7, weapon: 'rifle', heavy: 'mortar' },
+  jeep: { name: 'Jeep', short: 'JEP', cost: 250, build: 14, men: 1, hp: 260, speed: 6.5, weapon: 'jeepmg', vehicle: true, armor: 0.35 },
+  sniper: { name: 'Sniper Team', short: 'SNI', cost: 320, build: 16, men: 2, hp: 75, speed: 3.2, weapon: 'rifle', heavy: 'sniper' },
+  bazooka: { name: 'Bazooka Team', short: 'BAZ', cost: 300, build: 16, men: 3, hp: 90, speed: 3, weapon: 'rifle', heavy: 'bazooka' },
+  tank: { name: 'Tank', short: 'TNK', cost: 480, build: 28, men: 1, hp: 700, speed: 3.6, weapon: 'cannon', vehicle: true, armor: 0.03 },
+};
+/** a player walks at a rifleman's pace */
+export const WALK = TYPES.rifle.speed, SPRINT = 1.35;
+/** how vehicles handle: top speed forward and back, acceleration, turning, and the size of the hull */
+export const VEHICLE = {
+  jeepmg: { max: 10, rev: 4, acc: 6, turn: 1.4, ai: 2.4, r: 1.3, hitR: 1.4, h: 1.8 },
+  cannon: { max: 4.8, rev: 3, acc: 3, turn: 0.8, ai: 1, r: 1.6, hitR: 1.9, h: 2.4 },
+};
+export const vehicleOf = (w: WeaponKey) => VEHICLE[w as keyof typeof VEHICLE] as (typeof VEHICLE)['jeepmg'] | undefined;
+/** the weapons a player can switch between: on foot alone, or in a squad of this type */
+export const kitOf = (type: SquadType | null | undefined, w: WeaponKey): readonly WeaponKey[] => (!type ? ['pistol', 'smg', 'binoc'] : type === 'rifle' ? ['rifle', 'smg'] : [w]);
+// radius: explodes; speed: flies there in a straight line; av: damage multiplier against vehicles; scope: lowest and highest zoom
+// range/dmg/rof/acc/supp drive AI shooting; spread/kick/auto/mag/reload drive a player's own gun
+export interface WeaponDef { name: string; range: number; min?: number; dmg: number; radius?: number; rof: number; acc: number; mag: number; reload: number; spread: number; kick: number; auto: boolean; supp: number; setup?: number; speed?: number; av?: number; adsSpread?: number; scope?: [number, number] }
+export const WEAP: Record<WeaponKey, WeaponDef> = {
+  pistol: { name: 'Service pistol', range: 22, dmg: 20, rof: 3, acc: 0.5, mag: 8, reload: 1.4, spread: 0.018, kick: 0.025, auto: false, supp: 0.02 },
+  rifle: { name: 'Rifle', range: 38, dmg: 40, rof: 0.8, acc: 0.55, mag: 5, reload: 2.2, spread: 0.003, kick: 0.05, auto: false, supp: 0.04 },
+  smg: { name: 'Submachine gun', range: 20, dmg: 14, rof: 10, acc: 0.5, mag: 30, reload: 2.0, spread: 0.03, kick: 0.012, auto: true, supp: 0.03 },
+  hmg: { name: 'Heavy MG', range: 48, dmg: 16, rof: 9, acc: 0.38, mag: 100, reload: 4.5, spread: 0.012, kick: 0.006, auto: true, supp: 0.13, setup: 2.2 },
+  jeepmg: { name: 'Mounted MG', range: 34, dmg: 10, rof: 7, acc: 0.35, mag: 60, reload: 3, spread: 0.02, kick: 0, auto: true, supp: 0.09 },
+  mortar: { name: 'Mortar', range: 75, min: 14, dmg: 95, radius: 5.5, rof: 0.3, acc: 0, mag: 1, reload: 3.0, spread: 0, kick: 0.08, auto: false, supp: 1, setup: 2 },
+  sniper: { name: 'Sniper rifle', range: 75, dmg: 170, rof: 0.5, acc: 0.8, mag: 5, reload: 3.2, spread: 0.035, kick: 0.06, auto: false, supp: 0.5, adsSpread: 0.01, scope: [2, 8] },
+  bazooka: { name: 'Bazooka', range: 45, dmg: 90, radius: 2.5, rof: 1, acc: 0, mag: 1, reload: 5.5, spread: 0.006, kick: 0.05, auto: false, supp: 1, setup: 1.2, speed: 42, av: 3 },
+  cannon: { name: 'Tank gun', range: 55, dmg: 140, radius: 7, rof: 1, acc: 0, mag: 1, reload: 5, spread: 0.003, kick: 0.03, auto: false, supp: 1, speed: 75, av: 2 },
+  binoc: { name: 'Binoculars', range: 0, dmg: 0, rof: 1, acc: 0, mag: 0, reload: 0, spread: 0, kick: 0, auto: false, supp: 0, scope: [3, 10] },
+};
+
+/** how far a soldier reveals the map for the commander */
+export const sightOf = (w: WeaponKey) => (w === 'sniper' ? 70 : SIGHT);
+export const FOLLOW_R = 14, PING_TIME = 45;
+export const SIGHT = 45, CAP_R = 9, POP = 12, MOVE_SUPP = 1, VEHICLE_COVER = 4, REPAIR_AFTER = 8, REPAIR_RATE = 14;
+export const START_MP = 400, MAX_MP = 1500, MAX_QUEUE = 5, REINFORCE_COST = 30, RESPAWN = 6, JOIN_RANGE = 4.5;
+/** the commander's airstrike: bombs along a strip `len` by `wid` metres, `delay` seconds after the call */
+export const STRIKE = { cost: 200, cd: 75, first: 60, delay: 6, len: 40, wid: 11, bombs: 12, gap: 0.11, dmg: 170, radius: 7.5, av: 1.6 };
+export const CHEAT_MP = 500;
+export const BASE_INCOME = 225, SECTOR_INCOME = 28;
+
+export type Difficulty = 'easy' | 'normal' | 'hard';
+export const DIFFICULTY: Record<Difficulty, { name: string; bonus: number }> = {
+  easy: { name: 'Easy', bonus: 0.85 }, normal: { name: 'Normal', bonus: 1.2 }, hard: { name: 'Hard', bonus: 1.6 },
+};
+export type AiStyle = 'balanced' | 'aggressive' | 'deathball' | 'turtle';
+export type StyleChoice = AiStyle | 'random';
+export const AI_STYLES: Record<AiStyle, string> = { balanced: 'Balanced', aggressive: 'Aggressive', deathball: 'Death ball', turtle: 'Turtle' };
+export const STYLE_CHOICES: StyleChoice[] = ['random', 'balanced', 'aggressive', 'deathball', 'turtle'];
+export const TICKET_OPTIONS = [150, 300, 500];
+export const MAX_PLAYERS = 8;
+
+export type Rng = () => number;
+export function mulberry(seed: number): Rng {
+  let a = seed | 0;
+  return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}

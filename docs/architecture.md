@@ -1,0 +1,31 @@
+# How it fits together
+
+| Folder | Job | May import |
+|---|---|---|
+| `shared/` | balance numbers, map, movement, message format | nothing else |
+| `sim/` | the game rules, computer commander, what each player may see | `shared` |
+| `server/` | network, lobby, reconnecting, timing | `sim`, `shared` |
+| `client/` | page, controls, graphics, sound | `shared` |
+
+The server runs the game 30 times a second and sends each player their own view 20 times a second. Browsers send key presses, never positions or hits. Your own movement runs at once in the browser with the same `stepControl()` the server uses, then is corrected from the server's answer. Everything else is drawn 0.1 s in the past so uneven Wi-Fi doesn't show, and the server rewinds targets by up to 0.4 s when you fire.
+
+## Adding things
+
+- **Balance or a new squad type:** `shared/defs.ts`. A new weapon also needs a shape in `client/gfx/units.ts` and `stage.ts`.
+- **Rockets and shells:** give a weapon a `speed` and `radius` in `shared/defs.ts` and it flies as a projectile; `av` is its damage multiplier against vehicles, and a squad's `armor` is the share of bullet damage that gets through.
+- **Squads led by a player:** `besideLeader()` in `sim/game.ts`. The distance at which men start to follow is `FOLLOW_R`.
+- **Fog of war:** `sightOf()` sets each soldier's sight. The server uses it to decide what a commander is sent, and the page uses it to draw the edge.
+- **Ground, houses and walls:** `shared/world.ts` builds them from the map with plain arithmetic, so the server and every browser get the same ones. Heights are absolute everywhere: add `world.ground(x, z)` to anything measured from the ground. Walls have hit points on the server; clients are sent only the list of broken ones (`world.broken`). `world.sight()` decides who sees whom, and `world.reach()` draws the matching fog.
+- **Airstrikes and cheats:** `STRIKE` in `shared/defs.ts` and `airstrike()` in `sim/game.ts`; cheats are the `debug` message in `server/room.ts`, which accepts them only from the host.
+- **Map:** write another `MapDef` in `shared/map.ts`; `tests/terrain.test.ts` checks that every house and point can be reached. The room and the page both use `CROSSROADS` directly today, so choosing between maps needs a lobby setting sent in the room state.
+- **Computer commander:** `sim/ai.ts` gives orders through the same calls as a person. Each kind of squad has its own routine, and `STYLE` holds the personalities as numbers: to add one, add a row there and a name to `AI_STYLES` in `shared/defs.ts`. For heavy planning, run it in a `worker_threads` worker and apply its orders when they arrive, so the 30-a-second loop never waits.
+- **Models, textures, sounds:** put files in `client/public/`; they are served under `/files/`. Load models with three.js's `GLTFLoader` (`three/addons/loaders/GLTFLoader.js`) inside `Stage.warmUp()`, which finishes before the match starts, and return them from `man()` and `jeep()` in `client/gfx/units.ts`.
+- **Message format:** change `shared/protocol.ts` and raise `PROTOCOL`, so an old open tab is told to reload.
+
+## Measuring
+
+`shared/probe.ts` is a stopwatch that the server and the page share. `sim/` never reads a clock: the server hands its probe to the game, and `step()` calls `lap('name')` after each part. To measure something new, add a `lap` or `add` call; new server parts show up in the report by themselves, and new page parts also need a name in `PERF_PARTS`.
+
+`server/perf.ts` writes one line of JSON every 5 seconds to `logs/`, plus a line for each tick over 20 ms with what it was made of. Pages send their own numbers in `perf` and `loadinfo` messages, checked like any other message. `server/report.ts` turns the lines into tables and findings; its limits for "fine" and "at its limit" are at each `findings.push`.
+
+There is no bundler: `scripts/build.ts` strips the types and copies files. The browser may import only `three`, `three/addons/...` and our own files; anything else fails the build.

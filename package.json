@@ -1,0 +1,31 @@
+{
+  "name": "squad-command",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "LAN-only co-op RTS / first-person shooter",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "npm run build && node server/main.ts",
+    "local": "npm run build && node server/main.ts --local",
+    "build": "node scripts/build.ts",
+    "perf": "node scripts/perf.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test --test-force-exit --test-timeout=60000 \"tests/*.test.ts\"",
+    "test:browser": "npm run build && node tests/browser.ts"
+  },
+  "dependencies": {
+    "@fontsource/chakra-petch": "^5.3.1",
+    "three": "^0.187.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2"
+  }
+}

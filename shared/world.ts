@@ -1,0 +1,273 @@
+// Geometry over one map: ground height, line of sight, cover, collision, path finding and which walls still stand.
+// The server and every client build it from the same map, so they agree; only the list of broken walls is sent.
+import { clamp, lerp } from './defs.ts';
+import type { MapDef } from './map.ts';
+import type { Probe } from './probe.ts';
+
+/** y: the ground it stands on. house: which house it belongs to, or -1. hp: what explosions have left of it */
+export interface Obstacle { i: number; x0: number; x1: number; z0: number; z1: number; y: number; h: number; low: boolean; hedge: boolean; house: number; hp: number; max: number; broken: boolean }
+/** along: the axis the two door walls run along */
+export interface House { x0: number; x1: number; z0: number; z1: number; y: number; h: number; walls: Obstacle[]; along: 'x' | 'z' }
+export interface Vec2 { x: number; z: number }
+export interface Vec3 { x: number; y: number; z: number }
+/** distance along a ray to an upright cylinder standing at height `base` (a man, a vehicle, a flagpole), or -1 */
+export function rayPost(o: Vec3, d: Vec3, x: number, z: number, r: number, h: number, base = 0) {
+  const fx = o.x - x, fz = o.z - z, A = d.x * d.x + d.z * d.z, B = 2 * (fx * d.x + fz * d.z), disc = B * B - 4 * A * (fx * fx + fz * fz - r * r); if (disc < 0 || A < 1e-9) return -1;
+  const t = (-B - Math.sqrt(disc)) / (2 * A), y = o.y + d.y * t - base; return t < 0 || y < 0 || y > h ? -1 : t;
+}
+const CELL = 2, BUCKET = 10, REACH = 2;
+export const DOOR = 2.2, WALL = 0.3, SILL = 1, GRASS_H = 1.5;
+/** a metre of tall grass counts as this many extra metres of distance when somebody tries to see through it */
+const GRASS = 3;
+
+/** where the line enters the box grown by `inf` (0 to 1), or -1 */
+function segBox(ax: number, az: number, bx: number, bz: number, o: Obstacle, inf: number) {
+  let t0 = 0, t1 = 1;
+  for (let k = 0; k < 2; k++) {
+    const a = k ? az : ax, d = k ? bz - az : bx - ax, lo = (k ? o.z0 : o.x0) - inf, hi = (k ? o.z1 : o.x1) + inf;
+    if (Math.abs(d) < 1e-9) { if (a < lo || a > hi) return -1; continue; }
+    const ta = (lo - a) / d, tb = (hi - a) / d;
+    t0 = Math.max(t0, Math.min(ta, tb)); t1 = Math.min(t1, Math.max(ta, tb));
+    if (t0 > t1) return -1;
+  }
+  return t0;
+}
+
+// ---------- the ground, worked out once for each map ----------
+interface Terrain { nx: number; h: Float32Array; grass: Uint8Array }
+const made = new WeakMap<MapDef, Terrain>();
+const smooth = (u: number) => { const k = clamp(u, 0, 1); return k * k * (3 - 2 * k); };
+const hash = (i: number, j: number) => { let n = Math.imul(i, 374761393) + Math.imul(j, 668265263); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+const noise = (x: number, z: number) => { const i = Math.floor(x), j = Math.floor(z), u = smooth(x - i), v = smooth(z - j); return lerp(lerp(hash(i, j), hash(i + 1, j), u), lerp(hash(i, j + 1), hash(i + 1, j + 1), u), v); };
+function terrainOf(map: MapDef): Terrain { // plain arithmetic only (no sin or exp), so every browser gets exactly the same ground
+  const old = made.get(map); if (old) return old;
+  const hx = map.w / 2, hz = map.h / 2, nx = map.w / CELL + 1, nz = map.h / CELL + 1, h = new Float32Array(nx * nz), grass = new Uint8Array(map.w * map.h);
+  if (map.hills) {
+    const hills = map.hills, each = (f: (x: number, z: number) => number) => { for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) h[i + j * nx] = f(i * CELL - hx, j * CELL - hz); };
+    const raw = (x: number, z: number) => { let y = noise(x / 23 + 50, z / 23 + 50) * 1.6; for (const [cx, cz, rx, rz, top] of hills) { const d = ((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2; if (d < 1) y += top * (1 - d) ** 2; } return y; };
+    const edge = (x: number, z: number) => raw(x, z) * smooth((Math.min(hx - Math.abs(x), hz - Math.abs(z)) - 2) / 18), gap = (a: number[], x: number, z: number) => Math.sqrt((a[0] - x) ** 2 + (a[1] - z) ** 2);
+    // level places [x, z, radius, height]: flat inside the radius, blended into the slopes and into each other outside it. Houses near a point share its level
+    const flat = map.hq.map(q => [q.x, q.z, q.r + 3, 0]), near = map.points.map(p => [p.x, p.z, 11, edge(p.x, p.z)]);
+    const level = [...flat, ...near, ...map.houses.map(([x, z, w, d]) => [x, z, Math.sqrt(w * w + d * d) / 2 + 1, near.find(p => gap(p, x, z) < 42)?.[3] ?? edge(x, z)])];
+    each((x, z) => {
+      let top = edge(x, z), sum = 1; for (const p of level) { const u = smooth((gap(p, x, z) - p[2]) / 24); if (u < 1) { const k = Math.min(1e6, (1 - u) / (u + 1e-9)); top += p[3] * k; sum += k; } } return top / sum;
+    });
+  }
+  for (let j = 0; j < map.h; j++) for (let i = 0; i < map.w; i++) {
+    const x = i + 0.5 - hx, z = j + 0.5 - hz;
+    if (map.grass.some(([gx, gz, rx, rz]) => ((x - gx) / rx) ** 2 + ((z - gz) / rz) ** 2 < 1) && !map.houses.some(([cx, cz, w, d]) => Math.abs(x - cx) < w / 2 + 1 && Math.abs(z - cz) < d / 2 + 1)) grass[i + j * map.w] = 1;
+  }
+  const t = { nx, h, grass }; made.set(map, t); return t;
+}
+
+export class World {
+  readonly map: MapDef; readonly hx: number; readonly hz: number; readonly obs: Obstacle[] = []; readonly houses: House[] = [];
+  /** which obstacles are broken, four to a hex digit */ broken = '';
+  /** for the performance log */ probe: Probe | null = null; sights = 0;
+  private ter: Terrain; private bw: number; private bh: number; private buckets: Obstacle[][] = [];
+  private gw: number; private gh: number; private grids = new Map<number, Uint8Array>();
+  private g: Float32Array; private from: Int32Array; private stamp: Int32Array; private stampN = 0;
+
+  constructor(map: MapDef) {
+    this.map = map; this.hx = map.w / 2; this.hz = map.h / 2; this.ter = terrainOf(map);
+    this.bw = Math.ceil(map.w / BUCKET); this.bh = Math.ceil(map.h / BUCKET); this.gw = map.w / CELL; this.gh = map.h / CELL;
+    const n = this.gw * this.gh; this.g = new Float32Array(n); this.from = new Int32Array(n); this.stamp = new Int32Array(n);
+    for (const [x, z, w, d, h] of map.buildings) {
+      if (h >= 2.5) { this.put(x - w / 2, x + w / 2, z - d / 2, z + d / 2, h, Infinity); continue; }
+      const along = w >= d, len = along ? w : d, k = Math.ceil(len / 4); // low walls: short pieces that follow the ground and break one at a time
+      for (let i = 0; i < k; i++) { const a = -len / 2 + i / k * len, b = a + len / k; this.put(along ? x + a : x - w / 2, along ? x + b : x + w / 2, along ? z - d / 2 : z + a, along ? z + d / 2 : z + b, h, 120); }
+    }
+    for (const v of map.houses) this.house(v);
+    for (const [x, z] of map.hedges) this.put(x - 0.55, x + 0.55, z - 0.55, z + 0.55, 1, Infinity).hedge = true;
+    this.index();
+  }
+  private put(x0: number, x1: number, z0: number, z1: number, h: number, hp: number, house = -1, y = this.ground((x0 + x1) / 2, (z0 + z1) / 2)) {
+    const o: Obstacle = { i: this.obs.length, x0, x1, z0, z1, y, h, low: h < 2.5, hedge: false, house, hp, max: hp, broken: false }; this.obs.push(o); return o;
+  }
+  /** walls in panels: a door in the middle of two opposite sides, windows (a low sill you can shoot over) in between */
+  private house([x, z, w, d, h]: number[]) {
+    const n = this.houses.length, y = this.ground(x, z), along = w >= d ? 'x' : 'z', H: House = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, y, h, walls: [], along }; this.houses.push(H);
+    const side = (alongX: boolean, at: number, a: number, b: number, window: boolean) => H.walls.push(alongX ? this.put(a, b, at - WALL / 2, at + WALL / 2, window ? SILL : h, window ? 100 : 150, n, y) : this.put(at - WALL / 2, at + WALL / 2, a, b, window ? SILL : h, window ? 100 : 150, n, y));
+    for (const alongX of [true, false]) for (const s of [-1, 1]) {
+      const at = alongX ? z + s * d / 2 : x + s * w / 2, c = alongX ? x : z, L = alongX ? w : d, door = alongX === (along === 'x');
+      const run = (a: number, b: number) => { const k = b - a < 2.4 ? 1 : 2 * Math.max(1, Math.round((b - a) / 5)) + 1; for (let i = 0; i < k; i++) side(alongX, at, a + (b - a) * i / k, a + (b - a) * (i + 1) / k, i % 2 === 1); };
+      if (door) { run(c - L / 2, c - DOOR / 2); run(c + DOOR / 2, c + L / 2); } else run(c - L / 2, c + L / 2);
+    }
+  }
+  /** after any wall appears or goes: refresh the lookup table, the path grids and the text sent to clients */
+  private index() {
+    this.buckets = Array.from({ length: this.bw * this.bh }, () => []); this.grids.clear(); let s = '';
+    for (let k = 0; k < this.obs.length; k += 4) { let v = 0; for (let b = 0; b < 4; b++) if (this.obs[k + b]?.broken) v |= 1 << b; s += v.toString(16); } this.broken = s;
+    for (const o of this.obs) if (!o.broken) for (let j = this.bj(o.z0 - REACH); j <= this.bj(o.z1 + REACH); j++) for (let i = this.bi(o.x0 - REACH); i <= this.bi(o.x1 + REACH); i++) this.buckets[i + j * this.bw].push(o);
+  }
+  private bi(x: number) { return clamp(Math.floor((x + this.hx) / BUCKET), 0, this.bw - 1); }
+  private bj(z: number) { return clamp(Math.floor((z + this.hz) / BUCKET), 0, this.bh - 1); }
+  /** tests the obstacles near a line (some of them twice) until one test says yes */
+  private along(ax: number, az: number, bx: number, bz: number, hit: (o: Obstacle) => boolean) {
+    if (ax > bx) { [ax, bx] = [bx, ax]; [az, bz] = [bz, az]; } const i0 = this.bi(ax), i1 = this.bi(bx), m = bx - ax > 1e-9 ? (bz - az) / (bx - ax) : 0;
+    for (let i = i0; i <= i1; i++) {
+      const za = i === i0 ? az : az + (i * BUCKET - this.hx - ax) * m, zb = i === i1 ? bz : az + ((i + 1) * BUCKET - this.hx - ax) * m;
+      for (let j = this.bj(Math.min(za, zb)); j <= this.bj(Math.max(za, zb)); j++) for (const o of this.buckets[i + j * this.bw]) if (hit(o)) return true;
+    }
+    return false;
+  }
+
+  // ---------- walls that break ----------
+  /** an explosion: wears down walls in reach and returns those that gave way */
+  blast(x: number, z: number, R: number, dmg: number) {
+    const P = this.probe, t0 = P ? P.now() : 0;
+    const gone: Obstacle[] = [];
+    for (const o of this.obs) {
+      if (o.broken || o.max === Infinity) continue; const d = Math.hypot(Math.max(o.x0 - x, 0, x - o.x1), Math.max(o.z0 - z, 0, z - o.z1)); if (d > R) continue;
+      o.hp -= dmg * (1 - 0.8 * d / R); if (o.hp <= 0) { o.broken = true; gone.push(o); }
+    }
+    if (gone.length) this.index(); P?.add('wall damage', P.now() - t0); return gone;
+  }
+  /** client: take over the server's list. Returns the walls that changed */
+  setBroken(key: string) {
+    if (key === this.broken) return []; const out: Obstacle[] = [];
+    for (const o of this.obs) { const b = !!(parseInt(key[o.i >> 2] ?? '0', 16) & (1 << (o.i & 3))); if (b !== o.broken) { o.broken = b; out.push(o); } }
+    this.index(); return out;
+  }
+  /** a house keeps its roof, and protects those inside, while more than half its walls stand */
+  roofUp(h: House) { return h.walls.filter(o => !o.broken).length > h.walls.length / 2; }
+  houseAt(x: number, z: number) { for (const h of this.houses) if (x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1) return h; return null; }
+
+  // ---------- ground and sight ----------
+  ground(x: number, z: number) { // the same two triangles per square as the mesh on screen
+    if (!this.map.hills) return 0;
+    const { nx, h } = this.ter, fx = clamp((x + this.hx) / CELL, 0, nx - 1.001), fz = clamp((z + this.hz) / CELL, 0, h.length / nx - 1.001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = i + j * nx;
+    return u + v <= 1 ? h[k] + (h[k + 1] - h[k]) * u + (h[k + nx] - h[k]) * v : h[k + nx + 1] + (h[k + nx] - h[k + nx + 1]) * (1 - u) + (h[k + 1] - h[k + nx + 1]) * (1 - v);
+  }
+  /** which way the ground faces */
+  normal(x: number, z: number): Vec3 { const a = this.ground(x - 1, z) - this.ground(x + 1, z), b = this.ground(x, z - 1) - this.ground(x, z + 1), l = Math.hypot(a, 2, b); return { x: a / l, y: 2 / l, z: b / l }; }
+  /** walking speed in a direction (a unit vector): slower uphill, a touch faster down */
+  climb(x: number, z: number, dx: number, dz: number) { return this.map.hills ? clamp(1 - 0.9 * (this.ground(x + dx, z + dz) - this.ground(x, z)), 0.6, 1.1) : 1; }
+  /** Can something `ha` above the ground see something `hb` above it? Infinity: hidden by a hill or a wall. Otherwise the metres that tall grass adds to the distance. */
+  sight(ax: number, az: number, bx: number, bz: number, ha = 1.6, hb = 1.2) {
+    this.sights++; const ya = this.ground(ax, az) + ha, yb = this.ground(bx, bz) + hb, d = Math.hypot(bx - ax, bz - az);
+    if (this.along(ax, az, bx, bz, o => { if (o.low) return false; const t = segBox(ax, az, bx, bz, o, 0); return t >= 0 && lerp(ya, yb, t) < o.y + o.h; })) return Infinity;
+    const n = Math.ceil(d / CELL); let thick = 0;
+    for (let k = 1; k < n; k++) { const u = k / n, x = lerp(ax, bx, u), z = lerp(az, bz, u), over = lerp(ya, yb, u) - this.ground(x, z); if (over < 0) return Infinity; if (over < GRASS_H && this.inGrass(x, z)) thick++; }
+    return thick ? thick * d / n * GRASS : 0;
+  }
+  los(ax: number, az: number, bx: number, bz: number, ha?: number, hb?: number) { return this.sight(ax, az, bx, bz, ha, hb) < Infinity; }
+  /** how far a standing man sees a standing man in one direction, before a hill, a wall or tall grass stops him (for drawing the fog) */
+  reach(x: number, z: number, dx: number, dz: number, range: number) {
+    const eye = this.ground(x, z) + 1.6; let wall = range, rise = -Infinity, grass = 0;
+    this.along(x, z, x + dx * range, z + dz * range, o => { if (!o.low) { const t = segBox(x, z, x + dx * range, z + dz * range, o, 0); if (t >= 0 && o.y + o.h > eye) wall = Math.min(wall, t * range); } return false; });
+    for (let s = CELL; s < wall; s += CELL) {
+      const px = x + dx * s, pz = z + dz * s, g = this.ground(px, pz); if ((g + 1.2 - eye) / s < rise) return s - CELL; rise = Math.max(rise, (g - eye) / s);
+      if (this.inGrass(px, pz)) grass += CELL * GRASS; if (s + grass > range) return s;
+    }
+    return wall;
+  }
+  /** can something walk straight there, keeping `gap` metres (at most 2) from every obstacle? */
+  clearPath(ax: number, az: number, bx: number, bz: number, gap = 0.8) { return !this.along(ax, az, bx, bz, o => segBox(ax, az, bx, bz, o, gap) >= 0); }
+  inGrass(x: number, z: number) { const i = Math.floor(x + this.hx), j = Math.floor(z + this.hz), { w, h } = this.map; return i >= 0 && j >= 0 && i < w && j < h && this.ter.grass[i + j * w] === 1; }
+  terrainCover(x: number, z: number): 'house' | 'grass' | 'wall' | null {
+    const h = this.houseAt(x, z); if (h && this.roofUp(h)) return 'house'; if (this.inGrass(x, z)) return 'grass';
+    return this.buckets[this.bi(x) + this.bj(z) * this.bw].some(o => o.low && x > o.x0 - 1.6 && x < o.x1 + 1.6 && z > o.z0 - 1.6 && z < o.z1 + 1.6) ? 'wall' : null;
+  }
+  inHQ(x: number, z: number, t: number) { const h = this.map.hq[t]; return (x - h.x) ** 2 + (z - h.z) ** 2 < h.r * h.r; }
+
+  pushOut(e: Vec2, r: number) {
+    for (const o of this.buckets[this.bi(e.x) + this.bj(e.z) * this.bw]) {
+      if (e.x > o.x0 - r && e.x < o.x1 + r && e.z > o.z0 - r && e.z < o.z1 + r) {
+        const l = e.x - (o.x0 - r), rr = o.x1 + r - e.x, u = e.z - (o.z0 - r), d = o.z1 + r - e.z, m = Math.min(l, rr, u, d);
+        if (m === l) e.x -= l; else if (m === rr) e.x += rr; else if (m === u) e.z -= u; else e.z += d;
+      }
+    }
+    e.x = clamp(e.x, -this.hx + 1, this.hx - 1); e.z = clamp(e.z, -this.hz + 1, this.hz - 1);
+  }
+
+  /** distance along a 3D ray to an obstacle, or -1 */
+  rayBox(o: Vec3, d: Vec3, b: Obstacle) {
+    let t0 = 0, t1 = 1e9;
+    const test = (oa: number, da: number, lo: number, hi: number) => {
+      if (Math.abs(da) < 1e-9) return oa >= lo && oa <= hi;
+      const ta = (lo - oa) / da, tb = (hi - oa) / da;
+      t0 = Math.max(t0, Math.min(ta, tb)); t1 = Math.min(t1, Math.max(ta, tb)); return t0 <= t1;
+    };
+    return test(o.x, d.x, b.x0, b.x1) && test(o.y, d.y, b.y - 1, b.y + b.h + (b.low ? 0 : 0.5)) && test(o.z, d.z, b.z0, b.z1) ? t0 : -1;
+  }
+  /** how far a bullet flies before it meets a wall or the ground */
+  rayWorld(o: Vec3, d: Vec3, max = 150) { return this.rayHit(o, d, max).t; }
+  /** the same, and which obstacle it met (null: the ground, or nothing) */
+  rayHit(o: Vec3, d: Vec3, max = 150): { t: number; ob: Obstacle | null } {
+    let t = max, ob: Obstacle | null = null;
+    this.along(o.x, o.z, o.x + d.x * max, o.z + d.z * max, b => { const k = this.rayBox(o, d, b); if (k > 0 && k < t) { t = k; ob = b; } return false; });
+    const g = this.rayGround(o, d, t); return g < t ? { t: g, ob: null } : { t, ob };
+  }
+  rayGround(o: Vec3, d: Vec3, max: number) {
+    if (!this.map.hills) return d.y < 0 ? Math.min(max, -o.y / d.y) : max;
+    const under = (t: number) => o.y + d.y * t < this.ground(o.x + d.x * t, o.z + d.z * t), step = 1.5;
+    for (let a = 0; a < max; a += step) {
+      let lo = a, hi = Math.min(max, a + step); if (!under(hi)) { if (d.y >= 0 && o.y + d.y * hi > 40) return max; continue; }
+      for (let k = 0; k < 8; k++) { const m = (lo + hi) / 2; if (under(m)) hi = m; else lo = m; } return hi;
+    }
+    return max;
+  }
+
+  // ---------- path finding ----------
+  private cellOf(x: number, z: number) { return clamp(Math.floor((x + this.hx) / CELL), 0, this.gw - 1) + clamp(Math.floor((z + this.hz) / CELL), 0, this.gh - 1) * this.gw; }
+  private cellPt(c: number): Vec2 { return { x: -this.hx + ((c % this.gw) + 0.5) * CELL, z: -this.hz + (Math.floor(c / this.gw) + 0.5) * CELL }; }
+  /** which cells are too close to an obstacle, worked out once for each body size and again when a wall falls */
+  private grid(gap: number) {
+    let b = this.grids.get(gap); if (b) return b; b = new Uint8Array(this.gw * this.gh); this.grids.set(gap, b); const { gw, gh, hx, hz } = this;
+    for (const o of this.obs) if (!o.broken) for (let j = Math.max(0, Math.floor((o.z0 - gap + hz) / CELL)); j < gh && (j + 0.5) * CELL - hz < o.z1 + gap; j++) for (let i = Math.max(0, Math.floor((o.x0 - gap + hx) / CELL)); i < gw && (i + 0.5) * CELL - hx < o.x1 + gap; i++) if ((i + 0.5) * CELL - hx > o.x0 - gap && (j + 0.5) * CELL - hz > o.z0 - gap) b[i + j * gw] = 1;
+    if (gap > 1) for (const H of this.houses) if (this.roofUp(H)) for (let j = Math.floor((H.z0 + hz) / CELL); j * CELL - hz < H.z1; j++) for (let i = Math.floor((H.x0 + hx) / CELL); i * CELL - hx < H.x1; i++) b[i + j * gw] = 1; // no parking in the parlour
+    return b;
+  }
+  /** the nearest free cell, if possible one that can be reached from the point without crossing a wall */
+  private freeNear(x: number, z: number, blk: Uint8Array, r: number) {
+    const c = this.cellOf(x, z), ci = c % this.gw, cj = Math.floor(c / this.gw); let any = -1, best = -1, ad = Infinity, bd = Infinity;
+    for (let ring = 0; ring < 14; ring++) {
+      for (let j = cj - ring; j <= cj + ring; j++) for (let i = ci - ring; i <= ci + ring; i++) {
+        if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== ring || i < 0 || j < 0 || i >= this.gw || j >= this.gh || blk[i + j * this.gw]) continue;
+        const k = i + j * this.gw, p = this.cellPt(k), d = Math.hypot(p.x - x, p.z - z); if (d < ad) { ad = d; any = k; } if (d < bd && this.clearPath(x, z, p.x, p.z, r - 0.06)) { bd = d; best = k; }
+      }
+      if (best >= 0 || (any >= 0 && ring > 4)) break;
+    }
+    return best >= 0 ? best : any >= 0 ? any : c;
+  }
+
+  /** A* on a 2 m grid, then pulled straight, for a body of radius r. Ends as close as it can get if the target is inside something. */
+  findPath(sx: number, sz: number, tx: number, tz: number, r = 0.35): Vec2[] {
+    const P = this.probe, t0 = P ? P.now() : 0, path = this.search(sx, sz, tx, tz, r); P?.add('path finding', P.now() - t0); return path;
+  }
+  private search(sx: number, sz: number, tx: number, tz: number, r: number): Vec2[] {
+    const line = r < 1 ? 0.8 : r + 0.05, blk = this.grid(r < 1 ? 0.9 : r + 0.1);
+    if (this.clearPath(sx, sz, tx, tz, line)) return [{ x: tx, z: tz }];
+    const { gw, gh, g: gS, from, stamp } = this;
+    const s = this.freeNear(sx, sz, blk, r), t = this.freeNear(tx, tz, blk, r), N = ++this.stampN;
+    const heap: [number, number][] = [];
+    const push = (f: number, c: number) => { heap.push([f, c]); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const pop = () => {
+      const top = heap[0], last = heap.pop()!;
+      if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } }
+      return top;
+    };
+    const ti = t % gw, tj = Math.floor(t / gw), h = (c: number) => { const a = Math.abs(c % gw - ti), b = Math.abs(Math.floor(c / gw) - tj); return 2 * Math.max(a, b) + 0.82 * Math.min(a, b); };
+    gS[s] = 0; from[s] = -1; stamp[s] = N; push(h(s), s);
+    let found = false, near = s, nearest = h(s); // if there is no way there, go as close as possible
+    while (heap.length) {
+      const [f, c] = pop(); if (f > gS[c] + h(c) + 0.01) continue; // a shorter way here was found since
+      if (c === t) { found = true; break; } if (h(c) < nearest) { nearest = h(c); near = c; }
+      const ci = c % gw, cj = Math.floor(c / gw);
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue; const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= gw || j >= gh) continue;
+        const nc = i + j * gw; if (blk[nc]) continue;
+        if (di && dj && (blk[ci + di + cj * gw] || blk[ci + (cj + dj) * gw])) continue;
+        const g = gS[c] + (di && dj ? 2.83 : 2);
+        if (stamp[nc] !== N || g < gS[nc] - 0.001) { // the margin matters: gS is rounded, and without it equal routes are queued over and over
+          stamp[nc] = N; gS[nc] = g; from[nc] = c; push(g + h(nc), nc); }
+      }
+    }
+    const end = found ? t : near, ep = this.cellPt(end), pts: Vec2[] = []; for (let c = end; c !== -1; c = from[c]) pts.push(this.cellPt(c));
+    pts.reverse(); if (this.clearPath(ep.x, ep.z, tx, tz, line)) pts.push({ x: tx, z: tz });
+    const out: Vec2[] = []; let cur: Vec2 = { x: sx, z: sz }, i = 0;
+    while (i < pts.length) { let j = pts.length - 1; while (j > i && !this.clearPath(cur.x, cur.z, pts[j].x, pts[j].z, line)) j--; out.push(pts[j]); cur = pts[j]; i = j + 1; }
+    return out;
+  }
+}

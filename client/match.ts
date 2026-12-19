@@ -1,0 +1,116 @@
+// A running match on this PC: receives snapshots, shows the world smoothly a tenth of a second in the past, and hands
+// control to the command view or the field view. It decides nothing about the game; the server does.
+import { clamp, COLORS, lerp, sightOf, TAU, TEAMS, wrapA, type Team } from '../shared/defs.ts';
+import { decodeSnapshot, type Ent, type GameEvent, type RoomState, type SlowInfo, type SnapHead } from '../shared/protocol.ts';
+import { World } from '../shared/world.ts';
+import { audioInit, ears, snd } from './audio.ts';
+import { Command } from './command.ts';
+import { Field } from './field.ts';
+import { Stage } from './gfx/stage.ts';
+import type { Net } from './net.ts';
+import { ClientPerf } from './perf.ts';
+import { $, el, show, text, toast, typing } from './ui.ts';
+
+const DELAY = 0.1; // seconds behind the server; hides uneven Wi-Fi delivery. The server rewinds by this much when you fire.
+interface Frame { T: number; ents: Map<number, Ent> }
+
+export class Match {
+  readonly world: World; readonly stage: Stage; readonly net: Net; room: RoomState;
+  ents: Ent[] = []; slow: SlowInfo | null = null; head: SnapHead | null = null; team: Team = 0; keys = new Set<string>(); menuOpen = false; renderT = 0;
+  private frames: Frame[] = []; private events: { T: number; e: GameEvent }[] = []; private offset = NaN; private last = 0; private hud = 0; private alive = true; private fogT = 0; private pingLabel = el('div', { class: 'ping' }, '◎'); private pointLabels: HTMLElement[]; private mateLabels = new Map<number, HTMLElement>();
+  private perf: ClientPerf; readonly command: Command; readonly field: Field; onMenu: (open: boolean) => void = () => {};
+
+  constructor(net: Net, stage: Stage, world: World, room: RoomState) {
+    this.net = net; this.perf = new ClientPerf(net); this.stage = stage; this.world = world; this.room = room; this.command = new Command(this); this.field = new Field(this);
+    const L = $('labels'); L.replaceChildren(); this.pointLabels = world.map.points.map(p => { const e = el('div', { class: 'plbl' }, el('span', {}, (p.vp ? '★ ' : '') + p.name), el('div', { class: 'pb' }, el('i'))); L.append(e); return e; }); L.append(this.pingLabel);
+    addEventListener('keydown', this.onKey); addEventListener('keyup', this.onKeyUp); addEventListener('blur', this.onBlur); this.last = performance.now(); requestAnimationFrame(this.frame);
+  }
+  dispose() { this.alive = false; this.perf.dispose(); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKeyUp); removeEventListener('blur', this.onBlur); this.syncWalls('', true); this.command.dispose(); this.field.dispose(); this.stage.units.clear(); this.stage.fx.clear(); this.stage.fx.waypoints([]); this.stage.scenery.setOwners(this.world.map.points.map(() => -1)); $('labels').replaceChildren(); for (const id of ['rts', 'fps', 'labels', 'debug']) show(id, false); }
+  get view() { return this.head?.view ?? null; }
+  get isField() { return this.view === 'field'; }
+  get frozen() { return this.room.phase !== 'playing' || this.room.paused !== '' || this.menuOpen; }
+  player(id: number) { return this.room.players.find(p => p.id === id); }
+
+  // ---------- receiving ----------
+  snapshot(buf: ArrayBuffer) {
+    const t0 = performance.now();
+    const { head, ents } = decodeSnapshot(buf), before = this.view, now = performance.now() / 1000; this.head = head; this.team = head.team; if (head.slow) { this.syncWalls(head.slow.broken, !this.slow); this.slow = head.slow; }
+    const sample = head.T - now; // how far ahead of our clock the server's is; trust the quickest deliveries most
+    if (Number.isNaN(this.offset) || Math.abs(sample - this.offset) > 0.5) { this.offset = sample; this.frames = []; } else this.offset += (sample - this.offset) * (sample > this.offset ? 0.3 : 0.02);
+    if (head.T > (this.frames.at(-1)?.T ?? -1)) this.frames.push({ T: head.T, ents: new Map(ents.map(e => [e.id, e])) }); else if (this.frames.length) this.frames[this.frames.length - 1] = { T: head.T, ents: new Map(ents.map(e => [e.id, e])) };
+    if (this.frames.length > 40) this.frames.shift();
+    for (const e of head.ev) if (e.e === 'msg' || e.e === 'hurt' || e.e === 'hit') this.play(e); else this.events.push({ T: head.T, e }); if (this.events.length > 400) this.events.splice(0, 200);
+    if (head.me) this.field.correct(head.me);
+    if (before !== head.view) { this.switchView(); this.perf.reset(); } else this.perf.snapshot(t0);
+  }
+  /** the server says which walls are gone; `quiet`: no dust, because it happened while we weren't looking */
+  private syncWalls(key: string, quiet: boolean) {
+    const changed = this.world.setBroken(key || '0'.repeat(this.world.broken.length)); if (!changed.length) return; this.stage.scenery.walls(); if (quiet) return;
+    for (const o of changed.slice(0, 12)) this.stage.fx.crumble((o.x0 + o.x1) / 2, (o.z0 + o.z1) / 2);
+  }
+  reconnected() { this.offset = NaN; this.frames = []; this.field.reset(); }
+  private switchView() {
+    const f = this.isField; show('fps', f); show('rts', !f); show('labels', !f); show('build', this.view === 'cmd'); show('cmds', this.view === 'cmd'); this.cheats();
+    this.keys.clear(); this.command.clear(); if (f) this.field.enter(); else { this.field.exit(); if (this.view === 'cmd') { const h = this.world.map.hq[this.team]; this.stage.cam.x = h.x + (this.team ? -30 : 30); } else this.stage.cam.x = 0; this.stage.cam.z = 0; }
+  }
+
+  /** cheat buttons sit in the corner of the command view; officers find them in the Esc menu, where the mouse is free */
+  cheats() { const r = this.room; show('debug', !this.isField && (r.sandbox || r.cheats) && !!this.player(r.you)?.host); show('debugx', r.sandbox); }
+
+  // ---------- showing ----------
+  private interpolate() {
+    const F = this.frames; if (!F.length) { this.ents = []; return; } const want = performance.now() / 1000 + this.offset - DELAY, t = (this.renderT = clamp(want, F[0].T, F[F.length - 1].T)); let i = F.length - 1; while (i > 0 && F[i].T > t) i--;
+    const a = F[i], b = F[Math.min(i + 1, F.length - 1)], u = b.T > a.T ? (t - a.T) / (b.T - a.T) : 0, out: Ent[] = [];
+    for (const e of a.ents.values()) { const n = b.ents.get(e.id); if (!n || Math.abs(n.x - e.x) + Math.abs(n.z - e.z) > 8) { out.push({ ...e }); continue; } out.push({ ...e, x: lerp(e.x, n.x, u), z: lerp(e.z, n.z, u), yaw: e.yaw + wrapA(n.yaw - e.yaw) * u, tyaw: e.tyaw + wrapA(n.tyaw - e.tyaw) * u }); }
+    this.ents = out; while (F.length > 2 && F[1].T < t - 0.5) F.shift();
+  }
+  private play(e: GameEvent) {
+    const fx = this.stage.fx, mine = this.head?.me?.ent, f = this.isField;
+    switch (e.e) {
+      case 'msg': toast(e.text); break;
+      case 'hurt': this.field.hurt(e.d, e.x, e.z); break;
+      case 'hit': this.field.hit(e.kill); break;
+      case 'shot': if (f && e.src === mine && !this.head?.me?.c.drive) break; if (e.big) fx.streak(e.a, e.b, e.team); else fx.tracer(e.a, e.b, e.team); fx.flash(e.a.x, e.a.y, e.a.z, e.big ? 0.9 : 0.6); if (e.dust) fx.dust(e.b, e.hit); snd('shot', e.a.x, e.a.z); break;
+      case 'shell': fx.shell(e.a, e.b, e.T, e.apex, e.team === this.team); if (!(f && e.src === mine)) snd('thump', e.a.x, e.a.z); break;
+      case 'proj': fx.projectile(e.id, e.a, e.d, e.v); if (!(f && e.src === mine)) { fx.flash(e.a.x + e.d.x * 2, e.a.y, e.a.z + e.d.z * 2, 1.4); snd('thump', e.a.x, e.a.z); } break;
+      case 'boom': if (e.id) fx.endProjectile(e.id); fx.boom(e.x, e.z, e.k); if (e.fire) fx.fire(e.x, e.z, 40, 0.8); snd('boom', e.x, e.z); if (f) this.field.shake(e.x, e.z); break;
+      case 'strike': fx.strike(e.x, e.z, e.dir, e.T, e.team === this.team || this.view === 'spec'); setTimeout(() => { if (this.alive) snd('plane', e.x, e.z); }, Math.max(0, e.T - 3.5) * 1000); toast(e.team === this.team ? `Airstrike in ${Math.round(e.T)} seconds — watch for the red smoke` : 'ENEMY AIRSTRIKE — get away from the red smoke!'); break;
+      case 'mark': if (!f) fx.marker(e.x, e.z, parseInt((COLORS[e.color] ?? '#ffffff').slice(1), 16)); else toast(`${e.name} pinged a target — follow the compass`); break;
+    }
+  }
+  private labels() {
+    const pg = this.slow?.ping, ps = pg && this.stage.toScreen(pg.x, this.world.ground(pg.x, pg.z), pg.z); this.pingLabel.hidden = !ps?.ok; if (pg && ps) { this.pingLabel.style.left = `${ps.x}px`; this.pingLabel.style.top = `${ps.y}px`; this.pingLabel.style.color = COLORS[pg.color]; }
+    this.world.map.points.forEach((p, i) => { const s = this.stage.toScreen(p.x, this.world.ground(p.x, p.z) + (p.vp ? 8.5 : 6.5), p.z), L = this.pointLabels[i], q = this.slow?.points[i]; L.hidden = !s.ok || !q; if (!s.ok || !q) return; L.style.left = `${s.x}px`; L.style.top = `${s.y}px`; const n = L.firstChild as HTMLElement, b = L.querySelector('i')!, name = `${p.vp ? '★ ' : ''}${p.name}${q.con ? ' ⚔' : ''}`; if (n.textContent !== name) n.textContent = name; n.style.color = q.own < 0 ? '#eee' : TEAMS[q.own].css; b.style.width = `${Math.abs(q.prog)}%`; b.style.background = TEAMS[q.prog > 0 ? 0 : 1].css; });
+    const here = new Set<number>(); for (const m of this.slow?.mates ?? []) { const e = m.ent ? this.ents.find(x => x.id === m.ent) : undefined, p = this.player(m.id); if (!e || !p || (!e.officer && !e.player)) continue; here.add(m.id); let L = this.mateLabels.get(m.id); if (!L) { L = el('div', { class: 'mate' }, p.name); this.mateLabels.set(m.id, L); $('labels').append(L); } const s = this.stage.toScreen(e.x, this.world.ground(e.x, e.z) + 3.6, e.z); L.hidden = !s.ok; L.style.left = `${s.x}px`; L.style.top = `${s.y}px`; L.style.color = COLORS[p.color] ?? '#fff'; }
+    for (const [id, L] of this.mateLabels) if (!here.has(id)) { L.remove(); this.mateLabels.delete(id); }
+  }
+  /** What our side can see, worked out as the server does it: hills, houses and tall grass block the view. Men standing together share one lookout. */
+  private fog(dt: number) {
+    if ((this.fogT -= dt) > 0) return; this.fogT = 0.15; if (this.view !== 'cmd' || this.slow?.reveal) { this.stage.scenery.setFog(null); return; }
+    const h = this.world.map.hq[this.team], N = 72, at: { x: number; z: number; far: number }[] = []; for (const e of this.ents) if (e.alive && e.team === this.team) { const far = sightOf(e.w); if (!at.some(a => a.far >= far && Math.abs(a.x - e.x) + Math.abs(a.z - e.z) < 3)) at.push({ x: e.x, z: e.z, far }); }
+    this.stage.scenery.setFog([{ x: h.x, z: h.z, r: Array(N).fill(h.r) }, ...at.map(({ x, z, far }) => ({ x, z, r: Array.from({ length: N }, (_, i) => this.world.reach(x, z, Math.sin(i / N * TAU), Math.cos(i / N * TAU), far)) }))]);
+  }
+  private frame = (now: number) => {
+    if (!this.alive) return; requestAnimationFrame(this.frame); const dt = Math.min(0.1, (now - this.last) / 1000), fxDt = this.room.paused ? 0 : dt; this.last = now; if (!this.head) { this.stage.render(false); return; }
+    const P = this.perf; P.begin(); this.interpolate(); this.events = this.events.filter(x => { if (x.T > this.renderT) return true; this.play(x.e); return false; }); P.lap('interpolate');
+    const f = this.isField, st = this.stage, me = this.head.me; let drive = 0, steer = 0, hide = 0;
+    if (f) { this.field.update(dt); P.lap('control'); const c = this.field.c; if (me?.dead) hide = this.field.body; else if (c && me) { const e = this.ents.find(x => x.id === me.ent); if (c.drive) { drive = me.ent; steer = c.steer; if (e) { e.x = this.field.x; e.z = this.field.z; e.yaw = c.yaw; if (e.w === 'cannon') e.tyaw = c.yaw + c.tur; } } else hide = me.ent; } ears.x = this.field.x; ears.z = this.field.z; }
+    else { this.command.update(dt); P.lap('control'); this.fog(dt); P.lap('fog'); ears.x = st.cam.x; ears.z = st.cam.z; st.poseRts(); }
+    if (this.slow) st.scenery.setOwners(this.slow.points.map(p => p.own));
+    st.units.sync(this.ents, { field: f, hideId: hide, driveId: drive, steer, selected: id => this.command.sel.has(id), dt: fxDt }); P.lap('units'); st.fx.update(fxDt, f); P.lap('effects'); st.scenery.update(dt, f, this.ents); P.lap('scenery'); if (!f) { this.labels(); P.lap('labels'); } st.render(f); P.lap('render');
+    if ((this.hud -= dt) <= 0) { this.hud = f ? 0.05 : 0.15; if (f) this.field.hud(); else this.command.hud(); text('net', `${Math.round(this.net.ping)} ms`); P.lap('hud'); }
+    P.end(this.head.view, st.gpu, st.renderer.info.render);
+  };
+
+  // ---------- keys both views share ----------
+  private onKey = (e: KeyboardEvent) => {
+    audioInit(); if (typing()) return;
+    if (e.code === 'Tab') { e.preventDefault(); if (this.room.sandbox && !e.repeat) this.net.send({ t: 'view' }); return; }
+    if (e.code === 'Enter' && !e.repeat) { e.preventDefault(); show('chatbar', true); $('chatbar').querySelector('input')!.focus(); this.keys.clear(); return; }
+    if (e.code === 'Escape' && (this.menuOpen || this.isField || !this.command.cancel())) { this.onMenu(!this.menuOpen); return; }
+    if (this.menuOpen || e.ctrlKey || e.metaKey || e.altKey) return; if (e.code === 'Space') e.preventDefault();
+    this.keys.add(e.code); if (e.repeat) return; if (this.isField) this.field.key(e.code); else this.command.key(e.code);
+  };
+  private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); if (e.code.startsWith('Shift')) this.command.shiftUp(); };
+  private onBlur = () => { this.keys.clear(); this.field.release(); };
+}

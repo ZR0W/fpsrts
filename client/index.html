@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Squad Command</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<canvas id="gl" hidden></canvas>
+<div id="labels" hidden></div>
+<div id="selbox" hidden></div>
+
+<!-- command view -->
+<div id="rts" class="hud" hidden>
+  <div id="top" class="panel">
+    <div id="ecoMp"><span class="k">MANPOWER</span><b id="mp">0</b> <span id="inc" class="k"></span></div>
+    <div class="tk"><span class="k" id="tn0">YOU</span><b id="tk0">0</b><div class="bar"><i id="tb0"></i></div></div>
+    <div class="tk"><div class="bar rev"><i id="tb1"></i></div><b id="tk1">0</b><span class="k" id="tn1">ENEMY</span></div>
+    <div><span class="k">SECTORS</span><b id="sec">0</b></div>
+    <div id="ecoPop"><span class="k">SQUADS</span><b id="pop">0</b></div>
+  </div>
+  <div id="hint" class="panel" hidden></div>
+  <canvas id="mini" class="panel" width="240" height="164"></canvas>
+  <div id="bottom">
+    <div id="cards-wrap" class="panel"><div id="cards"></div><div id="nosquads" class="dim"></div></div>
+    <div id="cmds" class="panel">
+      <div class="lbl">ORDERS</div>
+      <button data-c="move" title="Right-click also moves">Move <small>M</small></button>
+      <button data-c="amove" title="Move, but stop and fight anything in range">Attack <small>A</small></button>
+      <button data-c="stop">Stop <small>S</small></button>
+      <button data-c="retreat" title="Fall back to HQ, taking less damage">Retreat <small>R</small></button>
+      <button data-c="reinf" title="Squads inside your HQ zone can buy back lost men">Reinforce <small>F</small></button>
+      <button data-c="mark" title="Show your officers where to attack: they get a compass pointing there">Ping <small>G</small></button>
+      <button data-c="strike" class="wide2" title="Bombs along a strip, a few seconds after you call them">Airstrike <small id="strikecd"></small></button>
+    </div>
+    <div id="build" class="panel">
+      <div class="lbl">HEADQUARTERS — BUILD</div>
+      <div class="row" id="buildrow"></div>
+      <div id="queue"></div>
+    </div>
+  </div>
+</div>
+
+<!-- field view -->
+<div id="fps" class="hud" hidden>
+  <div id="keys" class="panel">WASD move · Shift sprint · Click fire · Right-click aim / set up · Wheel zoom<br>E join or leave a squad, drive · R reload · 1–3 or Q weapon<br>M map · Enter chat · Esc menu</div>
+  <div id="scope" hidden><span id="range"></span></div>
+  <div id="compass" hidden><svg viewBox="-20 -20 40 40" width="40" height="40"><circle r="18"/><path id="needle" d="M0-14 6 7 0 3-6 7Z"/></svg><span id="pingd"></span></div>
+  <div id="gundot" hidden></div><div id="cross"></div><div id="hitm">✕</div><div id="who"></div>
+  <div id="hurtdir" hidden><i></i></div>
+  <div id="vign"></div><div id="supv"></div>
+  <div id="lowleft">
+    <div id="squad" class="panel" hidden><div id="sqhp"></div><span id="sqstate"></span></div>
+    <div id="hpbox" class="panel">
+      <div id="cover"><svg viewBox="0 0 32 32" width="34" height="34">
+        <path class="c-open" d="M16 4a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9ZM8 29c0-9 3-14 8-14s8 5 8 14Z"/>
+        <path class="c-grass" d="M3 29C5 20 4 14 2 9c5 4 7 9 7 15 0-8 1-14 4-20 2 7 2 13 1 19 2-7 5-12 9-15-3 6-4 11-3 17 2-5 5-8 10-10-4 5-5 9-5 14Z"/>
+        <path class="c-wall" d="M2 12h13v6H2Zm15 0h13v6H17ZM2 20h6v7H2Zm8 0h12v7H10Zm14 0h6v7h-6Z"/>
+        <path class="c-house" fill-rule="evenodd" d="M16 3 30 14h-4v14H6V14H2Zm-4 14v11h8V17Z"/>
+        <path class="c-vehicle" d="M2 21v-6h6l4-6h9l3 6h6v6h-3a4 4 0 0 1-8 0h-6a4 4 0 0 1-8 0Z"/>
+      </svg><span id="covname"></span></div>
+      <div id="vit"><div id="role"></div><div class="bar"><i id="hp"></i></div><div id="tags"></div></div></div></div>
+  <div id="wbox" class="panel"><div id="slots"></div><div id="wname"></div><div id="ammo"></div><div id="wsub"></div></div>
+  <div id="prompt" class="panel" hidden></div>
+  <canvas id="mapov" width="760" height="520" hidden></canvas>
+  <div id="dead" hidden></div>
+</div>
+
+<div id="debug" class="panel" hidden><span class="lbl">CHEATS</span><div id="cheatrow"></div><div id="debugx"><span class="lbl">SANDBOX · Tab switches view</span><button data-d="freeze">Freeze enemy AI</button><button data-d="enemy">Spawn enemy squad</button></div></div>
+<div id="feed"></div>
+<div id="chatbar" class="panel" hidden><input type="text" maxlength="160" placeholder="Message your team — Enter sends, Esc cancels" autocomplete="off"></div>
+<div id="net"></div>
+<div id="count" hidden></div>
+
+<!-- screens -->
+<div id="connecting" class="screen"><div class="box panel"><h1>SQUAD COMMAND</h1><p>Connecting to the game server…</p></div></div>
+<div id="join" class="screen" hidden><form id="joinform" class="box panel"><h1>SQUAD COMMAND</h1><p>One commander above, officers on the ground, one battle.</p>
+  <label><span>Your name</span><input type="text" id="name" maxlength="16" autocomplete="off" spellcheck="false"></label>
+  <p id="joinerr" class="err"></p><button class="big" type="submit">Join</button></form></div>
+
+<div id="lobby" class="screen" hidden><div class="wide">
+  <header><h1>SQUAD COMMAND</h1><div id="invite" class="panel"><span>Others on this Wi-Fi open <b id="joinurl"></b> to join</span></div></header>
+  <div id="waiting" class="panel" hidden>A match is being played. You can join when everyone is back in the lobby.</div>
+  <div class="cols">
+    <section><div id="sides"></div><div id="specs"></div>
+      <div class="panel pad"><h3>Chat</h3><div id="chatlog"></div><form id="chatform"><input type="text" id="chatin" maxlength="160" placeholder="Say something…" autocomplete="off"><button type="submit">Send</button></form></div></section>
+    <section class="panel pad"><h3>You</h3><label><span>Name</span><input type="text" id="myname" maxlength="16" autocomplete="off" spellcheck="false"></label><div class="lbl">Role</div><div id="roles"></div><div class="lbl">Color</div><div id="colors"></div><h3>Match</h3><div id="settings"></div><div id="go"></div></section>
+  </div>
+  <details class="panel pad"><summary>How to play</summary>
+    <p>Hold more of the three ★ victory points than the enemy to drain its tickets. Every sector you hold brings in more manpower. Buildings, tall grass, low walls and friendly vehicles give cover. Hills block sight and bullets, and slow you down on the way up. Tall grass is hard to see through: deep inside it you are hidden until someone comes close or you fire. Walls can be blown down; a house that loses half its walls loses its roof.</p>
+    <p><b>Commander:</b> 1–7 build · click or drag to select · right-click to move, or to attack an enemy · Shift queues orders · A attack-move · S stop · R retreat · F reinforce at HQ · G ping a target for your officers · H airstrike: press, drag for the direction, let go; it lands six seconds later and its red smoke warns the enemy too · WASD, screen edges or middle-drag to pan · wheel to zoom. The dark part of the map is out of your side’s sight: anything could be there. Inside the bright line, every enemy in the open is shown.</p>
+    <p><b>Officer:</b> walk up to a squad and press E to take its weapon and lead it, or to drive a Jeep. You have no minimap or radar, so talk to your commander. When they ping a target, a small compass points to it. Alone you carry a pistol, an SMG and binoculars (1–3), which name what you look at and how far it is. Your squad holds its ground and follows once you are 14 m away. Right-click sets up the HMG, mortar and bazooka, and looks through the sniper scope. Only rockets, tank guns and mortars hurt a Tank. Hold M for a paper map.</p></details>
+</div></div>
+
+<div id="loading" class="screen solid" hidden><div class="box panel"><h1>GET READY</h1><p id="loadwho"></p></div></div>
+<div id="results" class="screen solid" hidden><div class="box panel"><h1 id="restitle"></h1><p id="resinfo"></p><table><thead><tr><th>Player</th><th>Side</th><th>Role</th><th>Kills</th><th>Deaths</th></tr></thead><tbody id="rows"></tbody></table><div id="resgo"></div></div></div>
+<div id="ended" class="screen solid" hidden><div class="box panel"><h1>DISCONNECTED</h1><p id="endwhy"></p><button class="big" id="again">Rejoin</button></div></div>
+<div id="paused" class="banner panel" hidden><b>PAUSED</b><span id="pausedwhy"></span></div>
+<div id="lost" class="banner panel" hidden><b>CONNECTION LOST</b><span>Reconnecting… your place is being held.</span></div>
+<div id="menu" class="screen" hidden><div class="box panel"><h1>MENU</h1><p class="dim">The match keeps running while this is open.</p>
+  <label><span>Mouse sensitivity</span><input type="range" id="sens" min="0.2" max="3" step="0.05"></label><label><span>Volume</span><input type="range" id="vol" min="0" max="1" step="0.05"></label><label class="check"><input type="checkbox" id="low"><span>Faster graphics (no shadows)</span></label><div id="menuacts"></div></div></div>
+<div id="toast" class="panel"></div>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

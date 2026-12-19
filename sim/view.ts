@@ -1,0 +1,82 @@
+// What one player is allowed to know. Anything left out here never leaves the server, so a modified client can't show it:
+// a commander gets their own side plus enemies in sight; an officer only gets what isn't hidden behind buildings.
+import { MOVE_SUPP, REPAIR_AFTER, TYPES, WEAP } from '../shared/defs.ts';
+import type { Ent, GameEvent, SelfInfo, SlowInfo, SnapHead, Snapshot, SquadInfo } from '../shared/protocol.ts';
+import { aliveMen, type Game, type Player, type Soldier, type Squad } from './game.ts';
+
+const FIELD_RANGE = 210, LINGER = 0.5; // metres an officer can see; seconds a man stays known after stepping out of sight
+
+export function viewFor(g: Game, p: Player, slow: boolean): Snapshot {
+  const view: SnapHead['view'] = p.role === 'spectator' ? 'spec' : p.commanding ? 'cmd' : 'field';
+  const known = new Set<number>(), ents: Ent[] = [];
+  for (const s of g.soldiers) if (!s.inactive && canSee(g, p, s, view)) { known.add(s.id); ents.push(pack(s)); }
+  for (const [id, t] of p.seen) if (g.t - t > LINGER) p.seen.delete(id);
+  const head: SnapHead = { T: g.t, view, team: p.team, me: view === 'field' ? self(g, p) : null, ev: g.events.filter(e => hears(g, p, e, view, known)) };
+  if (slow) head.slow = slowInfo(g, p, view, known);
+  return { head, ents };
+}
+
+function canSee(g: Game, p: Player, s: Soldier, view: SnapHead['view']) {
+  if (view === 'spec') return true;
+  if (view === 'cmd') return s.team === p.team || g.vis[p.team].has(s);
+  if (s === p.ent || (s.sq && s.sq === p.ent?.sq)) return true;
+  const { x, z } = p.eye, dx = s.x - x, dz = s.z - z, d = Math.hypot(dx, dz);
+  if (d > FIELD_RANGE) return false;
+  // look from the eye and from a step to either side, so nobody pops into view as you round a corner
+  const ox = d ? dz / d * 1.5 : 0, oz = d ? -dx / d * 1.5 : 0;
+  const up = p.c.drive ? 2.95 : 1.7, top = s.vehicle ? 2.4 : 1.9, los = (a: number, b: number) => g.world.los(a, b, s.x, s.z, up, top);
+  if (d < 6 || los(x, z) || los(x + ox, z + oz) || los(x - ox, z - oz)) { p.seen.set(s.id, g.t); return true; }
+  return p.seen.has(s.id);
+}
+function pack(s: Soldier): Ent {
+  const setup = WEAP[s.w].setup;
+  return {
+    id: s.id, sq: s.sq?.id ?? 0, x: s.x, z: s.z, yaw: s.yaw, tyaw: s.vehicle ? s.tyaw : 0, hp: s.hp / s.maxhp, color: s.ctl ? s.ctl.color : s.color, w: s.w, team: s.team,
+    alive: s.alive, moving: s.moving, officer: s.officer, up: !!setup && (s.ctl ? s.ctl.c.set >= 1 : !!s.sq && s.sq.setupT >= setup), player: !!s.ctl,
+  };
+}
+function hears(g: Game, p: Player, e: GameEvent, view: SnapHead['view'], known: Set<number>) {
+  switch (e.e) {
+    case 'msg': return e.player === undefined ? e.team === p.team && view !== 'spec' : e.player === p.id;
+    case 'hurt': case 'hit': return e.player === p.id;
+    case 'mark': return e.team === p.team || view === 'spec';
+    case 'shot': case 'shell':
+      if (view === 'spec' || e.team === p.team || known.has(e.src)) return true;
+      // an unseen shooter: officers still see and hear it go by; commanders only learn of it if it lands on their men
+      return view === 'field' ? Math.hypot(e.b.x - p.eye.x, e.b.z - p.eye.z) < 90 : e.e === 'shell' || e.src === 0;
+    case 'proj': return view === 'spec' || e.team === p.team || known.has(e.src) || (view === 'field' && Math.hypot(e.a.x - p.eye.x, e.a.z - p.eye.z) < 120);
+    case 'strike': return e.team === p.team || view === 'spec' || (view === 'field' ? Math.hypot(e.x - p.eye.x, e.z - p.eye.z) < 130 : g.soldiers.some(s => s.team === p.team && s.alive && Math.hypot(s.x - e.x, s.z - e.z) < 45)); // red smoke warns anyone close by
+    case 'boom': return view !== 'cmd' || e.k > 1 || g.soldiers.some(s => s.team === p.team && s.alive && Math.hypot(s.x - e.x, s.z - e.z) < 60);
+  }
+}
+function self(g: Game, p: Player): SelfInfo {
+  const s = p.ent!, sq = s.sq, near = g.nearSquadMan(p);
+  return {
+    ent: p.dead ? 0 : s.id, hp: p.dead ? 0 : s.hp / s.maxhp, dead: p.dead, wait: p.respawn, ep: p.epoch, seq: p.lastSeq, c: p.c, supp: !!sq && sq.supp > MOVE_SUPP,
+    cov: s.vehicle ? '' : g.cover(s.x, s.z, p.team) ?? '', hq: g.world.inHQ(s.x, s.z, p.team), rep: s.vehicle && s.hp < s.maxhp && g.t - s.lastCombat > REPAIR_AFTER,
+    sq: sq && !p.dead ? { type: sq.type, n: aliveMen(sq).length, lead: sq.leader === p, state: g.squadState(sq), hp: sq.men.map(m => Math.round(m.hp / m.maxhp * 100) / 100) } : null, near: near ? near.sq!.type : null,
+  };
+}
+const r1 = (v: number) => Math.round(v * 10) / 10;
+function squadInfo(g: Game, q: Squad, known: Set<number>): SquadInfo {
+  const T = TYPES[q.type], men = aliveMen(q), o = q.order, path: number[] = [], at = (t: Squad | null) => t && t.alive && t.men.some(m => known.has(m.id)) ? [r1(t.px), r1(t.pz)] : [];
+  if (o.k === 'attack') path.push(...at(o.sq)); else for (const w of q.path) path.push(r1(w.x), r1(w.z));
+  const v = T.vehicle ? men[0] : null;
+  return {
+    id: q.id, type: q.type, n: men.length, hp: men.reduce((a, m) => a + m.hp / m.maxhp, 0) / T.men, x: r1(q.px), z: r1(q.pz), o: o.k, path,
+    q: q.queue.flatMap(n => (n.k === 'attack' ? at(n.sq) : [r1(n.x), r1(n.z)])), nq: q.queue.length, supp: q.supp > MOVE_SUPP, setup: !!T.heavy && q.setupT >= (WEAP[T.heavy].setup ?? 0), moving: q.moving,
+    cov: v ? '' : g.cover(q.px, q.pz, q.team) ?? '', rep: !!v && v.hp < v.maxhp && g.t - v.lastCombat > REPAIR_AFTER, lead: q.leader?.id ?? -1, hq: g.world.inHQ(q.px, q.pz, q.team),
+  };
+}
+function slowInfo(g: Game, p: Player, view: SnapHead['view'], known: Set<number>): SlowInfo {
+  const tm = g.teams[p.team], field = view === 'field';
+  return {
+    points: g.points.map(q => ({ own: q.own, prog: field ? 0 : Math.round(q.prog), con: !field && q.contested })),
+    ping: tm.ping && g.t < tm.ping.until && view !== 'spec' ? { x: r1(tm.ping.x), z: r1(tm.ping.z), color: tm.ping.color } : null, reveal: g.reveal[p.team], broken: g.world.broken,
+    mates: [...g.players.values()].filter(m => m.role !== 'spectator' && (m.team === p.team || view === 'spec')).map(m => ({ id: m.id, ent: m.ent && !m.dead && known.has(m.ent.id) ? m.ent.id : 0, up: !m.dead })),
+    cmd: field ? null : {
+      mp: Math.floor(tm.mp), inc: g.income(p.team), queue: [...tm.queue], prod: tm.queue.length ? tm.prodT / TYPES[tm.queue[0]].build : 0,
+      tickets: [g.teams[0].tickets, g.teams[1].tickets], strike: Math.ceil(tm.strikeCd), squads: view === 'spec' ? [] : g.squadsOf(p.team).map(q => squadInfo(g, q, known)),
+    },
+  };
+}

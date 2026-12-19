@@ -1,0 +1,129 @@
+// The real server on a loopback port with real WebSocket clients: security rules, lobby rules, reconnecting, full matches.
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { get } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, afterEach, before, test } from 'node:test';
+import { WebSocket } from 'ws';
+import { BTN } from '../shared/control.ts';
+import { CLOSE, decodeSnapshot, PROTOCOL, type RoomState, type ServerMsg, type Snapshot } from '../shared/protocol.ts';
+import { inSubnet, isPrivate, lanAddresses } from '../server/lan.ts';
+import { PerfLog } from '../server/perf.ts';
+import { parseLog } from '../server/report.ts';
+import { Room, type RoomOptions } from '../server/room.ts';
+import { startWeb } from '../server/web.ts';
+
+let dist = ''; before(() => { dist = mkdtempSync(join(tmpdir(), 'sc-')); writeFileSync(join(dist, 'index.html'), 'page'); writeFileSync(join(dist, 'secret.env'), 'x'); }); after(() => rmSync(dist, { recursive: true, force: true }));
+const open: { stop: () => void; close: () => Promise<void> }[] = [];
+afterEach(async () => { for (const o of open.splice(0)) { o.stop(); await o.close(); } }); // even when a test fails
+const FAST: RoomOptions = { countdownMs: 50 };
+
+async function host(o: RoomOptions = {}, limits = {}) {
+  const errors: string[] = [], room = new Room({ ...FAST, ...o, log: s => { if (/error/.test(s)) errors.push(s); } }), web = await startWeb({ ip: '127.0.0.1', bits: 8, port: 0, dist, onSocket: (ws, ip) => room.connect(ws, ip), ...limits }); room.start(); open.push({ stop: () => room.stop(), close: web.close });
+  return { room, port: web.port, errors, close: async () => { assert.deepEqual(errors, []); } };
+}
+type H = Awaited<ReturnType<typeof host>>;
+
+class Bot {
+  ws: WebSocket; room: RoomState | null = null; token = ''; snap: Snapshot | null = null; snaps = 0; log: ServerMsg[] = []; closed = 0; seq = 1; bytes = 0; private wake: (() => void)[] = [];
+  constructor(h: H, hello: object | null, origin = `http://127.0.0.1:${h.port}`) {
+    this.ws = new WebSocket(`ws://127.0.0.1:${h.port}/ws`, { origin }); this.ws.binaryType = 'arraybuffer';
+    this.ws.on('open', () => { if (hello) this.send({ t: 'hello', v: PROTOCOL, name: 'Bot', host: '', token: '', takeover: true, ...hello }); this.ping(); });
+    this.ws.on('message', (d, bin) => {
+      if (bin) { this.snap = decodeSnapshot(d as ArrayBuffer); this.snaps++; this.bytes += (d as ArrayBuffer).byteLength; }
+      else { const m = JSON.parse(d.toString()) as ServerMsg; this.log.push(m); if (m.t === 'room') { if (m.phase === 'loading' && this.room?.phase !== 'loading') this.send({ t: 'loaded' }); this.room = m; } if (m.t === 'welcome') this.token = m.token; }
+      this.ping();
+    });
+    this.ws.on('close', code => { this.closed = code; this.ping(); }); this.ws.on('error', () => {});
+  }
+  private ping() { const w = this.wake; this.wake = []; for (const f of w) f(); }
+  send(m: object) { this.ws.send(JSON.stringify(m)); }
+  async until<T>(f: () => T, what: string, ms = 8000): Promise<NonNullable<T>> {
+    const end = performance.now() + ms;
+    for (;;) { const v = f(); if (v) return v; const left = end - performance.now(); if (left <= 0) throw new Error(`timed out waiting for ${what}`); await new Promise<void>(ok => { const t = setTimeout(ok, left); this.wake.push(() => { clearTimeout(t); ok(); }); }); }
+  }
+  get me() { return this.room!.players.find(p => p.id === this.room!.you)!; }
+  denied() { return this.until(() => this.log.find(m => m.t === 'denied'), 'denial') as Promise<Extract<ServerMsg, { t: 'denied' }>>; }
+}
+const join2 = async (h: H) => { const a = new Bot(h, { name: 'Ann', host: h.room.hostKey }); await a.until(() => a.room, 'room'); const b = new Bot(h, { name: 'Ben' }); await b.until(() => b.room, 'room'); return [a, b] as const; };
+const startMatch = async (a: Bot, ...rest: Bot[]) => { for (const b of rest) b.send({ t: 'set', ready: true }); await a.until(() => a.room!.players.every(p => p.host || p.ready), 'ready'); a.send({ t: 'start', sandbox: false }); for (const b of [a, ...rest]) await b.until(() => b.snap, 'snapshot'); };
+const http = (port: number, path: string, headers = {}) => new Promise<{ status: number; body: string; csp: string }>((ok, no) => get({ host: '127.0.0.1', port, path, headers }, r => { let body = ''; r.on('data', d => (body += d)); r.on('end', () => ok({ status: r.statusCode!, body, csp: String(r.headers['content-security-policy']) })); }).on('error', no));
+
+test('only home-network addresses count as LAN', () => {
+  for (const ip of ['10.0.0.1', '172.16.0.1', '172.31.9.9', '192.168.1.5']) assert.ok(isPrivate(ip), ip);
+  for (const ip of ['8.8.8.8', '172.32.0.1', '172.15.0.1', '192.169.0.1', '100.64.0.1', '169.254.1.1', '2001:db8::1', '::1', '999.1.1.1']) assert.ok(!isPrivate(ip), ip);
+  const lan = { ip: '192.168.1.10', bits: 24 }; assert.ok(inSubnet('192.168.1.250', lan)); assert.ok(!inSubnet('192.168.2.1', lan)); assert.ok(!inSubnet('203.0.113.9', lan)); assert.ok(!inSubnet('::1', lan));
+  const nic = (address: string, n = 24) => ({ address, family: 'IPv4' as const, internal: false, netmask: '', mac: '', cidr: `${address}/${n}` });
+  assert.deepEqual(lanAddresses({ 'vEthernet (WSL)': [nic('172.20.0.1', 20)], Public: [nic('203.0.113.4')], 'Wi-Fi': [nic('192.168.1.10')] }).map(a => a.ip), ['192.168.1.10', '172.20.0.1']);
+});
+test('web server: strict headers, known files only, right address only', async () => {
+  const h = await host(); const ok = await http(h.port, '/'); assert.equal(ok.status, 200); assert.equal(ok.body, 'page'); assert.match(ok.csp, /default-src 'none'/);
+  for (const p of ['/secret.env', '/../package.json', '/%2e%2e/package.json', '/..\\package.json']) assert.equal((await http(h.port, p)).status, 404, p);
+  assert.equal((await http(h.port, '/', { host: `evil.example:${h.port}` })).status, 421); await h.close();
+});
+test('devices outside the subnet are cut off', async () => {
+  const room = new Room(FAST), web = await startWeb({ ip: '127.0.0.1', bits: 32, port: 0, dist, onSocket: (ws, ip) => room.connect(ws, ip) }); open.push({ stop: () => {}, close: web.close });
+  assert.equal((await http(web.port, '/')).status, 200);
+  await assert.rejects(new Promise((ok, no) => get({ host: '127.0.0.1', port: web.port, path: '/', localAddress: '127.0.0.2' }, ok).on('error', no)));
+});
+test('other websites cannot open a game connection', async () => { const h = await host(); const b = new Bot(h, {}, 'http://evil.example'); await b.until(() => b.closed, 'refusal'); assert.equal(b.room, null); await h.close(); });
+test('joining needs only a name; a locked room refuses; an old host link gives no control', async () => {
+  const h = await host(), a = new Bot(h, { name: 'Ann', host: h.room.hostKey }); await a.until(() => a.room, 'room'); assert.ok(a.me.host); const n = new Bot(h, { name: '' }); await n.denied(); const b = new Bot(h, { name: 'Ben' }); await b.until(() => b.room, 'joined'); assert.ok(!b.me.host);
+  const old = new Bot(h, { name: 'Old', host: 'f'.repeat(32) }); await old.until(() => old.log.some(m => m.t === 'note'), 'note'); assert.ok(!old.me.host); assert.ok(a.me.host);
+  a.send({ t: 'cfg', locked: true }); await a.until(() => a.room!.locked, 'lock'); const c = new Bot(h, { name: 'Cat' }); assert.match((await c.denied()).why, /locked/); await h.close();
+});
+test('lobby: one commander a side, unique names and colors, host-only controls', async () => {
+  const h = await host(), [a, b] = await join2(h); assert.equal(a.me.role, 'commander'); assert.ok(a.me.host); assert.equal(b.me.role, 'officer'); assert.notEqual(a.me.color, b.me.color);
+  b.send({ t: 'set', role: 'commander' }); await b.until(() => b.log.some(m => m.t === 'note' && /commander/.test(m.text)), 'refusal'); assert.equal(b.me.role, 'officer');
+  b.send({ t: 'set', color: a.me.color, name: 'ann' }); await b.until(() => b.me.name === 'ann (2)', 'renamed'); assert.notEqual(a.me.color, b.me.color);
+  b.send({ t: 'set', team: 1, role: 'commander' }); await b.until(() => b.me.role === 'commander' && b.me.team === 1, 'other side');
+  b.send({ t: 'kick', id: a.me.id }); b.send({ t: 'start', sandbox: false }); await b.until(() => b.log.filter(m => m.t === 'note' && /host/.test(m.text)).length === 2, 'refusals');
+  a.send({ t: 'start', sandbox: false }); await a.until(() => a.log.some(m => m.t === 'note' && /Waiting for ann/.test(m.text)), 'not ready'); assert.equal(h.room.phase, 'lobby');
+  a.send({ t: 'cfg', locked: true }); await a.until(() => a.room!.locked, 'locked'); const c = new Bot(h, {}); assert.match((await c.denied()).why, /locked/);
+  a.send({ t: 'kick', id: b.me.id }); await b.until(() => b.closed, 'kick'); assert.equal(b.closed, CLOSE.KICKED); await h.close();
+});
+test('the room holds eight', async () => { const h = await host(); const bots = Array.from({ length: 8 }, () => new Bot(h, {})); for (const b of bots) await b.until(() => b.room, 'room'); assert.equal(new Set(bots.map(b => b.me.color)).size, 8); const n = new Bot(h, {}); assert.match((await n.denied()).why, /full/); await h.close(); });
+test('a match: the officer walks, the commander gives orders, and neither can do the other\'s job', async () => {
+  const h = await host(), [a, b] = await join2(h); await startMatch(a, b); assert.equal(a.snap!.head.view, 'cmd'); assert.equal(b.snap!.head.view, 'field');
+  const x = b.snap!.head.me!.c.x, walk = setInterval(() => b.send({ t: 'in', rt: b.snap!.head.T, c: [0, 1].map(() => [b.seq++, BTN.FWD, Math.PI / 2, 0]) }), 33); await b.until(() => b.snap!.head.me!.c.x > x + 2, 'walking'); clearInterval(walk);
+  const sq = (await a.until(() => a.snap!.head.slow?.cmd?.squads[0], 'squads')).id; b.send({ t: 'order', ids: [sq], k: 'move', x: 0, z: 0, target: 0, q: false }); b.send({ t: 'build', type: 'hmg' }); b.send({ t: 'view' }); b.send({ t: 'debug', k: 'mp' });
+  a.send({ t: 'order', ids: [sq], k: 'move', x: -40, z: 10, target: 0, q: false }); a.send({ t: 'build', type: 'jeep' });
+  const cmd = await a.until(() => { const c = a.snap!.head.slow?.cmd; return c?.queue.length && c.squads[0].o === 'move' ? c : null; }, 'order'); assert.deepEqual(cmd.queue, ['jeep']); assert.ok(cmd.squads[0].path.at(-2)! < -35); assert.equal(b.snap!.head.view, 'field'); await h.close();
+});
+test('refreshing mid-match gets your place back; the squad carries on; a second tab takes over cleanly', async () => {
+  const h = await host(), [a, b] = await join2(h); await startMatch(a, b); const id = b.me.id, token = b.token;
+  b.ws.terminate(); await a.until(() => !a.room!.players.find(p => p.id === id)!.connected, 'drop'); const n = a.snaps; await a.until(() => a.snaps > n + 5, 'match still running');
+  const c = new Bot(h, { token }); await c.until(() => c.snap?.head.me, 'back'); assert.equal(c.me.id, id); assert.equal(c.room!.phase, 'playing');
+  const d = new Bot(h, { token, takeover: false }); await d.denied(); const e = new Bot(h, { token }); await c.until(() => c.closed, 'replaced'); assert.equal(c.closed, CLOSE.REPLACED); await e.until(() => e.snap, 'takeover'); await h.close();
+});
+test('the match waits for a dropped host, then carries on without them', async () => {
+  const h = await host({ holdMs: 600 }), [a, b] = await join2(h); await startMatch(a, b); a.ws.terminate(); await b.until(() => b.room!.paused === 'hostgone', 'pause'); const t = h.room.game!.t; await b.until(() => b.room!.players.length === 1 && !b.room!.paused, 'resume');
+  assert.ok(t > 0 && h.room.game); assert.ok(h.room.game!.teams[0].ai, 'the computer commands now'); const T = h.room.game!.t; await b.until(() => h.room.game!.t > T, 'running'); await h.close();
+});
+test('a dropped commander is covered by the computer until they return', async () => {
+  const h = await host({ standInMs: 150 }), [a, b] = await join2(h); a.send({ t: 'set', role: 'officer' }); await b.until(() => b.room!.players.every(p => p.role !== 'commander'), 'free role'); b.send({ t: 'set', role: 'commander' }); await b.until(() => b.me.role === 'commander', 'role'); await startMatch(a, b);
+  const g = h.room.game!, token = b.token; assert.ok(!g.teams[0].ai); b.ws.terminate(); await a.until(() => g.teams[0].ai, 'stand-in'); assert.equal(a.room!.paused, ''); const c = new Bot(h, { token }); await c.until(() => c.snap, 'return'); assert.equal(c.snap!.head.view, 'cmd'); assert.ok(!g.teams[0].ai, 'back in command'); await h.close();
+});
+test('pause, end and return to the same lobby', async () => {
+  const h = await host(), [a, b] = await join2(h); await startMatch(a, b); a.send({ t: 'pause', on: true }); await b.until(() => b.room!.paused === 'host', 'pause'); const t = h.room.game!.t; const n = b.snaps; await b.until(() => b.snaps > n + 3, 'snapshots while paused'); assert.equal(h.room.game!.t, t);
+  a.send({ t: 'pause', on: false }); await b.until(() => !b.room!.paused, 'resume'); h.room.game!.teams[1].tickets = 0.0001; h.room.game!.points[2].own = 0; await b.until(() => b.room!.phase === 'results', 'results'); assert.equal(b.room!.results!.winner, 0); assert.equal(b.room!.results!.rows.length, 2);
+  a.send({ t: 'lobby' }); await b.until(() => b.room!.phase === 'lobby', 'lobby'); assert.equal(b.room!.players.length, 2); assert.ok(!b.me.ready); await startMatch(a, b); await h.close();
+});
+test('rubbish and floods are survived', async () => {
+  const h = await host(), [a, b] = await join2(h); await startMatch(a, b); const bad = new Bot(h, null); await bad.until(() => bad.ws.readyState === 1, 'open');
+  for (let i = 0; i < 40 && bad.ws.readyState === 1; i++) bad.ws.send('{"t":"in","c":[[null]]}'); await bad.until(() => bad.closed, 'cut off'); assert.equal(bad.closed, CLOSE.BAD);
+  const big = new Bot(h, {}); await big.until(() => big.room, 'joined'); big.ws.send('x'.repeat(10_000)); await big.until(() => big.closed, 'oversize'); const flood = new Bot(h, {}); await flood.until(() => flood.room, 'joined');
+  for (let i = 0; i < 1000; i++) flood.send({ t: 'ping', n: i }); await flood.until(() => flood.closed, 'flood'); assert.equal(flood.closed, CLOSE.BAD); const n = a.snaps; await a.until(() => a.snaps > n + 5, 'others unaffected'); await h.close();
+});
+test('eight players at once stay on schedule', async t => {
+  const h = await host(); const a = new Bot(h, { name: 'Host', host: h.room.hostKey }); await a.until(() => a.room, 'room'); const rest = Array.from({ length: 7 }, () => new Bot(h, {})); for (const b of rest) await b.until(() => b.room, 'room'); await startMatch(a, ...rest);
+  const g = h.room.game!; for (const T of [0, 1] as const) for (let i = 0; i < 7; i++) g.spawnSquad(T, 'rifle', T ? 18 : -18, i * 8 - 24);
+  const go = setInterval(() => { for (const b of rest) b.send({ t: 'in', rt: b.snap!.head.T, c: [0, 1].map(() => [b.seq++, BTN.FWD, b.seq / 50, 0]) }); }, 33), t0 = performance.now(), g0 = g.t, s0 = rest[0].snaps, b0 = rest[0].bytes; await rest[0].until(() => rest[0].snaps >= s0 + 80, '80 snapshots'); clearInterval(go);
+  const real = (performance.now() - t0) / 1000, rate = 80 / real; t.diagnostic(`${rate.toFixed(1)} snapshots/s, ${((rest[0].bytes - b0) / real / 1024).toFixed(0)} KB/s per player, game clock ran at ${((g.t - g0) / real * 100).toFixed(0)} %`); assert.ok(rate > 17 && rate < 22, `rate ${rate}`); assert.ok(Math.abs((g.t - g0) / real - 1) < 0.05); await h.close();
+});
+test('the performance log covers a real match without naming anybody', async () => {
+  const perf = new PerfLog({ dir: join(dist, 'logs'), windowMs: 400 }), h = await host({ perf }), [a, b] = await join2(h); await startMatch(a, b); for (let i = 0; i < 5; i++) b.send({ t: 'perf', view: 'field', parts: { js: [9, 9, 1, 1, 1, 1] }, gpu: 1, calls: 1, tris: 1, heapMB: 1, ping: 1 });
+  const n = b.snaps; await b.until(() => b.snaps > n + 25, 'snapshots'); await h.close(); await perf.close(); const raw = readFileSync(perf.file, 'utf8'), lines = parseLog(raw), w = lines.filter(l => l.k === 'window').filter(l => l.phase === 'playing').at(-1)!;
+  assert.ok(!/Ann|Ben|127\.0/.test(raw)); assert.equal(lines.filter(l => l.k === 'client').length, 1); assert.deepEqual(w.net.map(p => p.role).sort(), ['commander', 'officer']); for (const p of w.net) assert.ok(p.snaps > 3 && p.bytes > p.ents && p.ents > 0); for (const k of ['tick', 'soldiers', 'view cmd', 'view field', 'encode', 'send']) assert.ok(w.parts[k]?.[0] > 0, k); assert.ok(w.parts.tick[0] > 8 && w.parts.tick[0] < 18, `${w.parts.tick[0]} ticks in 0.4 s`);
+});

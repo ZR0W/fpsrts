@@ -1,0 +1,274 @@
+// The battlefield itself, built once from the map: ground, grass, walls, houses, props, flags. Everything that never
+// moves is merged into a few large meshes, so the whole scene costs a handful of draw calls.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CAP_R, dd2, lerp, mulberry, TAU, TEAMS, type Team } from '../../shared/defs.ts';
+import { DOOR, GRASS_H, WALL, type House, type Obstacle, type World } from '../../shared/world.ts';
+
+type V3 = [number, number, number];
+/** many copies of one shape, some of which vanish (walls, sandbags) or appear (rubble) when an obstacle breaks */
+interface Parts { im: THREE.InstancedMesh; was: Float32Array; of: (Obstacle | House | null)[]; debris: boolean }
+const canvas = (w: number, h: number) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')!] as const; };
+export const canvasTexture = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
+const lambert = (color: number, extra: THREE.MeshLambertMaterialParameters = {}) => new THREE.MeshLambertMaterial({ color, ...extra });
+
+/** a pitched roof, ridge along x */
+function gable(w: number, d: number, h: number) {
+  const [x, z, t] = [w / 2, d / 2, 0.18], g = new THREE.BufferGeometry(), v = [[-x, 0, -z], [x, 0, -z], [x, h, 0], [-x, h, 0], [-x, 0, z], [x, 0, z], [-x, -t, -z], [x, -t, -z], [-x, -t, z], [x, -t, z]], f = [0, 3, 2, 0, 2, 1, 4, 5, 2, 4, 2, 3, 0, 4, 3, 1, 2, 5, 0, 1, 7, 0, 7, 6, 4, 8, 9, 4, 9, 5];
+  g.setAttribute('position', new THREE.Float32BufferAttribute(f.flatMap(i => v[i]), 3)); g.computeVertexNormals(); return g;
+}
+/** a tuft of tall grass: thin blades leaning apart, dark at the root */
+function tuft(rnd: () => number) {
+  const p: number[] = [], c: number[] = [], n: number[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * TAU + rnd(), d = 0.08 + rnd() * 0.2, x = Math.cos(a) * d, z = Math.sin(a) * d, f = rnd() * TAU, wx = Math.cos(f) * 0.045, wz = Math.sin(f) * 0.045, h = 0.75 + rnd() * 0.35, lean = 0.6 + rnd() * 1.2;
+    p.push(x - wx, -0.55, z - wz, x + wx, -0.55, z + wz, x * (1 + lean), h - 0.55, z * (1 + lean)); c.push(0.45, 0.45, 0.45, 0.45, 0.45, 0.45, 1.15, 1.15, 1.15); n.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); return g;
+}
+class Batch {
+  private parts = new Map<THREE.Material, THREE.BufferGeometry[]>(); private m = new THREE.Matrix4(); private q = new THREE.Quaternion();
+  add(geo: THREE.BufferGeometry, mat: THREE.Material, pos: V3, rot: V3 = [0, 0, 0], scale: V3 = [1, 1, 1], parent?: THREE.Matrix4) {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    this.m.compose(new THREE.Vector3(...pos), this.q.setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...scale)); if (parent) this.m.premultiply(parent);
+    g.applyMatrix4(this.m); const list = this.parts.get(mat); if (list) list.push(g); else this.parts.set(mat, [g]);
+  }
+  build(scene: THREE.Scene) { for (const [mat, geos] of this.parts) { const m = new THREE.Mesh(mergeGeometries(geos), mat); m.castShadow = !mat.transparent; m.receiveShadow = true; scene.add(m); geos.forEach(g => g.dispose()); } }
+}
+
+export class Scenery {
+  readonly ground: HTMLCanvasElement; readonly territory: HTMLCanvasElement;
+  /** darkness over everything the commander's side cannot see; also drawn on the minimap */ readonly fog: HTMLCanvasElement; private fogTex: THREE.CanvasTexture; private fogMesh: THREE.Mesh; fogOn = false;
+  private terrTex: THREE.CanvasTexture; private terr: THREE.Mesh; private sectorOf: Int8Array; private owners = '';
+  private clock = { value: 0 }; private cloth: { g: THREE.BufferGeometry; base: Float32Array; w: number }[] = [];
+  private flags: THREE.MeshLambertMaterial[] = []; private clouds: THREE.Sprite[] = []; private scene: THREE.Scene; private world: World; private parts: Parts[] = []; private roofs: THREE.Mesh[] = []; private contour: HTMLCanvasElement;
+  private rnd = mulberry(1337);
+
+  constructor(scene: THREE.Scene, world: World) {
+    this.scene = scene; this.world = world; const { w, h } = world.map;
+    this.ground = this.paintGround();
+    const gt = canvasTexture(this.ground); gt.anisotropy = 8;
+    const land = new THREE.PlaneGeometry(w, h, w / 2, h / 2).rotateX(-Math.PI / 2), at = land.attributes.position; for (let i = 0; i < at.count; i++) at.setY(i, world.ground(at.getX(i), at.getZ(i))); land.computeVertexNormals();
+    const g = new THREE.Mesh(land, new THREE.MeshLambertMaterial({ map: gt })); g.receiveShadow = true; scene.add(g); this.contour = this.contours();
+    const outer = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2), lambert(0x8c8269)); outer.position.y = -0.05; scene.add(outer);
+    this.territory = canvas(w * 2, h * 2)[0]; this.terrTex = canvasTexture(this.territory);
+    this.terr = new THREE.Mesh(land, new THREE.MeshBasicMaterial({ map: this.terrTex, transparent: true, depthWrite: false, toneMapped: false })); this.terr.position.y = 0.06; scene.add(this.terr);
+    this.fog = canvas(w * 2, h * 2)[0]; this.fogTex = canvasTexture(this.fog);
+    this.fogMesh = new THREE.Mesh(land, new THREE.MeshBasicMaterial({ map: this.fogTex, transparent: true, depthWrite: false, depthTest: false, toneMapped: false, fog: false })); this.fogMesh.position.y = 0.06; this.fogMesh.renderOrder = 1; scene.add(this.fogMesh);
+    this.sectorOf = this.sectors(); this.setOwners(world.map.points.map(() => -1));
+    this.grass(); this.sandbags(); this.houses(); this.props(); this.trees(); this.sky();
+  }
+  private y(x: number, z: number) { return this.world.ground(x, z); }
+  private r(a: number, b: number) { return a + this.rnd() * (b - a); }
+  private flat(x: number, z: number, r: number) { // free of obstacles and HQ flags
+    const { world: W } = this; return Math.abs(x) < W.hx - 2 && Math.abs(z) < W.hz - 2 && !W.obs.some(o => x > o.x0 - r && x < o.x1 + r && z > o.z0 - r && z < o.z1 + r) && !W.map.hq.some(h => dd2(x, z, h.x, h.z) < 36);
+  }
+
+  private paintGround() {
+    const M = this.world.map, P = 5, [c, g] = canvas(M.w * P, M.h * P), R = this.rnd, r = (a: number, b: number) => this.r(a, b), X = (x: number) => (x + M.w / 2) * P, Z = (z: number) => (z + M.h / 2) * P;
+    const blob = (px: number, pz: number, rad: number, rgb: string, a: number) => { const gr = g.createRadialGradient(px, pz, 0, px, pz, rad); gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = gr; g.fillRect(px - rad, pz - rad, 2 * rad, 2 * rad); };
+    g.fillStyle = '#a2977d'; g.fillRect(0, 0, c.width, c.height);
+    for (let i = 0; i < 800; i++) blob(R() * c.width, R() * c.height, r(40, 160), R() < 0.45 ? '112,102,80' : R() < 0.5 ? '196,186,160' : '125,124,86', 0.35);
+    { // greener hollows, bare stony heights, and light from the north-west, so hills read from above
+      const [sc, sg] = canvas(M.w, M.h), im = sg.createImageData(M.w, M.h), d = im.data;
+      for (let j = 0; j < M.h; j++) for (let i = 0; i < M.w; i++) {
+        const x = i + 0.5 - M.w / 2, z = j + 0.5 - M.h / 2, y = this.y(x, z), n = this.world.normal(x, z), lit = -n.x * 0.75 - n.z * 0.55, steep = 1 - n.y, o = (i + j * M.w) * 4;
+        if (Math.abs(lit) > 0.12) { const v = lit > 0 ? 255 : 0; d[o] = d[o + 1] = d[o + 2] = v; d[o + 3] = Math.min(95, (Math.abs(lit) - 0.12) * (lit > 0 ? 170 : 300)); }
+        else if (steep > 0.04) d.set([120, 108, 92, 90], o); else if (y < 2) d.set([96, 108, 66, 60 - y * 25], o); else if (y > 7) d.set([206, 198, 176, Math.min(90, (y - 7) * 26)], o);
+      }
+      sg.putImageData(im, 0, 0); g.drawImage(sc, 0, 0, c.width, c.height);
+    }
+    for (const p of [...M.points, ...M.hq.map(h => ({ x: h.x, z: h.z + 10 }))]) blob(X(p.x), Z(p.z), 11 * P, '128,112,88', 0.75);
+    for (let i = 0; i < 30000; i++) { g.fillStyle = R() < 0.5 ? 'rgba(95,85,68,.25)' : 'rgba(210,200,175,.22)'; g.fillRect(R() * c.width, R() * c.height, r(2, 7), r(2, 7)); }
+    const line = (road: number[][], off = 0) => { g.beginPath(); road.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z + off)) : g.moveTo(X(x), Z(z + off)))); g.stroke(); };
+    g.strokeStyle = '#8f826a'; g.lineWidth = 4 * P; g.lineCap = g.lineJoin = 'round'; for (const road of M.roads) line(road);
+    g.strokeStyle = 'rgba(70,58,44,.45)'; g.lineWidth = 3; g.setLineDash([14, 6]); for (const road of M.roads) { line(road, -0.8); line(road, 0.8); } g.setLineDash([]);
+    for (const [x, z, rx, rz] of M.grass) {
+      g.fillStyle = '#6b6a43'; g.beginPath(); g.ellipse(X(x), Z(z), rx * P, rz * P, 0, 0, TAU); g.fill();
+      for (let i = 0; i < rx * rz * 6; i++) { const a = R() * TAU, q = Math.sqrt(R()); g.fillStyle = R() < 0.5 ? '#525233' : '#86825a'; g.fillRect(X(x + Math.cos(a) * q * rx), Z(z + Math.sin(a) * q * rz), 3, 6); }
+    }
+    g.fillStyle = 'rgba(60,55,45,.5)'; for (const o of this.world.obs) if (!o.hedge && o.house < 0) g.fillRect(X(o.x0) - 4, Z(o.z0) - 4, (o.x1 - o.x0) * P + 8, (o.z1 - o.z0) * P + 8);
+    for (const H of this.world.houses) { g.fillStyle = '#6f5f49'; g.fillRect(X(H.x0), Z(H.z0), (H.x1 - H.x0) * P, (H.z1 - H.z0) * P); g.strokeStyle = 'rgba(40,32,24,.5)'; g.lineWidth = 1; for (let x = H.x0; x < H.x1; x += 0.5) { g.beginPath(); g.moveTo(X(x), Z(H.z0)); g.lineTo(X(x), Z(H.z1)); g.stroke(); } }
+    for (const [x, z] of M.fires) blob(X(x), Z(z), 7 * P, '35,30,26', 0.75);
+    for (let i = 0; i < 130; i++) blob(R() * c.width, R() * c.height, r(3, 8) * P, '50,44,38', 0.35);
+    for (const [x, z, q] of M.craters) { g.strokeStyle = 'rgba(200,188,160,.55)'; g.lineWidth = q * P * 0.5; g.beginPath(); g.arc(X(x), Z(z), q * P * 1.1, 0, TAU); g.stroke(); blob(X(x), Z(z), q * P, '38,32,26', 0.85); }
+    return c;
+  }
+
+  /** height lines every 2 m, for the commander's view and both maps */
+  private contours() {
+    const { w, h } = this.world.map, [c, g] = canvas(w * 2, h * 2), step = (i: number, j: number) => Math.floor((this.y(i / 2 - w / 2, j / 2 - h / 2) - 1) / 2); g.fillStyle = 'rgba(58,42,26,.5)';
+    for (let j = 0; j < h * 2 - 1; j++) for (let i = 0; i < w * 2 - 1; i++) { const a = step(i, j); if (a !== step(i + 1, j) || a !== step(i, j + 1)) g.fillRect(i, j, 1, 1); } return c;
+  }
+  /** the ground with height lines, as a flat picture */
+  paper() { const [c, g] = canvas(this.contour.width, this.contour.height); g.drawImage(this.ground, 0, 0, c.width, c.height); g.drawImage(this.contour, 0, 0); return c; }
+
+  // ---------- who owns which part of the map (command view) ----------
+  private sectors() {
+    const M = this.world.map, seeds = [...M.points, ...M.hq], out = new Int8Array(M.w * M.h);
+    for (let j = 0; j < M.h; j++) for (let i = 0; i < M.w; i++) { let b = 0, bd = 1e9; seeds.forEach((s, k) => { const d = dd2(i - M.w / 2 + 0.5, j - M.h / 2 + 0.5, s.x, s.z) * (k >= M.points.length ? 1.6 : 1); if (d < bd) { bd = d; b = k; } }); out[i + j * M.w] = b; }
+    return out;
+  }
+  setOwners(own: number[]) {
+    const key = own.join(); if (key === this.owners) return; this.owners = key;
+    const { w, h, points } = this.world.map, g = this.territory.getContext('2d')!, im = g.createImageData(w, h), d = im.data, s = this.sectorOf;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const c = i + j * w, k = s[c], p = c * 4, o = k >= points.length ? k - points.length : own[k];
+      if ((i + 1 < w && s[c + 1] !== k) || (j + 1 < h && s[c + w] !== k)) { d[p] = d[p + 1] = d[p + 2] = 245; d[p + 3] = 150; }
+      else if (o === 0) d.set([70, 140, 255, 55], p); else if (o === 1) d.set([255, 90, 70, 55], p);
+    }
+    const [c, small] = canvas(w, h); small.putImageData(im, 0, 0); g.clearRect(0, 0, w * 2, h * 2); g.imageSmoothingEnabled = false; g.drawImage(c, 0, 0, w * 2, h * 2); g.drawImage(this.contour, 0, 0); this.terrTex.needsUpdate = true;
+    own.forEach((o, i) => this.flags[i]?.color.setHex(o < 0 ? 0xeeeeee : TEAMS[o].hex));
+  }
+
+  /** what the team sees: round areas [x, z, radius], and outlines around each lookout. null: no fog */
+  setFog(seen: { x: number; z: number; r: number[] }[] | null) {
+    this.fogOn = !!seen; if (!seen) return; const g = this.fog.getContext('2d')!, { w, h } = this.world.map, S = 2;
+    const each = (grow: number) => { for (const { x, z, r } of seen) { g.beginPath(); r.forEach((d, i) => { const a = i / r.length * TAU, k = Math.max(0, d + grow); g.lineTo((x + Math.sin(a) * k + w / 2) * S, (z + Math.cos(a) * k + h / 2) * S); }); g.fill(); } };
+    g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, w * S, h * S); g.fillStyle = 'rgba(9,12,17,.72)'; g.fillRect(0, 0, w * S, h * S);
+    g.fillStyle = 'rgba(190,215,235,.9)'; each(0); g.globalCompositeOperation = 'destination-out'; each(-1); // leaves one bright line around the whole visible area
+    this.fogTex.needsUpdate = true;
+  }
+
+  // ---------- pieces ----------
+  private flag(x: number, y: number, z: number, w: number, h: number, color: number, pole: number) {
+    const pm = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, pole), lambert(0xdddddd)); const at = this.y(x, z); pm.position.set(x, at + pole / 2, z); pm.castShadow = true;
+    const g = new THREE.PlaneGeometry(w, h, 12, 4).translate(w / 2, 0, 0), m = lambert(color, { side: THREE.DoubleSide }), f = new THREE.Mesh(g, m); f.position.set(x + 0.08, at + y, z); f.castShadow = true; f.frustumCulled = false;
+    this.cloth.push({ g, base: (g.attributes.position.array as Float32Array).slice(), w }); this.scene.add(pm, f); return m;
+  }
+  private instances(geo: THREE.BufferGeometry, mat: THREE.Material, n: number, place: (i: number, m: THREE.Matrix4, c: THREE.Color) => void, cast = true) {
+    const im = new THREE.InstancedMesh(geo, mat, n), m = new THREE.Matrix4(), c = new THREE.Color(1, 1, 1);
+    for (let i = 0; i < n; i++) { place(i, m, c); im.setMatrixAt(i, m); im.setColorAt(i, c); }
+    im.castShadow = cast; im.receiveShadow = true; this.scene.add(im); return im;
+  }
+  private breakable(im: THREE.InstancedMesh, of: Parts['of'], debris = false) { const p = { im, was: (im.instanceMatrix.array as Float32Array).slice(), of, debris }; this.parts.push(p); }
+  /** shows every wall the way the world says it is: standing, or a heap of rubble */
+  walls() {
+    const up = new Map(this.world.houses.map(h => [h, this.world.roofUp(h)]));
+    for (const { im, was, of, debris } of this.parts) { const a = im.instanceMatrix.array as Float32Array; a.set(was); of.forEach((o, i) => { const gone = !!o && ('broken' in o ? o.broken : !up.get(o)); if (gone !== debris) a.fill(0, i * 16, i * 16 + 15); }); im.instanceMatrix.needsUpdate = true; }
+    this.roofs.forEach((r, i) => { r.userData.up = up.get(this.world.houses[i]); });
+  }
+  private houses() {
+    const box: { p: V3; s: V3; c: number; of: Obstacle | House }[] = [], lumps: { o: Obstacle; x: number; z: number; k: number }[] = [], r = (a: number, b: number) => this.r(a, b), q = new THREE.Quaternion(), e = new THREE.Euler();
+    const tiles = [0x7a4636, 0x6b5a48, 0x5d5f5a].map(c => lambert(c, { flatShading: true, side: THREE.DoubleSide }));
+    this.world.houses.forEach((H, n) => {
+      const tone = [0xb9ac93, 0xa89e8a, 0xc2b08c, 0x9d8f7e][n % 4], mid = (o: Obstacle): [number, number, number, number] => [(o.x0 + o.x1) / 2, (o.z0 + o.z1) / 2, o.x1 - o.x0, o.z1 - o.z0];
+      for (const o of H.walls) {
+        const [x, z, w, d] = mid(o); box.push({ p: [x, o.y + o.h / 2 - 0.4, z], s: [w, o.h + 0.8, d], c: tone, of: o });
+        if (o.low) { const along = w > d; box.push({ p: [x, o.y + (2.1 + H.h) / 2, z], s: [w, H.h - 2.1, d], c: tone, of: o }, { p: [x, o.y + o.h + 0.03, z], s: [along ? w : d + 0.16, 0.07, along ? d + 0.16 : d], c: 0x6a5236, of: o }); }
+      }
+      const c = [(H.x0 + H.x1) / 2, (H.z0 + H.z1) / 2], w = H.x1 - H.x0, d = H.z1 - H.z0;
+      for (const s of [-1, 1]) box.push(H.along === 'x' ? { p: [c[0], H.y + (2.2 + H.h) / 2, c[1] + s * d / 2], s: [DOOR, H.h - 2.2, WALL], c: 0x6a5236, of: H } : { p: [c[0] + s * w / 2, H.y + (2.2 + H.h) / 2, c[1]], s: [WALL, H.h - 2.2, DOOR], c: 0x6a5236, of: H });
+      const roof = new THREE.Mesh(gable(H.along === 'x' ? w + 0.9 : d + 0.9, H.along === 'x' ? d + 0.9 : w + 0.9, 2), tiles[n % 3]); roof.position.set(c[0], H.y + H.h, c[1]); if (H.along === 'z') roof.rotation.y = Math.PI / 2; roof.castShadow = roof.receiveShadow = true; this.roofs.push(roof); this.scene.add(roof);
+    });
+    for (const o of this.world.obs) if (o.max < Infinity) for (let i = 0, n = o.house < 0 ? 2 : 4; i < n; i++) lumps.push({ o, x: r(o.x0 - 0.5, o.x1 + 0.5), z: r(o.z0 - 0.7, o.z1 + 0.7), k: r(0.22, 0.55) });
+    this.breakable(this.instances(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), box.length, (i, m, c) => { m.compose(new THREE.Vector3(...box[i].p), q.identity(), new THREE.Vector3(...box[i].s)); c.setHex(box[i].c); }), box.map(b => b.of));
+    const heap = this.instances(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ flatShading: true }), lumps.length, (i, m, c) => { const l = lumps[i]; m.compose(new THREE.Vector3(l.x, this.y(l.x, l.z) + l.k * 0.2, l.z), q.setFromEuler(e.set(r(0, 3), r(0, 3), r(0, 3))), new THREE.Vector3(l.k * 1.3, l.k * 0.7, l.k)); c.setHex([0x8f8676, 0xa89e8a, 0x6e5a48][i % 3]); }); heap.frustumCulled = false;
+    this.breakable(heap, lumps.map(l => l.o), true); this.walls();
+  }
+  private grass() {
+    const pts: [number, number][] = [], r = (a: number, b: number) => this.r(a, b), e = new THREE.Euler(), q = new THREE.Quaternion();
+    for (const [x, z, rx, rz] of this.world.map.grass) for (let i = 0; i < rx * rz * 5; i++) { const a = this.rnd() * TAU, k = Math.sqrt(this.rnd()), px = x + Math.cos(a) * k * rx, pz = z + Math.sin(a) * k * rz; if (this.world.inGrass(px, pz)) pts.push([px, pz]); }
+    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    mat.onBeforeCompile = sh => { // wind: bend each tuft by its height
+      sh.uniforms.uTime = this.clock;
+      sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float hh = position.y + 0.55; vec4 ip = instanceMatrix[3];
+        transformed.x += sin(uTime * 1.7 + ip.x * 0.35 + ip.z * 0.2) * 0.14 * hh * hh;
+        transformed.z += cos(uTime * 1.3 + ip.z * 0.3) * 0.09 * hh * hh;`);
+      sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;'); // both sides of a blade are lit alike
+    };
+    this.instances(tuft(this.rnd), mat, pts.length, (i, m, c) => { const k = r(0.8, 1.4), y = GRASS_H / 1.1 * r(0.8, 1.2); m.compose(new THREE.Vector3(pts[i][0], this.y(pts[i][0], pts[i][1]) + 0.5 * y, pts[i][1]), q.setFromEuler(e.set(r(-0.3, 0.3), r(0, 3), r(-0.3, 0.3))), new THREE.Vector3(k, y, k)); c.setHSL(r(0.14, 0.21), r(0.26, 0.4), r(0.28, 0.42)); }, false);
+  }
+  private sandbags() {
+    const bags: number[][] = [], of: (Obstacle | null)[] = [], r = (a: number, b: number) => this.r(a, b), e = new THREE.Euler(), q = new THREE.Quaternion();
+    for (const o of this.world.obs) if (o.low && !o.hedge && o.house < 0) {
+      const w = o.x1 - o.x0, d = o.z1 - o.z0, alongX = w >= d, len = alongX ? w : d, thick = alongX ? d : w, cx = (o.x0 + o.x1) / 2, cz = (o.z0 + o.z1) / 2;
+      for (let row = 0; row < 3; row++) for (const s of thick > 0.9 ? [-thick / 4, thick / 4] : [0]) for (let u = -len / 2 + 0.45 + (row % 2) * 0.42; u < len / 2 - 0.3; u += 0.84) { bags.push([alongX ? cx + u : cx + s, 0.19 + row * 0.36, alongX ? cz + s : cz + u, alongX ? 0 : Math.PI / 2]); of.push(o); }
+    }
+    for (const p of this.world.map.points) for (let a = 0; a < 3; a++) { // low arcs on each capture point
+      const a0 = a * TAU / 3 + r(0, 1); if (!this.flat(p.x + Math.cos(a0) * 5.5, p.z + Math.sin(a0) * 5.5, 1.2)) continue;
+      for (let k = -2; k <= 2; k++) for (let row = 0; row < 2; row++) { const aa = a0 + k * 0.16 + row * 0.08; bags.push([p.x + Math.cos(aa) * 5.5, 0.16 + row * 0.3, p.z + Math.sin(aa) * 5.5, -aa + Math.PI / 2]); }
+    }
+    for (const h of this.world.map.hq) for (let k = 0; k < 14; k++) { const a = k / 14 * TAU; bags.push([h.x + Math.cos(a) * 2.2, 0.2, h.z + 10 + Math.sin(a) * 2.2, -a + Math.PI / 2]); }
+    while (of.length < bags.length) of.push(null);
+    this.breakable(this.instances(new THREE.BoxGeometry(0.86, 0.38, 0.52), new THREE.MeshLambertMaterial(), bags.length, (i, m, c) => { const b = bags[i]; m.compose(new THREE.Vector3(b[0], this.y(b[0], b[2]) + b[1], b[2]), q.setFromEuler(e.set(r(-0.05, 0.05), b[3] + r(-0.08, 0.08), r(-0.05, 0.05))), new THREE.Vector3(r(0.95, 1.05), r(0.85, 1), 1)); c.setHSL(r(0.09, 0.12), r(0.2, 0.32), r(0.42, 0.55)); }), of);
+  }
+  private trees() {
+    const { hx, hz } = this.world, r = (a: number, b: number) => this.r(a, b), t: number[][] = []; while (t.length < 900) { const x = r(-hx - 50, hx + 50), z = r(-hz - 50, hz + 50); if (Math.abs(x) > hx + 4 || Math.abs(z) > hz + 4) t.push([x, z, r(0.8, 1.7)]); }
+    const q = new THREE.Quaternion();
+    this.instances(new THREE.CylinderGeometry(0.15, 0.25, 2.2, 6), lambert(0x5a4632), t.length, (i, m) => { const [x, z, k] = t[i]; m.compose(new THREE.Vector3(x, 1.1 * k, z), q, new THREE.Vector3(k, k, k)); }, false);
+    this.instances(new THREE.ConeGeometry(1.7, 5, 7), new THREE.MeshLambertMaterial(), t.length, (i, m, c) => { const [x, z, k] = t[i]; m.compose(new THREE.Vector3(x, 4.3 * k, z), q, new THREE.Vector3(k, k * r(0.9, 1.3), k)); c.setHSL(r(0.2, 0.28), r(0.15, 0.3), r(0.16, 0.24)); }, false);
+  }
+  private lines(pts: number[], color: number) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); this.scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color }))); }
+
+  private props() {
+    const B = new Batch(), M = this.world.map, r = (a: number, b: number) => this.r(a, b), R = this.rnd, box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
+    const wall = lambert(0xa89e8a), roof = lambert(0x6e3f30), dark = lambert(0x343a40), door = lambert(0x5a3c22), cap = lambert(0x7c776e), steel = lambert(0x3d342e), wood = lambert(0x6a5236), crate = lambert(0x8a6a40), barrel = lambert(0x4f5a3a);
+    const beam = lambert(0x3a2d22), scorch = lambert(0x3a3430, { transparent: true, opacity: 0.55 }), rubble = lambert(0x8f8676, { flatShading: true }), brick = lambert(0x6e3f30, { flatShading: true }), rock = lambert(0x8d8a82, { flatShading: true }), char = lambert(0x2a2522, { flatShading: true }), post = lambert(0x4a3c2c);
+    for (const o of this.world.obs) {
+      const w = o.x1 - o.x0, d = o.z1 - o.z0, cx = (o.x0 + o.x1) / 2, cz = (o.z0 + o.z1) / 2;
+      if (o.hedge) { // tank trap: three crossed beams
+        const p = new THREE.Matrix4().compose(new THREE.Vector3(cx, o.y + 0.62, cz), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.62, r(0, TAU), 0.62)), new THREE.Vector3(1, 1, 1));
+        for (const e of [[0, 0, 0], [Math.PI / 2, 0, 0], [0, Math.PI / 2, 0]] as V3[]) B.add(box(0.13, 0.13, 1.9), steel, [0, 0, 0], e, [1, 1, 1], p); continue;
+      }
+      if (o.low || o.house >= 0) continue;
+      B.add(box(w, o.h, d), wall, [cx, o.h / 2, cz]);
+      if (cx > 0) { // the HQ buildings: one has been hit
+        B.add(box(w * 0.55 + 0.6, 0.5, d + 0.6), roof, [cx - w * 0.225, o.h + 0.25, cz]); B.add(box(0.15, 0.15, d + 0.4), beam, [cx + w * 0.2, o.h + 0.1, cz], [0.25, 0, 0]); B.add(box(w * 0.3, o.h * 0.5, d + 0.04), scorch, [cx + w * 0.25, o.h * 0.72, cz]);
+        for (let k = 0; k < 7; k++) B.add(new THREE.DodecahedronGeometry(r(0.3, 0.7), 0), R() < 0.5 ? rubble : brick, [cx + w / 2 + r(0.3, 1.6), 0.15, cz + r(-d / 2, d / 2)], [0, 0, 0], [1, 0.6, 1]);
+      } else B.add(box(w + 0.6, 0.5, d + 0.6), roof, [cx, o.h + 0.25, cz]);
+      B.add(box(0.6, 1.4, 0.6), cap, [cx + w * 0.3, o.h + 0.9, cz - d * 0.2]);
+      for (const [len, nx, nz] of [[w, 0, 1], [w, 0, -1], [d, 1, 0], [d, -1, 0]]) for (let k = 0, c = Math.max(1, Math.floor(len / 2.6)); k < c; k++) { const t = (k + 0.5) / c * len - len / 2; B.add(nx ? box(0.06, 0.9, 0.8) : box(0.8, 0.9, 0.06), dark, [nx ? cx + nx * (w / 2 + 0.03) : cx + t, o.h * 0.62, nx ? cz + t : cz + nz * (d / 2 + 0.03)]); }
+      const tx = Math.abs(cx) > Math.abs(cz) ? -Math.sign(cx) : 0, tz = tx ? 0 : -Math.sign(cz) || 1; B.add(tx ? box(0.06, 2, 1.1) : box(1.1, 2, 0.06), door, [cx + tx * (w / 2 + 0.04), 1, cz + tz * (d / 2 + 0.04)]);
+      for (let k = 0; k < 3; k++) { // crates and barrels against the walls
+        const side = R() < 0.5 ? -1 : 1, ends = R() < 0.5, x = ends ? cx + side * (w / 2 + 0.7) : r(o.x0, o.x1), z = ends ? r(o.z0, o.z1) : cz + side * (d / 2 + 0.7); if (Math.abs(x) > this.world.hx - 2 || Math.abs(z) > this.world.hz - 2) continue;
+        if (R() < 0.55) { B.add(box(0.8, 0.8, 0.8), crate, [x, 0.4, z], [0, r(0, 1), 0]); if (R() < 0.4) B.add(box(0.8, 0.8, 0.8), crate, [x + 0.1, 1.2, z], [0, r(0, 1), 0]); } else for (let b = 0; b < 2; b++) B.add(new THREE.CylinderGeometry(0.3, 0.3, 0.9, 10), barrel, [x + b * 0.65, 0.45, z]);
+      }
+    }
+    for (let i = 0; i < 340; i++) { const x = r(-this.world.hx, this.world.hx), z = r(-this.world.hz, this.world.hz); if (this.flat(x, z, 1)) B.add(new THREE.DodecahedronGeometry(r(0.25, 0.7), 0), rock, [x, this.y(x, z) + 0.1, z], [r(0, 3), r(0, 3), r(0, 3)], [1, 0.6, 1]); }
+    const wire: number[] = []; let prev: number | null = null; // telephone poles along the main road
+    for (let x = 26 - this.world.hx; x <= this.world.hx - 26; x += 13) {
+      const z = 3.4, y = this.y(x, z); if (!this.flat(x, z, 0.4)) { prev = null; continue; }
+      B.add(new THREE.CylinderGeometry(0.1, 0.13, 7, 6), wood, [x, y + 3.5, z]); B.add(box(0.1, 0.1, 1.4), wood, [x, y + 6.6, z]);
+      if (prev !== null) for (const dz of [-0.6, 0.6]) for (let k = 0; k < 8; k++) for (const u of [k / 8, (k + 1) / 8]) wire.push(lerp(prev, x, u), lerp(this.y(prev, z), y, u) + 6.7 - Math.sin(Math.PI * u) * 0.6, z + dz);
+      prev = x;
+    }
+    this.lines(wire, 0x2a2a2a); const barbs: number[] = [], j = () => r(-0.12, 0.12);
+    for (const [x0, z0, x1, z1] of M.wire) {
+      const c = Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 2.5); for (let k = 0; k <= c; k++) B.add(new THREE.CylinderGeometry(0.05, 0.05, 1.1, 5), post, [lerp(x0, x1, k / c), this.y(lerp(x0, x1, k / c), lerp(z0, z1, k / c)) + 0.55, lerp(z0, z1, k / c)], [0, 0, r(-0.15, 0.15)]);
+      for (const y of [0.3, 0.6, 0.9]) for (let k = 0; k < c * 6; k++) for (const u of [k / (c * 6), (k + 1) / (c * 6)]) barbs.push(lerp(x0, x1, u) + j(), this.y(lerp(x0, x1, u), lerp(z0, z1, u)) + y + j(), lerp(z0, z1, u) + j());
+    }
+    this.lines(barbs, 0x2d2a26);
+    for (const [x, z] of M.towers) {
+      const y = this.y(x, z);
+      for (const dx of [-1.3, 1.3]) for (const dz of [-1.3, 1.3]) B.add(box(0.25, 7, 0.25), wood, [x + dx, y + 3.2, z + dz]);
+      B.add(box(3.4, 0.2, 3.4), wood, [x, y + 6.4, z]); for (const s of [-1.6, 1.6]) { B.add(box(3.4, 0.9, 0.1), wood, [x, y + 7, z + s]); B.add(box(0.1, 0.9, 3.4), wood, [x + s, y + 7, z]); }
+      B.add(new THREE.ConeGeometry(2.8, 1.4, 4), roof, [x, y + 9.4, z], [0, Math.PI / 4, 0]); for (const s of [-1.3, 1.3]) B.add(box(0.15, 2, 0.15), wood, [x + s, y + 7.9, z + s]);
+    }
+    for (const [x, z] of M.fires) for (let k = 0, y = this.y(x, z); k < 6; k++) B.add(k % 2 ? box(r(0.4, 1.4), r(0.2, 0.5), r(0.3, 1)) : new THREE.DodecahedronGeometry(r(0.3, 0.6), 0), char, [x + r(-1.2, 1.2), y + 0.2, z + r(-1.2, 1.2)], [r(-0.4, 0.4), r(0, 3), r(-0.4, 0.4)]);
+    B.build(this.scene);
+    const ring = (x: number, z: number, rad: number, w: number, color: number, o: number) => { const g = new THREE.RingGeometry(rad - w, rad, 96).rotateX(-Math.PI / 2).translate(x, 0, z), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, this.y(p.getX(i), p.getZ(i)) + 0.15); this.scene.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: o, depthWrite: false }))); };
+    for (const p of M.points) { this.flags.push(this.flag(p.x, p.vp ? 7.3 : 5.3, p.z, 2, 1.3, 0xeeeeee, p.vp ? 8 : 6)); ring(p.x, p.z, CAP_R, 0.25, p.vp ? 0xffd24a : 0xffffff, 0.55); }
+    M.hq.forEach((h, t) => { this.flag(h.x, 9, h.z + 10, 2.6, 1.6, TEAMS[t as Team].hex, 10); ring(h.x, h.z, h.r, 0.4, TEAMS[t].hex, 0.7); });
+  }
+  private sky() {
+    const r = (a: number, b: number) => this.r(a, b), hill = lambert(0x7a7260, { flatShading: true }), B = new Batch();
+    for (let i = 0; i < 22; i++) { const a = i / 22 * TAU + r(0, 0.2), d = r(95, 140); B.add(new THREE.SphereGeometry(1, 10, 6), hill, [Math.cos(a) * (this.world.hx + d), -4, Math.sin(a) * (this.world.hz + d)], [0, 0, 0], [r(40, 70), r(14, 30), r(30, 50)]); } B.build(this.scene);
+    const [c, g] = canvas(256, 128); for (let i = 0; i < 14; i++) { const x = r(50, 206), y = r(45, 85), q = r(22, 48), gr = g.createRadialGradient(x, y, 0, x, y, q); gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 256, 128); }
+    const map = canvasTexture(c);
+    for (let i = 0; i < 16; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: 0xd2c8b6, transparent: true, opacity: r(0.35, 0.6), depthWrite: false, fog: false })); s.position.set(r(-320, 320), r(80, 130), r(-280, 280)); s.scale.set(r(60, 110), r(25, 40), 1); this.scene.add(s); this.clouds.push(s); }
+  }
+
+  /** `men`: from above, the roof comes off a house with somebody inside */
+  update(dt: number, field: boolean, men: Iterable<{ x: number; z: number; alive: boolean }> = []) {
+    const inside = new Set<House | null>(); if (!field) for (const m of men) if (m.alive) inside.add(this.world.houseAt(m.x, m.z)); this.roofs.forEach((r, i) => { r.visible = r.userData.up && !inside.has(this.world.houses[i]); });
+    this.terr.visible = !field; this.fogMesh.visible = !field && this.fogOn; this.clock.value += dt; const t = this.clock.value;
+    for (const c of this.clouds) { c.visible = field; c.position.x += dt * 2.5; if (c.position.x > 340) c.position.x = -340; }
+    this.cloth.forEach(({ g, base, w }, k) => {
+      const a = g.attributes.position.array as Float32Array;
+      for (let i = 0; i < a.length; i += 3) { const u = base[i] / w; a[i + 2] = Math.sin(base[i] * 2.6 - t * 5.5 + k) * 0.2 * u + Math.sin(base[i] * 5 - t * 9 + base[i + 1] * 2) * 0.05 * u; a[i + 1] = base[i + 1] - u * u * 0.12; }
+      g.attributes.position.needsUpdate = true; g.computeVertexNormals();
+    });
+  }
+}
