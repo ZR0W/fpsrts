@@ -58,6 +58,7 @@ export class Fx {
     for (const m of [this.bits, this.craters]) { m.frustumCulled = false; scene.add(m); }
     this.streakMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.07, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), STREAKS); this.streakMesh.frustumCulled = false; this.streakMesh.count = 0; this.streakMesh.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(this.streakMesh);
     this.box = new THREE.Mesh(new THREE.PlaneGeometry(STRIKE.wid, STRIKE.len, 4, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0.35, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false })); this.box.frustumCulled = false; this.box.visible = false; this.box.renderOrder = 2; scene.add(this.box);
+    this.arrow = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), new THREE.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0.85, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false })); this.arrow.frustumCulled = false; this.arrow.visible = false; this.arrow.renderOrder = 3; scene.add(this.arrow);
     const lines = (g: THREE.BufferGeometry, n: number) => { g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setDrawRange(0, 0); };
     lines(this.lineGeo, TRACERS * 2); lines(this.wpGeo, WP * 2); lines(this.dotGeo, WP);
     const tr = new THREE.LineSegments(this.lineGeo, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, toneMapped: false }));
@@ -66,7 +67,7 @@ export class Fx {
     for (const [x, z] of world.map.fires) this.fire(x, z, Infinity, 1.2);
   }
   clear() { // between matches: keep the map's own fires
-    for (const t of this.timed) this.drop(t); this.timed = []; for (const s of this.shells) this.scene.remove(s.m); this.shells = []; this.tracers = []; this.streaks = []; this.box.visible = false; for (const id of [...this.projs.keys()]) this.endProjectile(id); this.craters.count = this.ci = 0; for (const p of [...this.flashes, ...this.dusts]) p.life = 0; for (const f of this.fires) if (f.life !== Infinity) f.life = 0;
+    for (const t of this.timed) this.drop(t); this.timed = []; for (const s of this.shells) this.scene.remove(s.m); this.shells = []; this.tracers = []; this.streaks = []; this.box.visible = this.arrow.visible = false; for (const id of [...this.projs.keys()]) this.endProjectile(id); this.craters.count = this.ci = 0; for (const p of [...this.flashes, ...this.dusts]) p.life = 0; for (const f of this.fires) if (f.life !== Infinity) f.life = 0;
   }
   private drop(t: Timed) { if (t.m) this.scene.remove(t.m); t.free?.(); }
   private add(m: THREE.Object3D | null, life: number, tick: Timed['tick'], free?: () => void) { if (m) this.scene.add(m); this.timed.push({ m, life, max: life, tick, free }); }
@@ -90,8 +91,12 @@ export class Fx {
     const p = m.geometry.attributes.position, sx = Math.sin(dir), cx = Math.cos(dir); let i = 0;
     for (let a = 0; a <= 16; a++) for (let b = 0; b <= 4; b++) { const f = (a / 16 - 0.5) * STRIKE.len, s = (b / 4 - 0.5) * STRIKE.wid, px = x + sx * f + cx * s, pz = z + cx * f - sx * s; p.setXYZ(i++, px, this.y(px, pz) + 0.3, pz); } p.needsUpdate = true;
   }
-  /** where an airstrike would land, while the commander aims it */
-  aimStrike(at: { x: number; z: number; dir: number } | null) { this.box.visible = !!at; if (at) this.strip(this.box, at.x, at.z, at.dir); }
+  private arrow: THREE.Mesh;
+  /** where an airstrike would land, while the commander aims it, with an arrow the way the planes will fly */
+  aimStrike(at: { x: number; z: number; dir: number } | null) {
+    this.box.visible = this.arrow.visible = !!at; if (!at) return; this.strip(this.box, at.x, at.z, at.dir); const p = this.arrow.geometry.attributes.position, sx = Math.sin(at.dir), cx = Math.cos(at.dir);
+    [[STRIKE.len / 2 + 11, 0], [STRIKE.len / 2 + 1, 7], [STRIKE.len / 2 + 1, -7]].forEach(([f, s], i) => { const x = at.x + sx * f + cx * s, z = at.z + cx * f - sx * s; p.setXYZ(i, x, this.y(x, z) + 0.4, z); }); p.needsUpdate = true;
+  }
   /** a called airstrike: red smoke, the marked strip for those who called it, then the aircraft */
   strike(x: number, z: number, dir: number, T: number, own: boolean) {
     const y = this.y(x, z);

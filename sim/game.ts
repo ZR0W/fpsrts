@@ -2,7 +2,7 @@
 // so a match can be replayed from its seed and tested at any speed.
 import {
   BASE_INCOME, CAP_R, clamp, COLORS, dd2, DIFFICULTY, FOLLOW_R, HMG_ARC, HMG_TURN, JOIN_RANGE, kitOf, lerp, MAX_MP, MAX_QUEUE, MOVE_SUPP, mulberry, other, PING_TIME, PINNED, POP, SPOT_RANGE,
-  RETREAT_SPEED, REINFORCE_COST, REPAIR_AFTER, REPAIR_RATE, RESPAWN, SECTOR_INCOME, sightOf, START_MP, STRIKE, TAU, turn, TYPES, unitName, VEHICLE_COVER, vehicleOf, WEAP, wrapA,
+  RETREAT_SPEED, REINFORCE_COST, REPAIR_AFTER, REPAIR_RATE, RESPAWN, SECTOR_INCOME, sightOf, START_MP, STRIKE, STUCK, TAU, turn, TYPES, unitName, VEHICLE_COVER, vehicleOf, WEAP, wrapA,
   AI_STYLES, type AiStyle, type StyleChoice, type Difficulty, type Rng, type SquadType, type Team, type WeaponKey,
 } from '../shared/defs.ts';
 import { afterShot, aimDir, BTN, eyeHeight, fullAmmo, mortarAim, newCtl, spreadOf, stepControl, type Cmd, type Ctl } from '../shared/control.ts';
@@ -254,9 +254,15 @@ export class Game {
     }
     if (!aliveMen(sq).length) sq.alive = false;
   }
-  private suppress(sq: Squad | null, n: number) { if (sq) sq.supp = Math.min(2.5, sq.supp + n); }
+  private suppress(sq: Squad | null, n: number, most: number = STUCK.at) { if (sq) sq.supp = Math.max(sq.supp, Math.min(most, sq.supp + n)); }
   /** bullets shake a crew only as far as they get through its armor */
-  private rattle(sq: Squad | null, n: number) { if (sq) this.suppress(sq, n * (TYPES[sq.type].armor ?? 1)); }
+  private rattle(sq: Squad | null, n: number, most?: number) { if (sq) this.suppress(sq, n * (TYPES[sq.type].armor ?? 1), most); }
+  /** an HMG round shakes everyone near where it lands; `hit` is the squad it was meant for, or struck */
+  private spray(team: Team, b: Vec2, hit: Squad | null, n: number) {
+    this.rattle(hit, n, STUCK.most); for (const sq of this.squads) if (sq !== hit && sq.alive && sq.team !== team && sq.men.some(m => m.alive && dd2(m.x, m.z, b.x, b.z) < STUCK.near ** 2)) this.rattle(sq, WEAP.hmg.supp, STUCK.most);
+  }
+  /** too much machine-gun fire to go on */
+  stuck(sq: Squad | null) { return !!sq && sq.supp > STUCK.at && !TYPES[sq.type].vehicle && sq.order.k !== 'retreat'; }
   private pinned(s: Soldier) { return !s.vehicle && !!s.sq && s.sq.supp > MOVE_SUPP && s.sq.order.k !== 'retreat'; }
   /** Can they see each other well enough, within `range`? Tall grass shortens it, except for someone who has just been fighting. */
   private spots(a: Soldier, b: Soldier, range: number) {
@@ -283,7 +289,7 @@ export class Game {
       let d = dd2(s.x, s.z, e.x, e.z); if (d > range * range || (!anywhere && !this.inArc(s, e.x, e.z))) continue;
       if (e.vehicle && !explosive && e.sq !== pref && TYPES[e.sq!.type].armor! < 0.1) continue; // don't waste bullets on a tank
       if (e.vehicle && s.w === 'bazooka') d *= 0.15;
-      if (pref && e.sq === pref) d *= 0.4;
+      if (pref && e.sq === pref) d *= 0.4; else if (s.w === 'hmg' && this.stuck(e.sq)) d *= 3; // on to those still coming
       if (d < bd && this.spots(s, e, range)) { bd = d; best = e; }
     }
     return best;
@@ -299,7 +305,7 @@ export class Game {
     if (t.vehicle) p *= 1.25; else { const c = this.cover(t.x, t.z, t.team); if (c) p *= c === 'house' ? 0.45 : 0.6; }
     if (s.vehicle && s.moving) p *= 0.75;
     if (t.moving) p *= 0.85;
-    if (s.sq && s.sq.supp > MOVE_SUPP) p *= PINNED.aim;
+    if (s.sq && s.sq.supp > MOVE_SUPP) p *= this.stuck(s.sq) ? STUCK.aim : PINNED.aim;
     if (t.ctl) p *= 0.7; if (this.pinned(t)) p *= PINNED.hit;
     const hit = this.rng() < p, off = () => (hit ? 0 : this.rnd(-1.2, 1.2));
     const fy = s.vehicle ? s.tyaw : s.yaw, reach = s.vehicle ? 1 : 0.85, back = s.vehicle ? 0.9 : 0;
@@ -307,7 +313,7 @@ export class Game {
     this.events.push({ e: 'shot', src: s.id, a, b: { x: t.x + off(), y: gt + (hit ? 1.1 : this.rnd(0, 1.2)), z: t.z + off() }, team: s.team, big: s.vehicle || s.w === 'hmg', hit, dust: this.rng() < 0.6 });
     s.lastCombat = this.t; s.cd = 1 / w.rof * this.rnd(0.85, 1.3); if (--s.ammo <= 0) s.rel = w.reload;
     if (hit) this.damage(t, w.dmg * this.rnd(0.8, 1.2), s);
-    this.rattle(t.sq, w.supp);
+    if (s.w === 'hmg') this.spray(s.team, t, t.sq, w.supp); else this.rattle(t.sq, w.supp);
   }
   private fireShell(src: Soldier, x: number, z: number) {
     const d = Math.hypot(x - src.x, z - src.z), T = 1.3 + d / 28;
@@ -371,8 +377,8 @@ export class Game {
     }
     const b: Vec3 = { x: o.x + d.x * best, y: o.y + d.y * best, z: o.z + d.z * best };
     this.events.push({ e: 'shot', src: e.id, a: { x: o.x + d.x * 0.8, y: o.y - 0.15, z: o.z + d.z * 0.8 }, b, team: e.team, big: c.wpn === 'hmg', hit: !!hit, dust: true });
-    if (hit) { this.damage(hit, w.dmg * (best > w.range * 1.6 ? 0.6 : 1), e); this.rattle(hit.sq, w.supp * 2); }
-    else for (const sq of this.squads) if (sq.alive && sq.team !== e.team && sq.men.some(m => m.alive && dd2(m.x, m.z, b.x, b.z) < 9)) this.rattle(sq, w.supp);
+    if (hit) { this.damage(hit, w.dmg * (best > w.range * 1.6 ? 0.6 : 1), e); if (c.wpn !== 'hmg') this.rattle(hit.sq, w.supp * 2); }
+    if (c.wpn === 'hmg') this.spray(e.team, b, hit?.sq ?? null, w.supp * 2); else if (!hit) for (const sq of this.squads) if (sq.alive && sq.team !== e.team && sq.men.some(m => m.alive && dd2(m.x, m.z, b.x, b.z) < 9)) this.rattle(sq, w.supp);
     afterShot(c);
   }
   private runPlayer(p: Player) {
@@ -381,7 +387,7 @@ export class Game {
       const cmd = p.cmds.shift()!; p.tokens--; p.lastSeq = cmd.s;
       const s = p.ent; if (!s || p.dead || p.commanding || s.ctl !== p) continue;
       if (cmd.b & BTN.USE) { if (s === p.officer) this.joinSquad(p); else this.leaveSquad(p); continue; }
-      const r = stepControl(p.c, cmd, this.world, { supp: (s.sq?.supp ?? 0) > MOVE_SUPP, kit: kitOf(s.sq?.type, p.c.wpn) });
+      const r = stepControl(p.c, cmd, this.world, { supp: (s.sq?.supp ?? 0) > MOVE_SUPP, pin: this.stuck(s.sq), kit: kitOf(s.sq?.type, p.c.wpn) });
       s.x = p.c.x; s.z = p.c.z; s.yaw = p.c.yaw; s.moving = p.c.moving; s.w = p.c.wpn; if (s.w === 'cannon') s.tyaw = wrapA(s.yaw + p.c.tur); p.eye = { x: s.x, z: s.z };
       if (r === 'fire') this.playerFire(p); else if (r === 'setup') this.say(p.c.wpn === 'bazooka' ? 'Right-click to kneel and aim first' : `Right-click to set up the ${p.c.wpn === 'hmg' ? 'HMG' : 'mortar'}`, { player: p.id });
     }
@@ -407,6 +413,7 @@ export class Game {
         }
       }
       if (o.k === 'amove') halt = sq.type === 'mortar' ? !!sq.mtgt : men.some(m => m.tgt?.alive);
+      if (this.stuck(sq)) halt = true;
       if (!halt && sq.path.length) {
         const wp = sq.path[0], dx = wp.x - sq.cx, dz = wp.z - sq.cz, d = Math.hypot(dx, dz);
         // wait for anyone who has fallen behind, though not for ever

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BTN, eyeHeight, newCtl, stepControl } from '../shared/control.ts';
-import { FOLLOW_R, HMG_ARC, kitOf, MOVE_SUPP, PINNED, POP, RESPAWN, RETREAT_SPEED, sightOf, STRIKE, TYPES, WALK, WEAP, wrapA } from '../shared/defs.ts';
+import { FOLLOW_R, HMG_ARC, kitOf, MOVE_SUPP, PINNED, POP, RESPAWN, RETREAT_SPEED, sightOf, STRIKE, STUCK, TYPES, WALK, WEAP, wrapA } from '../shared/defs.ts';
 import { SMALL } from './small-map.ts';
 import { decodeSnapshot, encodeSnapshot, parseClient } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
@@ -150,6 +150,15 @@ test('suppression slows squads a little, spoils bazooka and mortar fire, and is 
   const fire = (type: 'bazooka' | 'mortar', supp: number) => { const g = quiet(), b = g.spawnSquad(0, type, -70, 60), t = g.spawnSquad(1, 'jeep', -32, 60).men[0], miss: number[] = []; t.maxhp = 1e7; for (let i = 0; i < 90 * 30; i++) { b.supp = supp; t.hp = t.maxhp; t.rel = 99; for (const m of b.men) m.hp = m.maxhp; g.events = []; g.step(DT); for (const e of g.events) if (e.e === 'shell') miss.push(Math.hypot(e.b.x - t.x, e.b.z - t.z)); else if (e.e === 'proj') miss.push(Math.abs(wrapA(Math.atan2(e.d.x, e.d.z) - Math.atan2(t.x - e.a.x, t.z - e.a.z)))); } return { n: miss.length, off: miss.reduce((a, x) => a + x, 0) / miss.length }; };
   for (const type of ['bazooka', 'mortar'] as const) { const calm = fire(type, 0), shaken = fire(type, 2); assert.ok(calm.n > 8 && shaken.n < calm.n * 0.7, `${type}: ${shaken.n} shots against ${calm.n}`); assert.ok(shaken.off > calm.off * 1.4, `${type}: ${shaken.off} wide against ${calm.off}`); }
   const g = quiet(), q = g.spawnSquad(1, 'rifle', g.players.get(2)!.ent!.x + 12, g.players.get(2)!.ent!.z); run(g, 0.5); q.supp = 2; const told = (id: number) => decodeSnapshot(encodeSnapshot(viewFor(g, g.players.get(id)!, true)).buffer).ents.filter(e => e.sq === q.id); assert.ok(told(1).length && told(1).every(e => e.supp)); assert.ok(told(2).length && told(2).every(e => !e.supp));
+});
+test('an HMG stops two squads attacking head on, and a second direction beats it', () => {
+  const fight = (second: [number, number]) => { let held = 0; for (let seed = 1; seed <= 10; seed++) { const g = quiet(undefined, false, seed); for (const q of g.squadsOf(0)) for (const m of q.men) g.kill(m); const h = g.spawnSquad(0, 'hmg', -70, 60); h.face = Math.PI / 2; run(g, 3); for (const [x, z] of [[-15, 60], second]) g.order(g.spawnSquad(1, 'rifle', x, z), 'amove', -70, 60); run(g, 60); if (h.alive) held++; } return held; };
+  const front = fight([-15, 66]), side = fight([-70, 12]); assert.ok(front >= 6, `held ${front} of 10 head on`); assert.ok(side <= 2, `held ${side} of 10 from two sides`);
+});
+test('a pinned squad cannot advance but can retreat; only an HMG pins', () => {
+  const g = quiet(), q = g.spawnSquad(1, 'rifle', 0, 0); g.order(q, 'move', -60, 0); run(g, 1); const hold = () => { const x = q.cx, z = q.cz; for (let i = 0; i < 30; i++) { q.supp = STUCK.most; g.step(DT); } return Math.hypot(q.cx - x, q.cz - z); }; assert.ok(hold() < 0.01); assert.ok(g.stuck(q)); assert.ok(viewFor(g, g.players.get(1)!, true).ents.filter(e => e.sq === q.id).every(e => e.pin)); g.order(q, 'retreat'); assert.ok(hold() > 2);
+  const r = g.spawnSquad(1, 'rifle', 20, 50); for (let i = 0; i < 8; i++) (g as unknown as { explode(a: object, team: number, src: null, w: object): void }).explode({ x: r.px, z: r.pz }, 0, null, { ...WEAP.mortar, dmg: 0 }); assert.ok(r.supp > MOVE_SUPP && !g.stuck(r), `${r.supp}`);
+  const t = g.spawnSquad(1, 'jeep', 30, 40); t.supp = STUCK.most; assert.ok(!g.stuck(t), 'vehicles keep moving');
 });
 test('mortars barely mark a tank or shake its crew; shells, rockets and bombs do', () => {
   const g = quiet(), q = g.spawnSquad(1, 'tank', -20, 60), t = q.men[0], blow = (w: object) => { t.hp = t.maxhp; q.supp = 0; (g as unknown as { explode(a: object, team: number, src: null, w: object): void }).explode({ x: t.x, z: t.z }, 0, null, w); return t.maxhp - t.hp; };

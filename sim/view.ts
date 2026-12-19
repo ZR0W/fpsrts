@@ -9,7 +9,7 @@ const FIELD_RANGE = 210, LINGER = 0.5; // metres an officer can see; seconds a m
 export function viewFor(g: Game, p: Player, slow: boolean): Snapshot {
   const view: SnapHead['view'] = p.role === 'spectator' ? 'spec' : p.commanding ? 'cmd' : 'field';
   const known = new Set<number>(), ents: Ent[] = [];
-  for (const s of g.soldiers) if (!s.inactive && canSee(g, p, s, view)) { known.add(s.id); ents.push(pack(s, view !== 'field')); }
+  for (const s of g.soldiers) if (!s.inactive && canSee(g, p, s, view)) { known.add(s.id); ents.push(pack(g, s, view !== 'field')); }
   for (const [id, t] of p.seen) if (g.t - t > LINGER) p.seen.delete(id);
   const head: SnapHead = { T: g.t, view, team: p.team, me: view === 'field' ? self(g, p) : null, ev: g.events.filter(e => hears(g, p, e, view, known)) };
   if (slow) head.slow = slowInfo(g, p, view, known);
@@ -28,12 +28,12 @@ function canSee(g: Game, p: Player, s: Soldier, view: SnapHead['view']) {
   if (d < 6 || los(x, z) || los(x + ox, z + oz) || los(x - ox, z - oz)) { p.seen.set(s.id, g.t); return true; }
   return p.seen.has(s.id);
 }
-function pack(s: Soldier, command: boolean): Ent {
+function pack(g: Game, s: Soldier, command: boolean): Ent {
   const setup = WEAP[s.w].setup;
   return {
     id: s.id, sq: s.sq?.id ?? 0, x: s.x, z: s.z, yaw: s.yaw, tyaw: s.vehicle ? s.tyaw : s.w === 'hmg' ? (s.ctl ? s.ctl.c.setDir : s.sq?.arc ?? s.yaw) : 0, hp: s.hp / s.maxhp, color: s.ctl ? s.ctl.color : s.color, w: s.w, team: s.team,
     alive: s.alive, moving: s.moving, officer: s.officer, up: !!setup && (s.ctl ? s.ctl.c.set >= 1 : !!s.sq && s.sq.setupT >= setup), player: !!s.ctl,
-    supp: command && !!s.sq && s.sq.supp > MOVE_SUPP && s.sq.order.k !== 'retreat',
+    supp: command && !!s.sq && s.sq.supp > MOVE_SUPP && s.sq.order.k !== 'retreat', pin: command && g.stuck(s.sq),
   };
 }
 function hears(g: Game, p: Player, e: GameEvent, view: SnapHead['view'], known: Set<number>) {
@@ -53,7 +53,7 @@ function hears(g: Game, p: Player, e: GameEvent, view: SnapHead['view'], known: 
 function self(g: Game, p: Player): SelfInfo {
   const s = p.ent!, sq = s.sq, near = g.nearSquadMan(p);
   return {
-    ent: p.dead ? 0 : s.id, hp: p.dead ? 0 : s.hp / s.maxhp, dead: p.dead, wait: p.respawn, ep: p.epoch, seq: p.lastSeq, c: p.c, supp: !!sq && sq.supp > MOVE_SUPP,
+    ent: p.dead ? 0 : s.id, hp: p.dead ? 0 : s.hp / s.maxhp, dead: p.dead, wait: p.respawn, ep: p.epoch, seq: p.lastSeq, c: p.c, supp: !!sq && sq.supp > MOVE_SUPP, pin: g.stuck(sq),
     cov: s.vehicle ? '' : g.cover(s.x, s.z, p.team) ?? '', hq: g.world.inHQ(s.x, s.z, p.team), rep: s.vehicle && s.hp < s.maxhp && g.t - s.lastCombat > REPAIR_AFTER,
     sq: sq && !p.dead ? { type: sq.type, n: aliveMen(sq).length, lead: sq.leader === p, state: g.squadState(sq), hp: sq.men.map(m => Math.round(m.hp / m.maxhp * 100) / 100) } : null, near: near ? near.sq!.type : null,
   };
@@ -65,7 +65,7 @@ function squadInfo(g: Game, q: Squad, known: Set<number>): SquadInfo {
   const v = T.vehicle ? men[0] : null;
   return {
     id: q.id, type: q.type, n: men.length, hp: men.reduce((a, m) => a + m.hp / m.maxhp, 0) / T.men, x: r1(q.px), z: r1(q.pz), o: o.k, path,
-    q: q.queue.flatMap(n => (n.k === 'attack' ? at(n.sq) : [r1(n.x), r1(n.z)])), nq: q.queue.length, supp: q.supp > MOVE_SUPP && q.order.k !== 'retreat', setup: !!T.heavy && q.setupT >= (WEAP[T.heavy].setup ?? 0), moving: q.moving,
+    q: q.queue.flatMap(n => (n.k === 'attack' ? at(n.sq) : [r1(n.x), r1(n.z)])), nq: q.queue.length, supp: q.supp > MOVE_SUPP && q.order.k !== 'retreat', pin: g.stuck(q), setup: !!T.heavy && q.setupT >= (WEAP[T.heavy].setup ?? 0), moving: q.moving,
     cov: v ? '' : g.cover(q.px, q.pz, q.team) ?? '', rep: !!v && v.hp < v.maxhp && g.t - v.lastCombat > REPAIR_AFTER, lead: q.leader?.id ?? -1, hq: g.world.inHQ(q.px, q.pz, q.team),
   };
 }

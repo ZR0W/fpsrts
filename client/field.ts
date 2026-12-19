@@ -50,7 +50,7 @@ export class Field {
     if (!me.dead) for (const p of this.pending) this.run(c, p); const ox = was ? was.x : c.x, oz = was ? was.z : c.z; this.c = c;
     const ex = ox - c.x, ez = oz - c.z; if (changed || Math.hypot(this.err.x + ex, this.err.z + ez) > 3) { this.err = { x: 0, z: 0 }; this.prev = { x: c.x, z: c.z }; } else { this.err.x += ex; this.err.z += ez; this.prev.x -= ex; this.prev.z -= ez; } // glide to small corrections instead of jumping
   }
-  private run(c: Ctl, p: Cmd) { if (p.b & BTN.USE) return false; const fired = stepControl(c, p, this.m.world, { supp: !!this.me?.supp, kit: kitOf(this.me?.sq?.type, c.wpn) }) === 'fire'; return fired; }
+  private run(c: Ctl, p: Cmd) { if (p.b & BTN.USE) return false; const fired = stepControl(c, p, this.m.world, { supp: !!this.me?.supp, pin: !!this.me?.pin, kit: kitOf(this.me?.sq?.type, c.wpn) }) === 'fire'; return fired; }
 
   // ---------- every frame ----------
   update(dt: number) {
@@ -79,12 +79,12 @@ export class Field {
   hud() {
     const c = this.c, me = this.me; if (!c || !me) return; const w = WEAP[c.wpn], sq = me.sq; show('dead', me.dead); if (me.dead) text('dead', `You were killed\nA new officer arrives at HQ in ${Math.ceil(me.wait)}…`);
     text('role', c.drive ? (c.wpn === 'cannon' ? 'Tank · you drive and fire the gun' : 'Jeep · you drive, the gunner shoots') : sq ? `${TYPES[sq.type].name} · ${sq.n} ${sq.n === 1 ? 'man' : 'men'}${sq.lead ? ' · you lead' : ''}` : 'Officer (no squad)'); $('hp').style.width = `${me.hp * 100}%`; $('hp').style.background = hpColor(me.hp);
-    text('tags', [me.rep && 'Repairing', me.supp && 'SUPPRESSED', me.hq && 'In HQ zone'].filter(Boolean).join(' · '));
+    text('tags', [me.rep && 'Repairing', me.pin ? 'PINNED' : me.supp && 'SUPPRESSED', me.hq && 'In HQ zone'].filter(Boolean).join(' · '));
     const jeep = c.wpn === 'jeepmg'; text('wname', jeep ? 'Jeep — driving' : w.name); text('ammo', c.wpn === 'binoc' ? `${this.magnify.toFixed(1)}×` : jeep ? `${Math.round(Math.abs(c.vel) * 3.6)} km/h` : c.rel > 0 ? 'Reloading…' : `${c.ammo[c.wpn]} / ${w.mag}`);
     text('wsub', c.wpn === 'cannon' ? `${Math.round(Math.abs(c.vel) * 3.6)} km/h · W/S drive · A/D turn · the circle shows where the gun points` : c.wpn === 'binoc' ? 'Click pings it for your commander · wheel zooms' : c.wpn === 'sniper' ? 'Right-click: scope · wheel zooms' : c.wpn === 'bazooka' && !c.setting ? (c.set < 1 ? 'Right-click to kneel and aim' : 'Kneeling — click to fire, right-click to stand') : c.drive ? 'W/S throttle · A/D steer · Space brake · mouse looks around' : w.setup ? (c.setting ? (c.setTo ? 'Setting up…' : 'Packing up…') : c.set < 1 ? 'Right-click to set up' : c.wpn === 'mortar' ? `Range ${Math.round(mortarAim(c).r)} m — look up/down to adjust` : 'Set up — right-click to pack up') : '');
     this.status(c, me);
     const free = !this.looking && !this.m.menuOpen, pr = free ? 'Click to take control' : me.dead ? '' : [me.near ? (TYPES[me.near].vehicle ? `E — drive the ${TYPES[me.near].name}` : `E — join ${TYPES[me.near].name}`) : sq ? (c.drive ? 'E — get out' : 'E — leave squad') : '', this.m.room.sandbox && me.hq ? 'Tab — take command' : ''].filter(Boolean).join('   ·   '); show('prompt', !!pr); text('prompt', pr);
-    $('vign').style.opacity = String(this.red * 0.8); $('supv').style.opacity = me.supp ? '0.6' : '0'; $('hitm').style.opacity = this.marker > 0 ? '1' : '0'; $('hitm').classList.toggle('kill', this.kill); $('cross').style.opacity = (c.drive && c.wpn !== 'cannon') || me.dead || this.scoped ? '0' : c.wpn === 'mortar' || (c.ads > 0.6 && c.wpn === 'rifle') ? '0.25' : '1';
+    $('vign').style.opacity = String(this.red * 0.8); $('supv').style.opacity = me.pin ? '0.9' : me.supp ? '0.6' : '0'; $('hitm').style.opacity = this.marker > 0 ? '1' : '0'; $('hitm').classList.toggle('kill', this.kill); $('cross').style.opacity = (c.drive && c.wpn !== 'cannon') || me.dead || this.scoped ? '0' : c.wpn === 'mortar' || (c.ads > 0.6 && c.wpn === 'rifle') ? '0.25' : '1';
     show('hurtdir', !!this.hurtAt); if (this.hurtAt) { const a = wrapA(Math.atan2(this.hurtAt.x - this.x, this.hurtAt.z - this.z) - this.facing); $('hurtdir').style.transform = `rotate(${-a}rad)`; $('hurtdir').style.opacity = String(Math.min(1, this.hurtAt.t)); }
     this.who(); const open = this.m.keys.has('KeyM'); if (open || open !== this.map) { this.map = open; show('mapov', open); if (open) this.paperMap(c); }
   }

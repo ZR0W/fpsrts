@@ -64,6 +64,9 @@ export const sightOf = (w: WeaponKey) => (w === 'sniper' ? 70 : SIGHT);
  *  `aim`: how often their own shots still hit, so that a machine gun holds off a squad it no longer kills. `move`, `walk`: pace of
  *  a squad, and of a player. Bazooka and mortar crews reload at `reload` times the speed and scatter `wild` times as wide */
 export const PINNED = { hit: 0.6, dmg: 0.4, aim: 0.2, move: 0.8, walk: 0.7, reload: 0.5, wild: 2.5 };
+/** Sustained HMG fire goes further and pins a squad: above `at` it cannot advance (retreat still works), its shots hit `aim` as often, and a player only crawls.
+ *  Nothing but an HMG raises the meter past `at`; `most` is where it ends, high enough to last through a reload. Each HMG round shakes every enemy squad within `near` metres of where it lands */
+export const STUCK = { at: 2.5, most: 4.5, aim: 0.02, crawl: 0.35, near: 8 };
 /** A set-up HMG fires only this far (radians) to either side of where it was laid. A computer crew with enemies only outside that waits `wait` seconds, then
  *  spends `pack` seconds packing up before it sets up again facing them. After `calm` quiet seconds it turns back to the way it was told to face */
 export const HMG_ARC = 0.42, HMG_TURN = { wait: 1, pack: 1.4, calm: 5 };

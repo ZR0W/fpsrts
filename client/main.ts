@@ -64,7 +64,8 @@ function results(r: RoomState) {
 }
 
 // ---------- menu and settings ----------
-function setMenu(open: boolean) { if (!match) return; match.menuOpen = open; match.keys.clear(); show('menu', open); if (open) match.field.unlock(); else if (match.isField) match.field.lock(); }
+/** `grab`: take the mouse again in the field view. Not after Esc: browsers let go of it on that very key, which would open the menu again */
+function setMenu(open: boolean, grab = true) { if (!match) return; match.menuOpen = open; match.keys.clear(); show('menu', open); if (open) match.field.unlock(); else { (document.activeElement as HTMLElement | null)?.blur(); if (grab && match.isField) match.field.lock(); } }
 function menuButtons(r: RoomState) {
   const host = r.players.find(p => p.id === r.you)!.host; $('menuacts').replaceChildren(el('button', { class: 'big', on: { click: () => setMenu(false) } }, 'Back to the game'), ...(host && (r.sandbox || r.cheats) ? [el('div', { class: 'cheats' }, el('span', { class: 'lbl' }, 'CHEATS'), ...CHEATS.map(([k, n]) => el('button', { on: { click: () => net.send({ t: 'debug', k }) } }, n)))] : []), ...(host ? [el('button', { on: { click: () => { net.send({ t: 'pause', on: r.paused !== 'host' }); } } }, r.paused === 'host' ? 'Unpause for everyone' : 'Pause for everyone'), confirm('End the match', () => net.send({ t: 'end' }))] : []), confirm('Leave the room', () => net.leave()));
 }

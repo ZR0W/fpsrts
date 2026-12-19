@@ -6,7 +6,7 @@ import { BTN_ALL, type Cmd, type Ctl } from './control.ts';
 import type { Summary } from './probe.ts';
 import type { Vec2, Vec3 } from './world.ts';
 
-export const PROTOCOL = 9;
+export const PROTOCOL = 10;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -109,10 +109,10 @@ export type GameEvent =
 
 export interface SquadInfo {
   id: number; type: SquadType; n: number; hp: number; x: number; z: number; o: string; path: number[]; q: number[]; nq: number;
-  supp: boolean; setup: boolean; moving: boolean; cov: string; rep: boolean; lead: number; hq: boolean;
+  supp: boolean; pin: boolean; setup: boolean; moving: boolean; cov: string; rep: boolean; lead: number; hq: boolean;
 }
 export interface SelfInfo {
-  ent: number; hp: number; dead: boolean; wait: number; ep: number; seq: number; c: Ctl; supp: boolean; cov: string; hq: boolean; rep: boolean;
+  ent: number; hp: number; dead: boolean; wait: number; ep: number; seq: number; c: Ctl; supp: boolean; pin: boolean; cov: string; hq: boolean; rep: boolean;
   sq: { type: SquadType; n: number; lead: boolean; state: 'hold' | 'follow' | 'fight'; hp: number[] } | null; near: SquadType | null;
 }
 /** refreshed a few times a second rather than in every snapshot */
@@ -127,14 +127,14 @@ export interface SlowInfo {
 export interface SnapHead { T: number; view: 'cmd' | 'field' | 'spec'; team: Team; me: SelfInfo | null; slow?: SlowInfo; ev: GameEvent[] }
 export interface Ent {
   id: number; sq: number; x: number; z: number; yaw: number; /** where a turret points, or the middle of a set-up HMG's arc */ tyaw: number; hp: number; color: number; w: WeaponKey; team: Team;
-  alive: boolean; moving: boolean; officer: boolean; up: boolean; player: boolean; /** suppressed; only commanders are told */ supp: boolean;
+  alive: boolean; moving: boolean; officer: boolean; up: boolean; player: boolean; /** suppressed, or even pinned; only commanders are told */ supp: boolean; pin: boolean;
 }
 export interface Snapshot { head: SnapHead; ents: Ent[] }
 
 /** bytes for one soldier or vehicle */
 export const ENT = 16;
 const ANG = 10000, POS = 150; // 16-bit positions: steps of 7 mm, up to 218 m from the centre
-const F = { ALIVE: 1, MOVING: 2, OFFICER: 4, UP: 8, PLAYER: 16, TEAM: 32, SUPP: 64 };
+const F = { ALIVE: 1, MOVING: 2, OFFICER: 4, UP: 8, PLAYER: 16, TEAM: 32, SUPP: 64, PIN: 128 };
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 
 export function encodeSnapshot(s: Snapshot): Uint8Array<ArrayBuffer> {
@@ -144,7 +144,7 @@ export function encodeSnapshot(s: Snapshot): Uint8Array<ArrayBuffer> {
     d.setUint16(o, e.id); d.setUint16(o + 2, e.sq); d.setInt16(o + 4, Math.round(e.x * POS)); d.setInt16(o + 6, Math.round(e.z * POS));
     d.setInt16(o + 8, Math.round(wrapA(e.yaw) * ANG)); d.setInt16(o + 10, Math.round(wrapA(e.tyaw) * ANG));
     d.setUint8(o + 12, e.hp > 0 ? Math.max(1, Math.round(clamp(e.hp, 0, 1) * 255)) : 0); d.setUint8(o + 13, e.color); d.setUint8(o + 14, WEAPON_KEYS.indexOf(e.w));
-    d.setUint8(o + 15, (e.alive ? F.ALIVE : 0) | (e.moving ? F.MOVING : 0) | (e.officer ? F.OFFICER : 0) | (e.up ? F.UP : 0) | (e.player ? F.PLAYER : 0) | (e.team ? F.TEAM : 0) | (e.supp ? F.SUPP : 0)); o += ENT;
+    d.setUint8(o + 15, (e.alive ? F.ALIVE : 0) | (e.moving ? F.MOVING : 0) | (e.officer ? F.OFFICER : 0) | (e.up ? F.UP : 0) | (e.player ? F.PLAYER : 0) | (e.team ? F.TEAM : 0) | (e.supp ? F.SUPP : 0) | (e.pin ? F.PIN : 0)); o += ENT;
   }
   return out;
 }
@@ -155,7 +155,7 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot {
     ents.push({
       id: d.getUint16(o), sq: d.getUint16(o + 2), x: d.getInt16(o + 4) / POS, z: d.getInt16(o + 6) / POS, yaw: d.getInt16(o + 8) / ANG, tyaw: d.getInt16(o + 10) / ANG,
       hp: d.getUint8(o + 12) / 255, color: d.getUint8(o + 13), w: WEAPON_KEYS[d.getUint8(o + 14)], team: f & F.TEAM ? 1 : 0,
-      alive: !!(f & F.ALIVE), moving: !!(f & F.MOVING), officer: !!(f & F.OFFICER), up: !!(f & F.UP), player: !!(f & F.PLAYER), supp: !!(f & F.SUPP),
+      alive: !!(f & F.ALIVE), moving: !!(f & F.MOVING), officer: !!(f & F.OFFICER), up: !!(f & F.UP), player: !!(f & F.PLAYER), supp: !!(f & F.SUPP), pin: !!(f & F.PIN),
     });
   }
   return { head, ents };
