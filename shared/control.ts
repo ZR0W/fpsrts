@@ -1,6 +1,6 @@
 // One player's body: walking, aiming, reloading, setting up, driving. The server runs this for real; the client runs the
 // very same code ahead of time so your own movement feels instant, then replays it on top of each server correction.
-import { clamp, lerp, SPRINT, turn, vehicleOf, WALK, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
+import { HMG_ARC, clamp, lerp, SPRINT, turn, vehicleOf, WALK, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
 import type { Vec3, World } from './world.ts';
 
 export const CMD_DT = 1 / 60;
@@ -33,7 +33,7 @@ export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean
   c.yaw = wrapA(cmd.y);
   if (on(BTN.SETUP) && w.setup && !c.setting && c.rel <= 0) { c.setTo = c.set < 0.5; c.setting = true; if (c.setTo) c.setDir = c.yaw; }
   if (c.setting) { c.set = clamp(c.set + (c.setTo ? 1 : -1) * dt / 1.4, 0, 1); if (c.set === (c.setTo ? 1 : 0)) c.setting = false; }
-  if (c.set >= 1 && c.wpn === 'hmg') c.yaw = wrapA(c.setDir + clamp(wrapA(c.yaw - c.setDir), -0.9, 0.9));
+  if (c.set >= 1 && c.wpn === 'hmg') c.yaw = wrapA(c.setDir + clamp(wrapA(c.yaw - c.setDir), -HMG_ARC, HMG_ARC));
   let mx = +on(BTN.RIGHT) - +on(BTN.LEFT), mz = +on(BTN.FWD) - +on(BTN.BACK);
   if (c.set > 0 || c.setting) mx = mz = 0;
   const spd = WALK * (on(BTN.SPRINT) && mz > 0 ? SPRINT : 1) * (c.ads > 0.5 ? 0.55 : 1) * (env.supp ? 0.6 : 1);

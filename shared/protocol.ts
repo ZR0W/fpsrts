@@ -6,7 +6,7 @@ import { BTN_ALL, type Cmd, type Ctl } from './control.ts';
 import type { Summary } from './probe.ts';
 import type { Vec2, Vec3 } from './world.ts';
 
-export const PROTOCOL = 7;
+export const PROTOCOL = 8;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -126,7 +126,7 @@ export interface SlowInfo {
 }
 export interface SnapHead { T: number; view: 'cmd' | 'field' | 'spec'; team: Team; me: SelfInfo | null; slow?: SlowInfo; ev: GameEvent[] }
 export interface Ent {
-  id: number; sq: number; x: number; z: number; yaw: number; tyaw: number; hp: number; color: number; w: WeaponKey; team: Team;
+  id: number; sq: number; x: number; z: number; yaw: number; /** where a turret points, or the middle of a set-up HMG's arc */ tyaw: number; hp: number; color: number; w: WeaponKey; team: Team;
   alive: boolean; moving: boolean; officer: boolean; up: boolean; player: boolean;
 }
 export interface Snapshot { head: SnapHead; ents: Ent[] }

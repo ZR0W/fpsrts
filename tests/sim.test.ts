@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BTN, eyeHeight, newCtl, stepControl } from '../shared/control.ts';
-import { FOLLOW_R, kitOf, MOVE_SUPP, PINNED, POP, RESPAWN, RETREAT_SPEED, sightOf, STRIKE, TYPES, WALK, WEAP, wrapA } from '../shared/defs.ts';
+import { FOLLOW_R, HMG_ARC, kitOf, MOVE_SUPP, PINNED, POP, RESPAWN, RETREAT_SPEED, sightOf, STRIKE, TYPES, WALK, WEAP, wrapA } from '../shared/defs.ts';
 import { SMALL } from './small-map.ts';
 import { decodeSnapshot, encodeSnapshot, parseClient } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
@@ -131,6 +131,13 @@ test('a set-up HMG pins a squad within two seconds; pinned men shrug off bullets
   const m = q.men.find(x => x.alive)!, lost = (blast: boolean) => { m.hp = m.maxhp; g.damage(m, 20, null, blast); return m.maxhp - m.hp; }; q.supp = 2; const pinned = lost(false), blast = lost(true); q.supp = 0; const free = lost(false);
   assert.ok(Math.abs(pinned - free * PINNED.dmg) < 0.01, `${pinned} of ${free}`); assert.equal(blast, 20);
 });
+test('a set-up HMG fires only inside its arc, and packs up to face a flank', () => {
+  const g = quiet(), h = g.spawnSquad(0, 'hmg', -70, 60), gun = h.men[0]; h.face = Math.PI / 2; run(g, 3); assert.ok(Math.abs(wrapA(h.arc! - Math.PI / 2)) < 0.1, `arc ${h.arc}`);
+  const q = g.spawnSquad(1, 'rifle', -70, 45); for (const m of q.men) { m.rel = 999; m.hp = m.maxhp = 1e6; } const was = h.arc!; let turned = 0, fired = 0; const from = g.t;
+  while (g.t - from < 12 && !fired) { g.events = []; g.step(DT); if (h.arc === null && !turned) turned = g.t - from; for (const e of g.events) if (e.e === 'shot' && e.src === gun.id) { fired = g.t - from; assert.ok(h.arc !== null && Math.abs(wrapA(h.arc - was)) > HMG_ARC, 'only once it has turned'); assert.ok(Math.abs(wrapA(Math.atan2(e.b.x - gun.x, e.b.z - gun.z) - h.arc!)) < HMG_ARC + 0.15); } }
+  assert.ok(turned >= 0.9 && fired - turned > 3.4, `turned ${turned}, fired ${fired}`);
+});
+test('a player on an HMG is held to the same arc', () => { const c = newCtl(0, 0, 0, 'hmg'); for (let i = 0; i < 120; i++) stepControl(c, { s: i + 1, b: i ? 0 : BTN.SETUP, y: i < 100 ? 0 : 2, p: 0 }, world, { supp: false, kit: ['hmg'] }); assert.ok(Math.abs(c.yaw - HMG_ARC) < 1e-6, `${c.yaw}`); });
 test('mortars barely mark a tank or shake its crew; shells, rockets and bombs do', () => {
   const g = quiet(), q = g.spawnSquad(1, 'tank', -20, 60), t = q.men[0], blow = (w: object) => { t.hp = t.maxhp; q.supp = 0; (g as unknown as { explode(a: object, team: number, src: null, w: object): void }).explode({ x: t.x, z: t.z }, 0, null, w); return t.maxhp - t.hp; };
   assert.ok(blow(WEAP.mortar) < t.maxhp / 100); assert.ok(q.supp < MOVE_SUPP); for (const w of [WEAP.bazooka, WEAP.cannon, STRIKE]) assert.ok(blow(w) > t.maxhp / 4.5);
