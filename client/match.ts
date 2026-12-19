@@ -52,7 +52,7 @@ export class Match {
   reconnected() { this.offset = NaN; this.frames = []; this.field.reset(); }
   private switchView() {
     const f = this.isField; show('fps', f); show('rts', !f); show('labels', !f); show('build', this.view === 'cmd'); show('cmds', this.view === 'cmd'); this.cheats();
-    this.keys.clear(); this.command.clear(); if (f) this.field.enter(); else { this.field.exit(); if (this.view === 'cmd') { const h = this.world.map.hq[this.team]; this.stage.cam.x = h.x + (this.team ? -30 : 30); } else this.stage.cam.x = 0; this.stage.cam.z = 0; }
+    this.keys.clear(); this.command.clear(); if (f) this.field.enter(); else { this.field.exit(); if (this.view === 'cmd') { const h = this.world.map.hq[this.team]; this.stage.cam.x = h.x + (this.team ? -30 : 30); this.stage.cam.z = h.z; } else this.stage.cam.x = this.stage.cam.z = 0; }
   }
 
   /** cheat buttons sit in the corner of the command view; officers find them in the Esc menu, where the mouse is free */

@@ -7,7 +7,7 @@ import { $, el, show, text } from './ui.ts';
 
 const WP: Record<string, [number, number, number]> = { move: [0.6, 1, 0.55], amove: [1, 0.62, 0.3], attack: [1, 0.35, 0.3], retreat: [1, 0.9, 0.35] };
 export const hpColor = (f: number) => (f > 0.6 ? '#7fd16b' : f > 0.3 ? '#e8c14a' : '#e8604a');
-const COVER: Record<string, string> = { house: 'In a building', grass: 'Tall grass cover', wall: 'Wall cover', vehicle: 'Vehicle cover' };
+const COVER: Record<string, string> = { house: 'In a building', grass: 'Tall grass cover', wood: 'Cover of the woods', wall: 'Wall cover', vehicle: 'Vehicle cover' };
 
 export function drawMap(g: CanvasRenderingContext2D, world: World, ground: HTMLCanvasElement, over: HTMLCanvasElement | null, fog: HTMLCanvasElement | null = null) {
   const W = g.canvas.width, H = g.canvas.height, sx = W / world.map.w, sz = H / world.map.h; g.drawImage(ground, 0, 0, W, H); if (over) g.drawImage(over, 0, 0, W, H);
@@ -25,7 +25,7 @@ export class Command {
     this.m = m; const o = { signal: this.ac.signal }, gl = m.stage.renderer.domElement, on = () => !!m.view && !m.isField && !m.menuOpen;
     gl.addEventListener('mousedown', e => { if (on()) this.down(e); }, o); addEventListener('mousemove', e => { if (on()) this.move(e); else this.mouse.in = false; }, o); addEventListener('mouseup', e => { if (on()) this.up(e); else this.drag = this.place = null; }, o);
     document.addEventListener('mouseleave', () => { this.mouse.in = false; }, o); gl.addEventListener('contextmenu', e => e.preventDefault(), o); gl.addEventListener('wheel', e => { if (on()) m.stage.cam.h = clamp(m.stage.cam.h * (e.deltaY > 0 ? 1.1 : 0.9), 30, 240); }, { passive: true, ...o });
-    const mini = $('mini'), at = (e: MouseEvent) => { const r = mini.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * m.world.map.w - m.world.hx, z: (e.clientY - r.top) / r.height * m.world.map.h - m.world.hz }; };
+    const mini = $<HTMLCanvasElement>('mini'), { w, h } = m.world.map; mini.height = Math.round(240 * h / w); mini.style.height = `${mini.height}px`; const at = (e: MouseEvent) => { const r = mini.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * m.world.map.w - m.world.hx, z: (e.clientY - r.top) / r.height * m.world.map.h - m.world.hz }; };
     mini.addEventListener('mousedown', e => { const p = at(e); if (e.button === 0) { m.stage.cam.x = p.x; m.stage.cam.z = p.z; } else if (e.button === 2) this.send('move', p.x, p.z, 0, e.shiftKey); }, o); mini.addEventListener('contextmenu', e => e.preventDefault(), o);
     $('cmds').addEventListener('click', e => { const c = (e.target as HTMLElement).closest('button')?.dataset.c; if (c) this.cmd(c); }, o); $('build').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button')?.dataset.b; if (b) this.m.net.send({ t: 'build', type: b as SquadType }); }, o);
     $('queue').addEventListener('mousedown', e => { const i = (e.target as HTMLElement).closest<HTMLElement>('.q')?.dataset.i; if (i) m.net.send({ t: 'cancel', i: Number(i) }); }, o);

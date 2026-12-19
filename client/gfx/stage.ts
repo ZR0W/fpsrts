@@ -26,8 +26,11 @@ export class Stage {
     const s = this.sun; s.position.set(-95, 80, 55); s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.bias = -0.0008; Object.assign(s.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 20, far: 300 });
     this.scenery = new Scenery(this.scene, world); this.units = new Units(this.scene, world); this.fx = new Fx(this.scene, world); this.facing = new Facing(this.scene, world); this.buildGuns();
     this.aim = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.1, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe28a, transparent: true, opacity: 0.8, depthWrite: false })); this.aim.visible = false; this.scene.add(this.aim);
-    addEventListener('resize', () => this.resize()); this.resize();
+    addEventListener('resize', this.onResize); this.resize();
   }
+  private onResize = () => this.resize();
+  /** frees the graphics chip's memory before another map is built */
+  dispose() { removeEventListener('resize', this.onResize); this.renderer.dispose(); this.renderer.forceContextLoss(); }
   resize() { this.renderer.setSize(innerWidth, innerHeight, false); this.rts.aspect = this.fps.aspect = innerWidth / innerHeight; this.rts.updateProjectionMatrix(); this.fps.updateProjectionMatrix(); }
   setQuality(low: boolean) { this.renderer.setPixelRatio(low ? 1 : Math.min(devicePixelRatio, 2)); this.sun.castShadow = !low; this.resize(); }
   /** compile shaders and upload textures before the match, so the first seconds don't stutter */

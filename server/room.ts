@@ -2,7 +2,7 @@
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { CHEAT_MP, clamp, COLORS, MAX_MP, MAX_PLAYERS, other, PING_TIME, TEAMS, type Difficulty, type StyleChoice, type Team } from '../shared/defs.ts';
-import { CROSSROADS } from '../shared/map.ts';
+import { MAPS, type MapKey } from '../shared/maps.ts';
 import { CLOSE, encodeSnapshot, ENT, parseClient, PROTOCOL, type ClientMsg, type Phase, type Role, type RoomState, type ServerMsg } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
 import { Game, type Player } from '../sim/game.ts';
@@ -23,7 +23,7 @@ export class Room {
   readonly hostKey: string;
   private opt: Required<Pick<RoomOptions, 'holdMs' | 'standInMs' | 'loadMs' | 'countdownMs' | 'log'>>;
   private members: Member[] = []; private conns = new Set<Conn>();
-  private nextId = 1; private world = new World(CROSSROADS);
+  private nextId = 1; private map: MapKey = 'crossroads';
   phase: Phase = 'lobby'; game: Game | null = null;
   private locked = false; private difficulty: Difficulty = 'normal'; private style: StyleChoice = 'random'; private tickets = 300; private sandbox = false; private cheats = false; private userPaused = false;
   private phaseAt = 0; private results: RoomState['results'] = null;
@@ -110,7 +110,7 @@ export class Room {
   private note(p: Member, text: string) { this.send(p.conn, { t: 'note', text }); }
   private state(you: Member): RoomState {
     return {
-      t: 'room', phase: this.phase, you: you.id, locked: this.locked, difficulty: this.difficulty, style: this.style, tickets: this.tickets, sandbox: this.sandbox, cheats: this.cheats, paused: this.pauseReason(),
+      t: 'room', phase: this.phase, you: you.id, map: this.map, locked: this.locked, difficulty: this.difficulty, style: this.style, tickets: this.tickets, sandbox: this.sandbox, cheats: this.cheats, paused: this.pauseReason(),
       count: this.phase === 'countdown' ? Math.max(0, (this.phaseAt + this.opt.countdownMs - performance.now()) / 1000) : 0, results: this.results,
       players: this.members.map(p => ({ id: p.id, name: p.name, team: p.team, role: p.role, color: p.color, ready: p.ready, connected: !!p.conn, host: p.host, inMatch: p.inMatch })),
     };
@@ -155,7 +155,7 @@ export class Room {
   private hostCommand(p: Member, m: ClientMsg) {
     if (m.t === 'cfg') {
       if (m.locked !== undefined) this.locked = m.locked;
-      if (this.phase === 'lobby') { this.difficulty = m.difficulty ?? this.difficulty; this.style = m.style ?? this.style; this.tickets = m.tickets ?? this.tickets; this.cheats = m.cheats ?? this.cheats; }
+      if (this.phase === 'lobby') { this.map = m.map ?? this.map; this.difficulty = m.difficulty ?? this.difficulty; this.style = m.style ?? this.style; this.tickets = m.tickets ?? this.tickets; this.cheats = m.cheats ?? this.cheats; }
       this.broadcast();
     } else if (m.t === 'kick') { const k = this.members.find(x => x.id === m.id); if (k && k !== p) this.remove(k, 'Removed by the host'); }
     else if (m.t === 'pause') { if (this.phase === 'playing') { this.userPaused = m.on; this.broadcast(); } }
@@ -168,7 +168,7 @@ export class Room {
       if (!here.some(x => x.role !== 'spectator')) return this.note(p, 'At least one player must be a commander or an officer');
       for (const x of this.members) { x.inMatch = !!x.conn; x.loaded = false; }
       this.sandbox = m.sandbox; this.userPaused = false; this.results = null; this.acc = this.snapAcc = 0; this.snapN = 0;
-      this.game = new Game(this.world, { seed: randomInt(2 ** 31), difficulty: this.difficulty, style: this.style, tickets: this.tickets, sandbox: m.sandbox, cheats: this.cheats }, here.map(x => ({ id: x.id, name: x.name, team: x.team, role: x.role, color: x.color })));
+      this.game = new Game(new World(MAPS[this.map]), { seed: randomInt(2 ** 31), difficulty: this.difficulty, style: this.style, tickets: this.tickets, sandbox: m.sandbox, cheats: this.cheats }, here.map(x => ({ id: x.id, name: x.name, team: x.team, role: x.role, color: x.color })));
       if (this.perf) { this.game.probe = this.game.world.probe = this.perf.probe; this.perf.matchStart(this.who()); }
       this.opt.log(`${m.sandbox ? 'sandbox' : 'match'} starting with ${here.length} player(s)`); this.setPhase('loading');
     }
@@ -197,7 +197,7 @@ export class Room {
       else if (m.k === 'reveal') { g.reveal[p.team] = !g.reveal[p.team]; g.computeVis(); tell(`fog of war ${g.reveal[p.team] ? 'off' : 'on'} for the ${TEAMS[p.team].name}`); }
       else if (!g.cfg.sandbox) return;
       else if (m.k === 'freeze') { g.freezeAI = !g.freezeAI; this.note(p, `Enemy commander ${g.freezeAI ? 'frozen' : 'active'}`); }
-      else { const e = other(p.team); if (g.squads.length < 40) g.spawnSquad(e, 'rifle', g.hqX(e, 60), g.rnd(-10, 10)); }
+      else { const e = other(p.team); if (g.squads.length < 40) g.spawnSquad(e, 'rifle', g.hqX(e, 60), g.world.map.hq[e].z + g.rnd(-10, 10)); }
       return;
     }
     if (m.t === 'mark' && !me.commanding) { if (++c.marks <= 4) g.spot(me, m.x, m.z); return; }

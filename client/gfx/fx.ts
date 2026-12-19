@@ -72,7 +72,7 @@ export class Fx {
   private drop(t: Timed) { if (t.m) this.scene.remove(t.m); t.free?.(); }
   private add(m: THREE.Object3D | null, life: number, tick: Timed['tick'], free?: () => void) { if (m) this.scene.add(m); this.timed.push({ m, life, max: life, tick, free }); }
 
-  private y(x: number, z: number) { return this.world.ground(x, z); }
+  private y(x: number, z: number) { return this.world.surface(x, z); }
   private up = new THREE.Vector3(0, 1, 0); private lay(m: THREE.Object3D, x: number, z: number, lift: number) { const n = this.world.normal(x, z); m.position.set(x, this.y(x, z) + lift, z); m.quaternion.setFromUnitVectors(this.up, new THREE.Vector3(n.x, n.y, n.z)); }
   /** machine guns: glowing rounds you can follow through the air */
   streak(a: Vec3, b: Vec3, team: Team) { const l = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) || 1; if (this.streaks.length < STREAKS) this.streaks.push({ a, d: { x: (b.x - a.x) / l, y: (b.y - a.y) / l, z: (b.z - a.z) / l }, len: l, at: 0, team }); }

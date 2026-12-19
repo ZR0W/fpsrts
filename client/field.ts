@@ -11,7 +11,7 @@ import type { Match } from './match.ts';
 import { $, el, prefs, show, text, toast, typing } from './ui.ts';
 
 const SLOT_NAME: Partial<Record<WeaponKey, string>> = { pistol: 'Pistol', smg: 'SMG', binoc: 'Binoculars', rifle: 'Rifle' };
-const COVER: Record<string, [string, string]> = { house: ['house', 'Building'], '': ['open', 'No cover'], grass: ['grass', 'Tall grass'], wall: ['wall', 'Low wall'], vehicle: ['vehicle', 'Vehicle'] };
+const COVER: Record<string, [string, string]> = { house: ['house', 'Building'], '': ['open', 'No cover'], grass: ['grass', 'Tall grass'], wood: ['grass', 'Woods'], wall: ['wall', 'Low wall'], vehicle: ['vehicle', 'Vehicle'] };
 
 export class Field {
   /** the body we control, or the one we just died in */ body = 0;
@@ -117,7 +117,7 @@ export class Field {
     const me = this.me!, at = this.facing; let name = '', color = '', bd = 45; for (const m of this.m.slow?.mates ?? []) { if (!m.ent || m.ent === me.ent) continue; const e = this.m.ents.find(x => x.id === m.ent), p = this.m.player(m.id); if (!e?.alive || !p) continue; const d = Math.hypot(e.x - this.x, e.z - this.z); if (d < bd && Math.abs(wrapA(Math.atan2(e.x - this.x, e.z - this.z) - at)) < Math.max(0.03, 0.8 / d)) { bd = d; name = p.name; color = COLORS[p.color]; } } text('who', name); $('who').style.color = color;
   }
   private paperMap(c: Ctl) {
-    const g = $<HTMLCanvasElement>('mapov').getContext('2d')!, W = this.m.world, { X, Z, s } = drawMap(g, W, (this.paper ??= this.m.stage.scenery.paper()), null), t = this.m.team; g.fillStyle = 'rgba(240,225,180,.18)'; g.fillRect(0, 0, g.canvas.width, g.canvas.height); g.font = '700 13px "Chakra Petch",sans-serif'; g.textAlign = 'center';
+    const big = $<HTMLCanvasElement>('mapov'), size = this.m.world.map, tall = Math.round(760 * size.h / size.w); if (big.height !== tall) big.height = tall; const g = big.getContext('2d')!, W = this.m.world, { X, Z, s } = drawMap(g, W, (this.paper ??= this.m.stage.scenery.paper()), null), t = this.m.team; g.fillStyle = 'rgba(240,225,180,.18)'; g.fillRect(0, 0, g.canvas.width, g.canvas.height); g.font = '700 13px "Chakra Petch",sans-serif'; g.textAlign = 'center';
     for (const p of W.map.points) { g.strokeStyle = '#222'; g.lineWidth = 2; g.beginPath(); g.arc(X(p.x), Z(p.z), CAP_R * s, 0, TAU); g.stroke(); g.fillStyle = '#1a1a1a'; g.fillText((p.vp ? '★ ' : '') + p.name, X(p.x), Z(p.z) - CAP_R * s - 4); } W.map.hq.forEach((h, i) => g.fillText(i === t ? 'HQ' : 'ENEMY HQ', X(h.x), Z(h.z) + 4));
     g.save(); g.translate(X(this.x), Z(this.z)); g.rotate(-c.yaw); g.fillStyle = '#ffd24a'; g.strokeStyle = '#000'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, 9); g.lineTo(6, -6); g.lineTo(0, -2); g.lineTo(-6, -6); g.closePath(); g.fill(); g.stroke(); g.restore(); g.fillStyle = '#1a1a1a'; g.textAlign = 'left'; g.fillText('Field map — terrain only. Unit positions are not shown.', 10, g.canvas.height - 10);
   }

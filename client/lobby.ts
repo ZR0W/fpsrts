@@ -1,5 +1,6 @@
 // The start room: sides, roles, names, colors, ready, match settings. Redrawn from the server's state whenever it changes.
 import { AI_STYLES, COLORS, DIFFICULTY, STYLE_CHOICES, type StyleChoice, TEAMS, TICKET_OPTIONS, type Difficulty, type Team } from '../shared/defs.ts';
+import { MAP_ABOUT, MAP_KEYS, MAPS, type MapKey } from '../shared/maps.ts';
 import type { LobbyPlayer, Role, RoomState } from '../shared/protocol.ts';
 import type { Net } from './net.ts';
 import { $, el, prefs, savePrefs, show, text } from './ui.ts';
@@ -21,6 +22,7 @@ export class Lobby {
     $('roles').replaceChildren(...ROLES.map(([k, n, why]) => { const taken = k === 'commander' && r.players.some(p => p !== me && p.team === me.team && p.role === 'commander'); return el('button', { class: `role${me.role === k ? ' on' : ''}`, disabled: busy || taken, on: { click: () => this.net.send({ t: 'set', role: k }) } }, el('b', {}, n), el('small', {}, taken ? 'Taken on your side' : why)); }));
     $('colors').replaceChildren(...COLORS.map((c, i) => { const by = r.players.find(p => p.color === i); return el('button', { class: `swatch${me.color === i ? ' on' : ''}`, title: by && by !== me ? `Used by ${by.name}` : 'Choose this color', disabled: busy || (!!by && by !== me), css: { background: c }, on: { click: () => this.net.send({ t: 'set', color: i }) } }); }));
     $('settings').replaceChildren(
+      this.select('Map', MAP_KEYS.map(k => [k, `${MAPS[k].name}: ${MAP_ABOUT[k]}`]), r.map, host && !busy, v => this.net.send({ t: 'cfg', map: v as MapKey })),
       this.select('Computer difficulty', (Object.keys(DIFFICULTY) as Difficulty[]).map(d => [d, DIFFICULTY[d].name]), r.difficulty, host && !busy, v => this.net.send({ t: 'cfg', difficulty: v as Difficulty })),
       this.select('Computer personality', STYLE_CHOICES.map(s => [s, s === 'random' ? 'Random (a surprise)' : `${AI_STYLES[s]}: ${ABOUT[s]}`]), r.style, host && !busy, v => this.net.send({ t: 'cfg', style: v as StyleChoice })),
       this.select('Match length', TICKET_OPTIONS.map((n, i) => [String(n), `${['Short', 'Normal', 'Long'][i]} (${n} tickets)`]), String(r.tickets), host && !busy, v => this.net.send({ t: 'cfg', tickets: Number(v) })),

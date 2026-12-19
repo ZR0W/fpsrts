@@ -75,7 +75,7 @@ export class Game {
         this.teams[t].bonus = DIFFICULTY[cfg.difficulty].bonus; const all = Object.keys(AI_STYLES) as AiStyle[];
         this.teams[t].style = !cfg.style || cfg.style === 'random' ? all[Math.floor(this.rng() * all.length)] : cfg.style;
       }
-      this.spawnSquad(t, 'rifle', this.hqX(t, 12), 0);
+      this.spawnSquad(t, 'rifle', this.hqX(t, 12), world.map.hq[t].z);
     }
     this.computeVis();
   }

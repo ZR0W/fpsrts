@@ -15,9 +15,19 @@ export interface MapDef {
   /** tank traps [x, z] */
   hedges: number[][];
   roads: number[][][];
+  /** water you cannot cross except on a bridge or at a ford: the middle line as [x, z] points, and half the width */
+  rivers?: { line: number[][]; half: number }[];
+  /** crossings [x0, z0, x1, z1, half width], from bank to bank. A ford is shallow water: slow going */
+  bridges?: number[][]; fords?: number[][];
+  /** circles of trees [x, z, radius]: hard to see into, cover for men, closed to vehicles */
+  woods?: number[][];
+  /** scenery only: ploughed fields (polygons), sand (ellipses), green country instead of dust, telephone poles along the middle */
+  fields?: number[][][]; sand?: number[][]; green?: boolean; poles?: boolean;
   /** scenery only */
   wire: number[][]; fires: number[][]; craters: number[][]; towers: number[][];
 }
+
+/** the maps the host can choose from are listed in shared/maps.ts */
 
 /** the west half is written out; the east half is the same turned by 180°, so neither side has an advantage */
 const both = (list: number[][], pairs = 1) => list.flatMap(v => [v, v.map((n, i) => (i < pairs * 2 ? -n || 0 : n))]);
@@ -32,7 +42,7 @@ const craters: number[][] = [];
 { let a = 99; const r = () => { a = (a * 16807) % 2147483647; return a / 2147483647; }; for (let i = 0; i < 190; i++) craters.push([(r() - 0.5) * 340, (r() - 0.5) * 235, 1 + r() * 2.2]); }
 
 export const CROSSROADS: MapDef = {
-  name: 'Crossroads', w: 380, h: 260,
+  name: 'Crossroads', w: 380, h: 260, poles: true,
   hq: [{ x: -168, z: 0, r: 18 }, { x: 168, z: 0, r: 18 }],
   points: [
     { x: 0, z: 0, name: 'Crossroads', vp: true }, { x: 0, z: -88, name: 'Quarry', vp: true }, { x: 0, z: 88, name: 'Chapel', vp: true },

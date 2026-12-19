@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP_R, dd2, lerp, mulberry, TAU, TEAMS, type Team } from '../../shared/defs.ts';
 import { fileUrl } from '../files.ts';
-import { DOOR, GRASS_H, LINTEL, WALL, type House, type Obstacle, type World } from '../../shared/world.ts';
+import { DOOR, GRASS_H, LINTEL, WALL, WATER, type House, type Obstacle, type World } from '../../shared/world.ts';
 
 type V3 = [number, number, number];
 /** many copies of one shape, some of which vanish (walls, sandbags) or appear (rubble) when an obstacle breaks */
@@ -42,22 +42,23 @@ export class Scenery {
   /** darkness over everything the commander's side cannot see; also drawn on the minimap */ readonly fog: HTMLCanvasElement; private fogTex: THREE.CanvasTexture; private fogMesh: THREE.Mesh; fogOn = false;
   private terrTex: THREE.CanvasTexture; private terr: THREE.Mesh; private sectorOf: Int8Array; private owners = '';
   private clock = { value: 0 }; private cloth: { g: THREE.BufferGeometry; base: Float32Array; w: number }[] = [];
-  private flags: THREE.MeshLambertMaterial[] = []; private clouds: THREE.Sprite[] = []; private scene: THREE.Scene; private world: World; private parts: Parts[] = []; private roofs: THREE.Mesh[] = []; private contour: HTMLCanvasElement;
+  private flags: THREE.MeshLambertMaterial[] = []; private clouds: THREE.Sprite[] = []; private scene: THREE.Scene; private world: World; private parts: Parts[] = []; private roofs: THREE.InstancedMesh | null = null; private roofAt = new Float32Array(0); private roofUp: boolean[] = []; private roofless = ''; private contour: HTMLCanvasElement;
   private rnd = mulberry(1337); private detail = { value: new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1) };
 
   constructor(scene: THREE.Scene, world: World) {
     this.scene = scene; this.world = world; const { w, h } = world.map;
     this.ground = this.paintGround();
     const gt = canvasTexture(this.ground); gt.anisotropy = 8;
-    const land = new THREE.PlaneGeometry(w, h, w / 2, h / 2).rotateX(-Math.PI / 2), at = land.attributes.position; for (let i = 0; i < at.count; i++) at.setY(i, world.ground(at.getX(i), at.getZ(i))); land.computeVertexNormals();
+    const land = new THREE.PlaneGeometry(w, h, w / 2, h / 2).rotateX(-Math.PI / 2), at = land.attributes.position; for (let i = 0; i < at.count; i++) at.setY(i, world.land(at.getX(i), at.getZ(i))); land.computeVertexNormals();
     this.detail.value.needsUpdate = true; const g = new THREE.Mesh(land, this.soil(gt)); g.receiveShadow = true; scene.add(g); this.contour = this.contours();
-    const outer = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2), lambert(0x8c8269)); outer.position.y = -0.05; scene.add(outer);
+    const around = new THREE.Shape([[-1200, -1200], [1200, -1200], [1200, 1200], [-1200, 1200]].map(([a, b]) => new THREE.Vector2(a, b))), rim = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]]; if (world.map.rivers) around.holes.push(new THREE.Path(rim.map(([a, b]) => new THREE.Vector2(a, b)))); // open where a river bed lies lower
+    const outer = new THREE.Mesh(new THREE.ShapeGeometry(around).rotateX(-Math.PI / 2), lambert(world.map.green ? 0x6f7a4c : 0x8c8269)); outer.position.y = -0.05; scene.add(outer);
     this.territory = canvas(w * 2, h * 2)[0]; this.terrTex = canvasTexture(this.territory);
     this.terr = new THREE.Mesh(land, new THREE.MeshBasicMaterial({ map: this.terrTex, transparent: true, depthWrite: false, toneMapped: false })); this.terr.position.y = 0.06; scene.add(this.terr);
     this.fog = canvas(w * 2, h * 2)[0]; this.fogTex = canvasTexture(this.fog);
     this.fogMesh = new THREE.Mesh(land, new THREE.MeshBasicMaterial({ map: this.fogTex, transparent: true, depthWrite: false, depthTest: false, toneMapped: false, fog: false })); this.fogMesh.position.y = 0.06; this.fogMesh.renderOrder = 1; scene.add(this.fogMesh);
     this.sectorOf = this.sectors(); this.setOwners(world.map.points.map(() => -1));
-    this.grass(); this.sandbags(); this.houses(); this.props(); this.trees(); this.sky();
+    this.grass(); this.sandbags(); this.houses(); this.props(); this.trees(); this.woods(); this.water(); this.sky();
   }
   /** the painted map, with the grain of real grass, dirt and mud worked into it */
   private soil(map: THREE.Texture) {
@@ -80,7 +81,7 @@ export class Scenery {
   private y(x: number, z: number) { return this.world.ground(x, z); }
   private r(a: number, b: number) { return a + this.rnd() * (b - a); }
   private flat(x: number, z: number, r: number) { // free of obstacles and HQ flags
-    const { world: W } = this; return Math.abs(x) < W.hx - 2 && Math.abs(z) < W.hz - 2 && !W.obs.some(o => x > o.x0 - r && x < o.x1 + r && z > o.z0 - r && z < o.z1 + r) && !W.map.hq.some(h => dd2(x, z, h.x, h.z) < 36);
+    const { world: W } = this; return Math.abs(x) < W.hx - 2 && Math.abs(z) < W.hz - 2 && W.surface(x, z) > WATER && !W.obs.some(o => x > o.x0 - r && x < o.x1 + r && z > o.z0 - r && z < o.z1 + r) && !W.map.hq.some(h => dd2(x, z, h.x, h.z) < 36);
   }
 
   /** what the ground is made of: red is lush grass, green is dirt, blue is mud, and black is the dry ground everywhere else */
@@ -89,6 +90,8 @@ export class Scenery {
     const blob = (x: number, z: number, rad: number, rgb: string) => { const gr = g.createRadialGradient(X(x), Z(z), 0, X(x), Z(z), rad * P); gr.addColorStop(0, `rgba(${rgb},1)`); gr.addColorStop(0.6, `rgba(${rgb},.8)`); gr.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = gr; g.beginPath(); g.arc(X(x), Z(z), rad * P, 0, TAU); g.fill(); };
     for (const p of [...M.points, ...M.hq.map(h => ({ x: h.x, z: h.z + 10 }))]) blob(p.x, p.z, 11, '0,255,0');
     g.strokeStyle = '#0f0'; g.lineWidth = 4 * P; g.lineCap = g.lineJoin = 'round'; for (const road of M.roads) { g.beginPath(); road.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.stroke(); }
+    g.fillStyle = '#0f0'; for (const f of M.fields ?? []) { g.beginPath(); f.forEach(([x, z]) => g.lineTo(X(x), Z(z))); g.fill(); } for (const [x, z, r] of M.woods ?? []) blob(x, z, r + 3, '255,0,0');
+    for (const { line, half } of M.rivers ?? []) { g.strokeStyle = '#00f'; g.lineWidth = (half * 2 + 3) * P; g.beginPath(); for (const [x, z] of line) g.lineTo(X(x), Z(z)); g.stroke(); }
     g.fillStyle = '#f00'; for (const [x, z, rx, rz] of M.grass) { g.beginPath(); g.ellipse(X(x), Z(z), rx * P, rz * P, 0, 0, TAU); g.fill(); }
     g.fillStyle = '#0f0'; for (const H of this.world.houses) g.fillRect(X(H.x0), Z(H.z0), (H.x1 - H.x0) * P, (H.z1 - H.z0) * P);
     for (const [x, z] of M.fires) blob(x, z, 6, '0,0,255'); for (const [x, z, q] of M.craters) blob(x, z, q * 1.5, '0,0,255'); return c;
@@ -96,8 +99,8 @@ export class Scenery {
   private paintGround() {
     const M = this.world.map, P = 5, [c, g] = canvas(M.w * P, M.h * P), R = this.rnd, r = (a: number, b: number) => this.r(a, b), X = (x: number) => (x + M.w / 2) * P, Z = (z: number) => (z + M.h / 2) * P;
     const blob = (px: number, pz: number, rad: number, rgb: string, a: number) => { const gr = g.createRadialGradient(px, pz, 0, px, pz, rad); gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = gr; g.fillRect(px - rad, pz - rad, 2 * rad, 2 * rad); };
-    g.fillStyle = '#a2977d'; g.fillRect(0, 0, c.width, c.height);
-    for (let i = 0; i < 800; i++) blob(R() * c.width, R() * c.height, r(40, 160), R() < 0.45 ? '112,102,80' : R() < 0.5 ? '196,186,160' : '125,124,86', 0.35);
+    g.fillStyle = M.green ? '#84915c' : '#a2977d'; g.fillRect(0, 0, c.width, c.height); const tones = M.green ? ['104,122,70', '158,166,104', '92,112,66'] : ['112,102,80', '196,186,160', '125,124,86'];
+    for (let i = 0; i < 800; i++) blob(R() * c.width, R() * c.height, r(40, 160), R() < 0.45 ? tones[0] : R() < 0.5 ? tones[1] : tones[2], 0.35);
     { // greener hollows, bare stony heights, and light from the north-west, so hills read from above
       const [sc, sg] = canvas(M.w, M.h), im = sg.createImageData(M.w, M.h), d = im.data;
       for (let j = 0; j < M.h; j++) for (let i = 0; i < M.w; i++) {
@@ -107,6 +110,14 @@ export class Scenery {
       }
       sg.putImageData(im, 0, 0); g.drawImage(sc, 0, 0, c.width, c.height);
     }
+    (M.fields ?? []).forEach((f, n) => { // ploughed land: furrows along its longest side, light and dark by turns
+      const pts = f.map(([x, z]) => [X(x), Z(z)]), long = pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return [q[0] - p[0], q[1] - p[1]]; }).reduce((a, b) => (Math.hypot(...b) > Math.hypot(...a) ? b : a)), l = Math.hypot(...long), [ux, uz] = [long[0] / l, long[1] / l], c0 = pts.reduce((a, p) => [a[0] + p[0] / pts.length, a[1] + p[1] / pts.length], [0, 0]);
+      g.save(); g.beginPath(); pts.forEach(p => g.lineTo(p[0], p[1])); g.closePath(); g.fillStyle = ['#8a7556', '#7d6a50', '#94805c', '#86744f'][n % 4]; g.fill(); g.strokeStyle = 'rgba(88,98,56,.9)'; g.lineWidth = 6; g.stroke(); g.clip(); g.lineWidth = 2.5;
+      for (let k = -60; k <= 60; k++) { g.strokeStyle = k % 2 ? 'rgba(62,48,34,.4)' : 'rgba(176,156,116,.28)'; const ox = c0[0] - uz * k * 5.5, oz = c0[1] + ux * k * 5.5; g.beginPath(); g.moveTo(ox - ux * 900, oz - uz * 900); g.lineTo(ox + ux * 900, oz + uz * 900); g.stroke(); } g.restore();
+    });
+    for (const [x, z, r] of M.woods ?? []) blob(X(x), Z(z), (r + 3) * P, '52,58,34', 0.95);
+    for (const { line, half } of M.rivers ?? []) for (const [more, color] of [[9, 'rgba(150,140,98,.35)'], [5, 'rgba(146,130,94,.6)'], [1, '#6d6248']] as [number, string][]) { g.strokeStyle = color; g.lineWidth = (half * 2 + more) * P; g.lineCap = g.lineJoin = 'round'; g.beginPath(); for (const [x, z] of line) g.lineTo(X(x), Z(z)); g.stroke(); }
+    for (const [x, z, rx, rz] of M.sand ?? []) for (const [k, a] of [[1.12, 0.35], [1, 0.95]]) { g.fillStyle = `rgba(206,192,154,${a})`; g.beginPath(); g.ellipse(X(x), Z(z), rx * k * P, rz * k * P, 0, 0, TAU); g.fill(); }
     for (const p of [...M.points, ...M.hq.map(h => ({ x: h.x, z: h.z + 10 }))]) blob(X(p.x), Z(p.z), 11 * P, '128,112,88', 0.75);
     for (let i = 0; i < 30000; i++) { g.fillStyle = R() < 0.5 ? 'rgba(95,85,68,.22)' : 'rgba(210,200,175,.19)'; g.beginPath(); g.ellipse(R() * c.width, R() * c.height, r(1, 3.5), r(1, 3.5), 0, 0, TAU); g.fill(); }
     const line = (road: number[][], off = 0) => { g.beginPath(); road.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z + off)) : g.moveTo(X(x), Z(z + off)))); g.stroke(); };
@@ -130,7 +141,12 @@ export class Scenery {
     for (let j = 0; j < h * 2 - 1; j++) for (let i = 0; i < w * 2 - 1; i++) { const a = step(i, j); if (a !== step(i + 1, j) || a !== step(i, j + 1)) g.fillRect(i, j, 1, 1); } return c;
   }
   /** the ground with height lines, as a flat picture */
-  paper() { const [c, g] = canvas(this.contour.width, this.contour.height); g.drawImage(this.ground, 0, 0, c.width, c.height); g.drawImage(this.contour, 0, 0); return c; }
+  paper() {
+    const [c, g] = canvas(this.contour.width, this.contour.height); g.drawImage(this.ground, 0, 0, c.width, c.height); g.drawImage(this.contour, 0, 0); const M = this.world.map, X = (x: number) => (x + M.w / 2) * 2, Z = (z: number) => (z + M.h / 2) * 2; g.lineCap = g.lineJoin = 'round';
+    for (const [x, z, r] of M.woods ?? []) { g.fillStyle = 'rgba(40,62,34,.75)'; g.beginPath(); g.arc(X(x), Z(z), r * 2, 0, TAU); g.fill(); }
+    for (const { line, half } of M.rivers ?? []) { g.strokeStyle = '#4d7f92'; g.lineWidth = half * 4; g.beginPath(); for (const [x, z] of line) g.lineTo(X(x), Z(z)); g.stroke(); }
+    const cross = (list: number[][] | undefined, color: string) => { g.lineCap = 'butt'; for (const [a, b, e, f, half] of list ?? []) { g.strokeStyle = color; g.lineWidth = half * 4; g.beginPath(); g.moveTo(X(a), Z(b)); g.lineTo(X(e), Z(f)); g.stroke(); } }; cross(M.fords, 'rgba(214,198,150,.65)'); cross(M.bridges, '#6a4f33'); return c;
+  }
 
   // ---------- who owns which part of the map (command view) ----------
   private sectors() {
@@ -175,11 +191,10 @@ export class Scenery {
   walls() {
     const up = new Map(this.world.houses.map(h => [h, this.world.roofUp(h)]));
     for (const { im, was, of, debris } of this.parts) { const a = im.instanceMatrix.array as Float32Array; a.set(was); of.forEach((o, i) => { const gone = !!o && ('broken' in o ? o.broken : !up.get(o)); if (gone !== debris) a.fill(0, i * 16, i * 16 + 15); }); im.instanceMatrix.needsUpdate = true; }
-    this.roofs.forEach((r, i) => { r.userData.up = up.get(this.world.houses[i]); });
+    this.roofUp = this.world.houses.map(h => up.get(h)!); this.roofless = '?';
   }
   private houses() {
     const box: { p: V3; s: V3; c: number; of: Obstacle | House }[] = [], lumps: { o: Obstacle; x: number; z: number; k: number }[] = [], r = (a: number, b: number) => this.r(a, b), q = new THREE.Quaternion(), e = new THREE.Euler();
-    const tiles = [0x7a4636, 0x6b5a48, 0x5d5f5a].map(c => lambert(c, { flatShading: true, side: THREE.DoubleSide }));
     this.world.houses.forEach((H, n) => {
       const tone = [0xb9ac93, 0xa89e8a, 0xc2b08c, 0x9d8f7e][n % 4], mid = (o: Obstacle): [number, number, number, number] => [(o.x0 + o.x1) / 2, (o.z0 + o.z1) / 2, o.x1 - o.x0, o.z1 - o.z0];
       for (const o of H.walls) {
@@ -188,16 +203,16 @@ export class Scenery {
       }
       const c = [(H.x0 + H.x1) / 2, (H.z0 + H.z1) / 2], w = H.x1 - H.x0, d = H.z1 - H.z0;
       for (const s of [-1, 1]) box.push(H.along === 'x' ? { p: [c[0], H.y + (2.2 + H.h) / 2, c[1] + s * d / 2], s: [DOOR, H.h - 2.2, WALL], c: 0x6a5236, of: H } : { p: [c[0] + s * w / 2, H.y + (2.2 + H.h) / 2, c[1]], s: [WALL, H.h - 2.2, DOOR], c: 0x6a5236, of: H });
-      const roof = new THREE.Mesh(gable(H.along === 'x' ? w + 0.9 : d + 0.9, H.along === 'x' ? d + 0.9 : w + 0.9, 2), tiles[n % 3]); roof.position.set(c[0], H.y + H.h, c[1]); if (H.along === 'z') roof.rotation.y = Math.PI / 2; roof.castShadow = roof.receiveShadow = true; this.roofs.push(roof); this.scene.add(roof);
     });
+    const all = this.world.houses; this.roofs = this.instances(gable(1, 1, 2), new THREE.MeshLambertMaterial({ flatShading: true, side: THREE.DoubleSide }), all.length, (i, m, c) => { const H = all[i], w = H.x1 - H.x0 + 0.9, d = H.z1 - H.z0 + 0.9, x = H.along === 'x'; m.compose(new THREE.Vector3((H.x0 + H.x1) / 2, H.y + H.h, (H.z0 + H.z1) / 2), q.setFromEuler(e.set(0, x ? 0 : Math.PI / 2, 0)), new THREE.Vector3(x ? w : d, H.h > 4 ? 1.6 : 1, x ? d : w)); c.setHex([0x7a4636, 0x6b5a48, 0x5d5f5a][i % 3]); }); this.roofs.frustumCulled = false; this.roofAt = (this.roofs.instanceMatrix.array as Float32Array).slice();
     for (const o of this.world.obs) if (o.max < Infinity) for (let i = 0, n = o.house < 0 ? 2 : 4; i < n; i++) lumps.push({ o, x: r(o.x0 - 0.5, o.x1 + 0.5), z: r(o.z0 - 0.7, o.z1 + 0.7), k: r(0.22, 0.55) });
     this.breakable(this.instances(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), box.length, (i, m, c) => { m.compose(new THREE.Vector3(...box[i].p), q.identity(), new THREE.Vector3(...box[i].s)); c.setHex(box[i].c); }), box.map(b => b.of));
     const heap = this.instances(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ flatShading: true }), lumps.length, (i, m, c) => { const l = lumps[i]; m.compose(new THREE.Vector3(l.x, this.y(l.x, l.z) + l.k * 0.2, l.z), q.setFromEuler(e.set(r(0, 3), r(0, 3), r(0, 3))), new THREE.Vector3(l.k * 1.3, l.k * 0.7, l.k)); c.setHex([0x8f8676, 0xa89e8a, 0x6e5a48][i % 3]); }); heap.frustumCulled = false;
     this.breakable(heap, lumps.map(l => l.o), true); this.walls();
   }
   private grass() {
-    const pts: [number, number][] = [], r = (a: number, b: number) => this.r(a, b), e = new THREE.Euler(), q = new THREE.Quaternion();
-    for (const [x, z, rx, rz] of this.world.map.grass) for (let i = 0; i < rx * rz * 5; i++) { const a = this.rnd() * TAU, k = Math.sqrt(this.rnd()), px = x + Math.cos(a) * k * rx, pz = z + Math.sin(a) * k * rz; if (this.world.inGrass(px, pz)) pts.push([px, pz]); }
+    const all: [number, number][] = [], r = (a: number, b: number) => this.r(a, b), e = new THREE.Euler(), q = new THREE.Quaternion();
+    for (const [x, z, rx, rz] of this.world.map.grass) for (let i = 0; i < rx * rz * 5; i++) { const a = this.rnd() * TAU, k = Math.sqrt(this.rnd()), px = x + Math.cos(a) * k * rx, pz = z + Math.sin(a) * k * rz; if (this.world.inGrass(px, pz)) all.push([px, pz]); }
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
     mat.onBeforeCompile = sh => { // wind: bend each tuft by its height
       sh.uniforms.uTime = this.clock;
@@ -207,7 +222,7 @@ export class Scenery {
         transformed.z += cos(uTime * 1.3 + ip.z * 0.3) * 0.09 * hh * hh;`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;'); // both sides of a blade are lit alike
     };
-    this.instances(tuft(this.rnd), mat, pts.length, (i, m, c) => { const k = r(0.8, 1.4), y = GRASS_H / 1.1 * r(0.8, 1.2); m.compose(new THREE.Vector3(pts[i][0], this.y(pts[i][0], pts[i][1]) + 0.5 * y, pts[i][1]), q.setFromEuler(e.set(r(-0.3, 0.3), r(0, 3), r(-0.3, 0.3))), new THREE.Vector3(k, y, k)); c.setHSL(r(0.14, 0.21), r(0.26, 0.4), r(0.28, 0.42)); }, false);
+    const blade = tuft(this.rnd); for (const pts of this.blocks(all)) this.instances(blade, mat, pts.length, (i, m, c) => { const k = r(0.8, 1.4), y = GRASS_H / 1.1 * r(0.8, 1.2); m.compose(new THREE.Vector3(pts[i][0], this.y(pts[i][0], pts[i][1]) + 0.5 * y, pts[i][1]), q.setFromEuler(e.set(r(-0.3, 0.3), r(0, 3), r(-0.3, 0.3))), new THREE.Vector3(k, y, k)); c.setHSL(r(0.14, 0.21), r(0.26, 0.4), r(0.28, 0.42)); }, false);
   }
   private sandbags() {
     const bags: number[][] = [], of: (Obstacle | null)[] = [], r = (a: number, b: number) => this.r(a, b), e = new THREE.Euler(), q = new THREE.Quaternion();
@@ -224,10 +239,50 @@ export class Scenery {
     this.breakable(this.instances(new THREE.BoxGeometry(0.86, 0.38, 0.52), new THREE.MeshLambertMaterial(), bags.length, (i, m, c) => { const b = bags[i]; m.compose(new THREE.Vector3(b[0], this.y(b[0], b[2]) + b[1], b[2]), q.setFromEuler(e.set(r(-0.05, 0.05), b[3] + r(-0.08, 0.08), r(-0.05, 0.05))), new THREE.Vector3(r(0.95, 1.05), r(0.85, 1), 1)); c.setHSL(r(0.09, 0.12), r(0.2, 0.32), r(0.42, 0.55)); }), of);
   }
   private trees() {
-    const { hx, hz } = this.world, r = (a: number, b: number) => this.r(a, b), t: number[][] = []; while (t.length < 900) { const x = r(-hx - 50, hx + 50), z = r(-hz - 50, hz + 50); if (Math.abs(x) > hx + 4 || Math.abs(z) > hz + 4) t.push([x, z, r(0.8, 1.7)]); }
+    const { hx, hz } = this.world, r = (a: number, b: number) => this.r(a, b), t: number[][] = []; while (t.length < 900) { const x = r(-hx - 50, hx + 50), z = r(-hz - 50, hz + 50); if ((Math.abs(x) > hx + 4 || Math.abs(z) > hz + 4) && !this.byRiver(x, z)) t.push([x, z, r(0.8, 1.7)]); }
     const q = new THREE.Quaternion();
     this.instances(new THREE.CylinderGeometry(0.15, 0.25, 2.2, 6), lambert(0x5a4632), t.length, (i, m) => { const [x, z, k] = t[i]; m.compose(new THREE.Vector3(x, 1.1 * k, z), q, new THREE.Vector3(k, k, k)); }, false);
     this.instances(new THREE.ConeGeometry(1.7, 5, 7), new THREE.MeshLambertMaterial(), t.length, (i, m, c) => { const [x, z, k] = t[i]; m.compose(new THREE.Vector3(x, 4.3 * k, z), q, new THREE.Vector3(k, k * r(0.9, 1.3), k)); c.setHSL(r(0.2, 0.28), r(0.15, 0.3), r(0.16, 0.24)); }, false);
+  }
+  /** outside the map, where the ground knows nothing of rivers */
+  private byRiver(x: number, z: number) { return (this.world.map.rivers ?? []).some(({ line, half }) => line.some(([a, b]) => dd2(x, z, a, b) < (half + 8) ** 2)); }
+  /** broad-leaved trees on the map itself. From above, the ones over somebody's head are left out, like the roof of a house */
+  private woods() {
+    const { world: W, rnd: R } = this, M = W.map, r = (a: number, b: number) => this.r(a, b), t: number[][] = []; if (!M.woods) return;
+    const taken = new Set<number>(); for (const [x, z, rad] of M.woods) for (let i = 0; i < rad * rad * 0.55; i++) { // one tree to a square of 3 m at the most
+      const a = R() * TAU, k = Math.sqrt(R()) * (rad - 0.6), px = x + Math.cos(a) * k, pz = z + Math.sin(a) * k, key = Math.floor((px + W.hx) / 3) + Math.floor((pz + W.hz) / 3) * 1000; if (taken.has(key) || !W.inWood(px, pz)) continue; taken.add(key); t.push([px, pz, r(0.75, 1.25)]);
+    }
+    const shade = (g: THREE.BufferGeometry, c: number[]) => { const n = g.index ? g.toNonIndexed() : g; n.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n.attributes.position.count }, () => c).flat(), 3)); return n; };
+    const ball = (k: number, x: number, y: number, z: number) => shade(new THREE.IcosahedronGeometry(k, 0).translate(x, y, z), [1, 1, 1]), tree = mergeGeometries([ball(1.9, 0, 4.6, 0), ball(1.35, 0.9, 3.5, 0.5), ball(1.25, -0.8, 3.6, -0.6), shade(new THREE.CylinderGeometry(0.16, 0.26, 3.4, 5, 1, true).translate(0, 1.7, 0), [1.4, 0.75, 1])]);
+    const q = new THREE.Quaternion(), e = new THREE.Euler(), mat = new THREE.MeshLambertMaterial({ flatShading: true, vertexColors: true });
+    for (const trees of this.blocks(t)) { const im = this.instances(tree, mat, trees.length, (i, m, c) => { const [x, z, k] = trees[i]; m.compose(new THREE.Vector3(x, this.y(x, z) - 0.1, z), q.setFromEuler(e.set(0, r(0, TAU), 0)), new THREE.Vector3(k, k * 1.1, k)); c.setHSL(r(0.23, 0.31), r(0.26, 0.4), r(0.2, 0.3)); }); im.computeBoundingSphere(); this.forest.push({ im, trees, was: (im.instanceMatrix.array as Float32Array).slice(), bare: '' }); }
+  }
+  /** sorts things into blocks of 60 m, so that the ones off screen need not be drawn */
+  private blocks<T extends number[]>(list: T[]) { const m = new Map<number, T[]>(); for (const p of list) { const k = Math.floor((p[0] + this.world.hx) / 60) + Math.floor((p[1] + this.world.hz) / 60) * 100, b = m.get(k); if (b) b.push(p); else m.set(k, [p]); } return [...m.values()]; }
+  private forest: { im: THREE.InstancedMesh; trees: number[][]; was: Float32Array; bare: string }[] = []; private bareT = 0;
+  private clearing(men: Iterable<{ x: number; z: number; alive: boolean }>) {
+    const at = new Set<number>(), cell = (x: number, z: number) => Math.floor(x / 4) + Math.floor(z / 4) * 1000; for (const m of men) if (m.alive) for (const a of [-4, 0, 4]) for (const b of [-4, 0, 4]) at.add(cell(m.x + a, m.z + b));
+    for (const w of this.forest) { const off: number[] = []; if (at.size) w.trees.forEach(([x, z], i) => { if (at.has(cell(x, z))) off.push(i); }); const key = off.join(); if (key === w.bare) continue; w.bare = key; const a = w.im.instanceMatrix.array as Float32Array; a.set(w.was); for (const i of off) a.fill(0, i * 16, i * 16 + 15); w.im.instanceMatrix.needsUpdate = true; }
+  }
+  /** the river: one sheet over every low square, clear at the edge and deeper blue in the middle, and a plain strip beyond the map */
+  private water() {
+    const { world: W } = this, M = W.map; if (!M.rivers) return; const pos: number[] = [], deep: number[] = [];
+    for (let z = -W.hz; z < W.hz; z += 2) for (let x = -W.hx; x < W.hx; x += 2) { const c = [[x, z], [x, z + 2], [x + 2, z + 2], [x + 2, z]].map(([a, b]) => [a, b, WATER - W.land(a, b)]); if (c.every(v => v[2] < -0.02)) continue; for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(c[i][0], WATER, c[i][1]); deep.push(c[i][2]); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(pos.map((_, i) => +(i % 3 === 1)), 3)); g.setAttribute('depth', new THREE.Float32BufferAttribute(deep, 1));
+    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, depthWrite: false });
+    mat.onBeforeCompile = sh => {
+      sh.uniforms.uTime = this.clock; sh.vertexShader = 'attribute float depth; varying float vDeep; varying vec2 vAt;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvDeep = depth; vAt = position.xz;');
+      sh.fragmentShader = 'uniform float uTime; varying float vDeep; varying vec2 vAt;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        float rip = sin( vAt.x * 0.8 + uTime * 0.5 + 1.9 * sin( vAt.y * 0.5 + uTime * 0.3 ) ) * sin( vAt.y * 4.2 - uTime * 0.8 + 1.6 * sin( vAt.x * 0.55 + uTime * 0.2 ) ), k = smoothstep( 0.1, 1.15, vDeep );
+        float foam = smoothstep( 0.2, 0.03, vDeep + rip * 0.05 ) * 0.5, glint = smoothstep( 0.7, 1.0, rip ) * 0.1;
+        diffuseColor = vec4( mix( vec3( 0.30, 0.43, 0.40 ), vec3( 0.07, 0.19, 0.25 ), k ) + foam * vec3( 0.5 ) + glint, mix( 0.42, 0.93, k ) + foam * 0.4 );`);
+    };
+    const m = new THREE.Mesh(g, mat); m.renderOrder = -1; m.receiveShadow = true; this.scene.add(m);
+    const far: number[] = [], bank: number[] = [], out = (p: number[]) => Math.abs(p[0]) > W.hx || Math.abs(p[1]) > W.hz;
+    for (const { line, half } of M.rivers) for (let i = 1; i < line.length; i++) { const [a, b] = [line[i - 1], line[i]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = [(b[1] - a[1]) / l * half, -(b[0] - a[0]) / l * half], N = Math.ceil(l / 2); for (let k = 0; k < N; k++) { const p = [k / N, (k + 1) / N].map(u => [lerp(a[0], b[0], u), lerp(a[1], b[1], u)]); if (!out(p[0]) && !out(p[1])) continue; const v = [[p[0], 1], [p[0], -1], [p[1], -1], [p[1], 1]].map(([q, s]) => [(q as number[])[0] + n[0] * (s as number), -0.02, (q as number[])[1] + n[1] * (s as number)]); for (const i of [0, 2, 1, 0, 3, 2]) far.push(...v[i]); } }
+    const rim = (x0: number, z0: number, x1: number, z1: number) => { const a = W.land(x0, z0), b = W.land(x1, z1); if (Math.min(a, b) < -0.06) bank.push(x0, 0, z0, x1, 0, z1, x1, b, z1, x0, 0, z0, x1, b, z1, x0, a, z0); };
+    for (const s of [-1, 1]) { for (let x = -W.hx; x < W.hx; x += 2) rim(x, s * W.hz, x + 2, s * W.hz); for (let z = -W.hz; z < W.hz; z += 2) rim(s * W.hx, z, s * W.hx, z + 2); }
+    for (const [v, color] of [[far, 0x3d6b7a], [bank, 0x5d5640]] as [number[], number][]) { const b = new THREE.BufferGeometry(); b.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); b.computeVertexNormals(); this.scene.add(new THREE.Mesh(b, lambert(color, { side: THREE.DoubleSide }))); }
   }
   private lines(pts: number[], color: number) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); this.scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color }))); }
 
@@ -242,6 +297,10 @@ export class Scenery {
         for (const e of [[0, 0, 0], [Math.PI / 2, 0, 0], [0, Math.PI / 2, 0]] as V3[]) B.add(box(0.13, 0.13, 1.9), steel, [0, 0, 0], e, [1, 1, 1], p); continue;
       }
       if (o.low || o.house >= 0) continue;
+      if (o.h > 9) { // a church tower: plain stone, a belfry opening on each side and a steep roof
+        B.add(box(w, o.h + 1, d), wall, [cx, o.y + o.h / 2 - 0.5, cz]); B.add(new THREE.ConeGeometry(w * 0.78, 6, 4), roof, [cx, o.y + o.h + 3, cz], [0, Math.PI / 4, 0]); B.add(box(w + 0.3, 0.3, d + 0.3), cap, [cx, o.y + o.h, cz]);
+        for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) B.add(nx ? box(0.08, 1.8, 1.4) : box(1.4, 1.8, 0.08), dark, [cx + nx * w / 2, o.y + o.h - 2, cz + nz * d / 2]); continue;
+      }
       B.add(box(w, o.h, d), wall, [cx, o.h / 2, cz]);
       if (cx > 0) { // the HQ buildings: one has been hit
         B.add(box(w * 0.55 + 0.6, 0.5, d + 0.6), roof, [cx - w * 0.225, o.h + 0.25, cz]); B.add(box(0.15, 0.15, d + 0.4), beam, [cx + w * 0.2, o.h + 0.1, cz], [0.25, 0, 0]); B.add(box(w * 0.3, o.h * 0.5, d + 0.04), scorch, [cx + w * 0.25, o.h * 0.72, cz]);
@@ -257,7 +316,7 @@ export class Scenery {
     }
     for (let i = 0; i < 340; i++) { const x = r(-this.world.hx, this.world.hx), z = r(-this.world.hz, this.world.hz); if (this.flat(x, z, 1)) B.add(new THREE.DodecahedronGeometry(r(0.25, 0.7), 0), rock, [x, this.y(x, z) + 0.1, z], [r(0, 3), r(0, 3), r(0, 3)], [1, 0.6, 1]); }
     const wire: number[] = []; let prev: number | null = null; // telephone poles along the main road
-    for (let x = 26 - this.world.hx; x <= this.world.hx - 26; x += 13) {
+    for (let x = 26 - this.world.hx; M.poles && x <= this.world.hx - 26; x += 13) {
       const z = 3.4, y = this.y(x, z); if (!this.flat(x, z, 0.4)) { prev = null; continue; }
       B.add(new THREE.CylinderGeometry(0.1, 0.13, 7, 6), wood, [x, y + 3.5, z]); B.add(box(0.1, 0.1, 1.4), wood, [x, y + 6.6, z]);
       if (prev !== null) for (const dz of [-0.6, 0.6]) for (let k = 0; k < 8; k++) for (const u of [k / 8, (k + 1) / 8]) wire.push(lerp(prev, x, u), lerp(this.y(prev, z), y, u) + 6.7 - Math.sin(Math.PI * u) * 0.6, z + dz);
@@ -276,6 +335,12 @@ export class Scenery {
       B.add(new THREE.ConeGeometry(2.8, 1.4, 4), roof, [x, y + 9.4, z], [0, Math.PI / 4, 0]); for (const s of [-1.3, 1.3]) B.add(box(0.15, 2, 0.15), wood, [x + s, y + 7.9, z + s]);
     }
     for (const [x, z] of M.fires) for (let k = 0, y = this.y(x, z); k < 6; k++) B.add(k % 2 ? box(r(0.4, 1.4), r(0.2, 0.5), r(0.3, 1)) : new THREE.DodecahedronGeometry(r(0.3, 0.6), 0), char, [x + r(-1.2, 1.2), y + 0.2, z + r(-1.2, 1.2)], [r(-0.4, 0.4), r(0, 3), r(-0.4, 0.4)]);
+    for (const [x0, z0, x1, z1, half] of M.bridges ?? []) { // planks on heavy beams, with a rail to each side
+      const l = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / l, uz = (z1 - z0) / l, turn = Math.atan2(ux, uz), p = (t: number, s: number, y: number): V3 => [x0 + ux * t + uz * s, y, z0 + uz * t - ux * s], top = (t: number) => this.y(x0 + ux * t, z0 + uz * t);
+      for (let t = 0.3; t < l; t += 0.6) B.add(box(half * 2 + r(0, 0.3), 0.16, 0.54), R() < 0.5 ? wood : crate, p(t, 0, top(t) - 0.04), [0, turn, 0]);
+      for (const s of [-half, half]) for (let t = 0; t < l - 0.1; t += 2) { const e = Math.min(l, t + 2), y = (top(t + 0.01) + top(e - 0.01)) / 2, tilt = -Math.atan2(top(e - 0.01) - top(t + 0.01), e - t); B.add(box(0.12, 0.12, e - t + 0.1), wood, p((t + e) / 2, s, y + 1), [tilt, turn, 0]); B.add(box(0.1, 0.1, e - t + 0.1), wood, p((t + e) / 2, s, y + 0.55), [tilt, turn, 0]); B.add(box(0.16, 1.15, 0.16), post, p(t, s, top(t + 0.01) + 0.5), [0, turn, 0]); B.add(box(0.35, 0.4, e - t + 0.1), beam, p((t + e) / 2, s * 0.9, y - 0.3), [tilt, turn, 0]); }
+      for (let t = 5; t < l - 4; t += 4.5) for (const s of [-half * 0.8, 0, half * 0.8]) B.add(new THREE.CylinderGeometry(0.22, 0.26, 3, 7), beam, p(t, s, -1.2));
+    }
     B.build(this.scene);
     const ring = (x: number, z: number, rad: number, w: number, color: number, o: number) => { const g = new THREE.RingGeometry(rad - w, rad, 96).rotateX(-Math.PI / 2).translate(x, 0, z), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, this.y(p.getX(i), p.getZ(i)) + 0.15); this.scene.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: o, depthWrite: false }))); };
     for (const p of M.points) { this.flags.push(this.flag(p.x, p.vp ? 7.3 : 5.3, p.z, 2, 1.3, 0xeeeeee, p.vp ? 8 : 6)); ring(p.x, p.z, CAP_R, 0.25, p.vp ? 0xffd24a : 0xffffff, 0.55); }
@@ -291,7 +356,8 @@ export class Scenery {
 
   /** `men`: from above, the roof comes off a house with somebody inside */
   update(dt: number, field: boolean, men: Iterable<{ x: number; z: number; alive: boolean }> = []) {
-    const inside = new Set<House | null>(); if (!field) for (const m of men) if (m.alive) inside.add(this.world.houseAt(m.x, m.z)); this.roofs.forEach((r, i) => { r.visible = r.userData.up && !inside.has(this.world.houses[i]); });
+    const inside = new Set<House | null>(); if (!field) for (const m of men) if (m.alive) inside.add(this.world.houseAt(m.x, m.z)); const open = this.world.houses.map((h, i) => +(!this.roofUp[i] || inside.has(h))).join(''); if (this.roofs && open !== this.roofless) { this.roofless = open; const a = this.roofs.instanceMatrix.array as Float32Array; a.set(this.roofAt); for (let i = 0; i < open.length; i++) if (open[i] === '1') a.fill(0, i * 16, i * 16 + 15); this.roofs.instanceMatrix.needsUpdate = true; }
+    if (this.forest.length && (this.bareT -= dt) <= 0) { this.bareT = 0.25; this.clearing(field ? [] : men); }
     this.terr.visible = !field; this.fogMesh.visible = !field && this.fogOn; this.clock.value += dt; const t = this.clock.value;
     for (const c of this.clouds) { c.visible = field; c.position.x += dt * 2.5; if (c.position.x > 340) c.position.x = -340; }
     this.cloth.forEach(({ g, base, w }, k) => {

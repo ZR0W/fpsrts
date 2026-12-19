@@ -12,7 +12,7 @@ export class Foley {
   private tracks = new Map<number, Track>(); private world: World; private frame = 0;
   constructor(world: World) { this.world = world; }
   stop() { this.tracks.clear(); engines([]); }
-  private floor(x: number, z: number) { return this.world.houseAt(x, z) ? 'wood' : this.world.inGrass(x, z) ? 'grass' : 'dirt'; }
+  private floor(x: number, z: number) { return this.world.houseAt(x, z) || this.world.onBridge(x, z) ? 'wood' : this.world.inGrass(x, z) ? 'grass' : 'dirt'; }
   /** `me`: your own body, at x, z, when you are on foot or driving */
   update(ents: Ent[], dt: number, field: boolean, me: number, x: number, z: number) {
     if (dt <= 0) { engines([]); return; } const running: Engine[] = []; this.frame++;
