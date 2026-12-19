@@ -14,6 +14,7 @@
     "perf": "node scripts/perf.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-force-exit --test-timeout=60000 \"tests/*.test.ts\"",
+    "bench": "npm run build && node tests/bench.ts",
     "test:browser": "npm run build && node tests/browser.ts"
   },
   "dependencies": {
