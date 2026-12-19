@@ -212,7 +212,7 @@ export class Room {
       const sqs = mine(m.ids), foe = m.target ? g.squads.find(q => q.id === m.target && q.alive && q.team !== me.team && q.men.some(s => g.vis[me.team].has(s))) : undefined;
       sqs.forEach((q, i) => {
         if (foe && m.k !== 'stop' && m.k !== 'retreat') return g.order(q, 'attack', 0, 0, foe, m.q);
-        const a = i / sqs.length * Math.PI * 2, r = sqs.length > 1 ? 4 + sqs.length : 0; g.order(q, m.k, m.x + Math.cos(a) * r, m.z + Math.sin(a) * r, null, m.q);
+        const a = i / sqs.length * Math.PI * 2, r = sqs.length > 1 ? 4 + sqs.length : 0; g.order(q, m.k, m.x + Math.cos(a) * r, m.z + Math.sin(a) * r, null, m.q, m.face);
       });
     }
   }

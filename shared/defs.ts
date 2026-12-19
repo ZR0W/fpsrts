@@ -64,8 +64,8 @@ export const sightOf = (w: WeaponKey) => (w === 'sniper' ? 70 : SIGHT);
  *  `aim`: how often their own shots still hit, so that a machine gun holds off a squad it no longer kills */
 export const PINNED = { hit: 0.6, dmg: 0.4, aim: 0.2 };
 /** A set-up HMG fires only this far (radians) to either side of where it was laid. A computer crew with enemies only outside that waits `wait` seconds, then
- *  spends `pack` seconds packing up before it sets up again facing them */
-export const HMG_ARC = 0.42, HMG_TURN = { wait: 1, pack: 1.4 };
+ *  spends `pack` seconds packing up before it sets up again facing them. After `calm` quiet seconds it turns back to the way it was told to face */
+export const HMG_ARC = 0.42, HMG_TURN = { wait: 1, pack: 1.4, calm: 5 };
 /** a retreating squad runs this much faster than its usual pace, however hard it is being shot at */
 export const RETREAT_SPEED = 1.5;
 export const FOLLOW_R = 14, PING_TIME = 45, /** how far binoculars can see and ping */ SPOT_RANGE = 260;

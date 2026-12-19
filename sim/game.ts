@@ -12,7 +12,7 @@ import { rayPost, World, type Vec2, type Vec3 } from '../shared/world.ts';
 import { commanderAI, type Brain } from './ai.ts';
 
 export type OrderKind = 'move' | 'amove' | 'attack' | 'stop' | 'retreat';
-export interface Order { k: 'idle' | OrderKind; x: number; z: number; sq: Squad | null }
+export interface Order { k: 'idle' | OrderKind; x: number; z: number; sq: Squad | null; /** which way to face on arrival */ face: number | null }
 export interface Soldier {
   id: number; team: Team; sq: Squad | null; w: WeaponKey; hp: number; maxhp: number; x: number; z: number; yaw: number; tyaw: number;
   cd: number; ammo: number; rel: number; rt: number; tgt: Soldier | null; alive: boolean; deadT: number; moving: boolean;
@@ -28,6 +28,7 @@ export interface Squad {
   /** the computer commander's plan: which point this squad is meant to be at, or -1 */ post: number;
   /** how long the squad has been waiting for stragglers */ waitT: number;
   /** the middle of a set-up HMG's arc, and how long its crew has seen enemies only outside it */ arc: number | null; turnT: number;
+  /** which way an HMG was told to face, whether it has turned to a flank since, and for how long nothing has been in sight */ hold: number | null; away: boolean; calmT: number;
 }
 export interface Player {
   id: number; name: string; team: Team; role: 'commander' | 'officer' | 'spectator'; color: number; connected: boolean;
@@ -44,7 +45,7 @@ interface Strike { x: number; z: number; dir: number; t: number; n: number; team
 interface Blast { dmg: number; radius: number; speed?: number; av?: number }
 interface Projectile { id: number; p: Vec3; d: Vec3; left: number; team: Team; src: Soldier; w: WeaponKey }
 
-const idle = (): Order => ({ k: 'idle', x: 0, z: 0, sq: null });
+const idle = (): Order => ({ k: 'idle', x: 0, z: 0, sq: null, face: null });
 export const aliveMen = (sq: Squad) => sq.men.filter(m => m.alive);
 const BOTH: Team[] = [0, 1];
 
@@ -201,20 +202,21 @@ export class Game {
   }
   spawnSquad(team: Team, type: SquadType, x: number, z: number): Squad {
     const T = TYPES[type];
-    const sq: Squad = { id: this.nextId++, team, type, men: [], cx: x, cz: z, px: x, pz: z, face: this.facing(team), order: idle(), queue: [], path: [], repath: 0, setupT: 0, supp: 0, leader: null, mortarCd: 3, mtgt: null, moving: false, alive: true, post: -1, waitT: 0, arc: null, turnT: 0 };
+    const sq: Squad = { id: this.nextId++, team, type, men: [], cx: x, cz: z, px: x, pz: z, face: this.facing(team), order: idle(), queue: [], path: [], repath: 0, setupT: 0, supp: 0, leader: null, mortarCd: 3, mtgt: null, moving: false, alive: true, post: -1, waitT: 0, arc: null, turnT: 0, hold: null, away: false, calmT: 0 };
     for (let i = 0; i < T.men; i++) sq.men.push(this.mkSoldier(team, sq, i === 0 && T.heavy ? T.heavy : T.weapon, T.hp, x + this.rnd(-2, 2), z + this.rnd(-2, 2)));
     this.squads.push(sq); return sq;
   }
 
   // ---------- orders: a plain order replaces everything; a queued one waits its turn; stop and retreat always clear ----------
-  order(sq: Squad, k: OrderKind, x = 0, z = 0, target: Squad | null = null, queued = false) {
+  order(sq: Squad, k: OrderKind, x = 0, z = 0, target: Squad | null = null, queued = false, face: number | null = null) {
     if (sq.leader || !sq.alive) return;
-    const o: Order = { k, x: clamp(x, -this.world.hx + 2, this.world.hx - 2), z: clamp(z, -this.world.hz + 2, this.world.hz - 2), sq: target };
+    const o: Order = { k, x: clamp(x, -this.world.hx + 2, this.world.hx - 2), z: clamp(z, -this.world.hz + 2, this.world.hz - 2), sq: target, face };
     if (queued && k !== 'stop' && k !== 'retreat' && (sq.order.k !== 'idle' || sq.queue.length)) { if (sq.queue.length < 12) sq.queue.push(o); return; }
     sq.queue = []; this.startOrder(sq, o);
   }
-  private nextOrder(sq: Squad) { sq.order = idle(); sq.path = []; const o = sq.queue.shift(); if (o) this.startOrder(sq, o); }
+  private nextOrder(sq: Squad) { const { face } = sq.order; sq.order = idle(); sq.path = []; const o = sq.queue.shift(); if (o) this.startOrder(sq, o); else if (face !== null) { sq.face = face; if (TYPES[sq.type].heavy === 'hmg') sq.hold = face; } }
   private startOrder(sq: Squad, o: Order) {
+    sq.hold = null; sq.away = false;
     if (o.k === 'stop' || o.k === 'idle') { sq.order = idle(); sq.path = []; return; }
     if (o.k === 'attack') { sq.order = o; sq.path = []; sq.repath = 0; return; }
     if (o.k === 'retreat') { o.x = this.hqX(sq.team, 6) + this.rnd(-4, 4); o.z = this.world.map.hq[sq.team].z + this.rnd(-8, 8); }
@@ -269,9 +271,11 @@ export class Game {
   /** a set-up HMG crew that can only see enemies outside its arc packs up and turns to the nearest, or to the squad it was told to attack */
   private turnGun(s: Soldier, range: number, since: number) {
     const sq = s.sq!, want = sq.order.k === 'attack' ? sq.order.sq : null; if (s.tgt && (!want || s.tgt.sq === want)) { sq.turnT = 0; return; }
-    const t = this.findTarget(s, range, true); if (!t || (s.tgt && t.sq !== want)) { sq.turnT = 0; return; }
-    if ((sq.turnT += since) < HMG_TURN.wait) return; sq.turnT = 0; sq.arc = null; sq.setupT = -HMG_TURN.pack; sq.face = Math.atan2(t.x - s.x, t.z - s.z); s.tgt = t;
+    const t = this.findTarget(s, range, true); if (t) sq.calmT = 0; if (!t || (s.tgt && t.sq !== want)) sq.turnT = 0;
+    if (!t && sq.away && sq.hold !== null && (sq.calmT += since) >= HMG_TURN.calm) { sq.away = false; sq.calmT = 0; this.relay(sq, sq.hold); return; }
+    if (!t || (s.tgt && t.sq !== want) || (sq.turnT += since) < HMG_TURN.wait) return; sq.away = true; this.relay(sq, Math.atan2(t.x - s.x, t.z - s.z)); s.tgt = t;
   }
+  private relay(sq: Squad, face: number) { sq.turnT = 0; sq.arc = null; sq.setupT = -HMG_TURN.pack; sq.face = face; }
   private findTarget(s: Soldier, range: number, anywhere = false) {
     let best: Soldier | null = null, bd = range * range; const pref = s.sq?.order.k === 'attack' ? s.sq.order.sq : null, explosive = !!WEAP[s.w].radius;
     for (const e of this.soldiers) {
@@ -412,11 +416,11 @@ export class Game {
         else { sq.cx += dx / d * step; sq.cz += dz / d * step; }
         moving = true;
       }
-      if (!moving && sq.order.k === 'idle') { const t = men.find(m => m.tgt?.alive)?.tgt; if (t) sq.face = turn(sq.face, Math.atan2(t.x - sq.cx, t.z - sq.cz), 3 * dt); }
+      if (!moving && sq.order.k === 'idle' && (sq.hold === null || sq.away)) { const t = men.find(m => m.tgt?.alive)?.tgt; if (t) sq.face = turn(sq.face, Math.atan2(t.x - sq.cx, t.z - sq.cz), 3 * dt); }
     }
     sq.moving = moving; sq.setupT = moving ? 0 : sq.setupT + dt;
     if (T.heavy === 'hmg') {
-      const gun = men.find(m => m.w === 'hmg'); if (!gun || gun.ctl || sq.setupT < WEAP.hmg.setup!) sq.arc = null; else sq.arc ??= this.look(gun, sq.face);
+      if (lead) sq.hold = null; const gun = men.find(m => m.w === 'hmg'); if (!gun || gun.ctl || sq.setupT < WEAP.hmg.setup!) sq.arc = null; else sq.arc ??= sq.hold !== null && !sq.away ? sq.hold : this.look(gun, sq.face);
       if (sq.arc !== null && !lead) sq.face = sq.arc; // the crew stays lined up behind the gun
     }
     // each man walks to his place in the formation

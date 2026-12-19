@@ -2,10 +2,11 @@
 // All the fans are one mesh, rebuilt each frame to follow the ground.
 import * as THREE from 'three';
 import { HMG_ARC, TEAMS } from '../../shared/defs.ts';
+import type { Team } from '../../shared/defs.ts';
 import type { Ent } from '../../shared/protocol.ts';
 import type { World } from '../../shared/world.ts';
 
-const MOST = 24, RAYS = 11, RINGS = [1.4, 5, 9, 13, 17, 21], EACH = RAYS * RINGS.length;
+const PLAN = new THREE.Color(0x9cff8a), MOST = 24, RAYS = 11, RINGS = [1.4, 5, 9, 13, 17, 21], EACH = RAYS * RINGS.length;
 
 export class Facing {
   private world: World; private geo = new THREE.BufferGeometry(); private pos = new Float32Array(MOST * EACH * 3); private col = new Float32Array(MOST * EACH * 4); private tint = TEAMS.map(t => new THREE.Color(t.css)); private mesh: THREE.Mesh;
@@ -15,11 +16,11 @@ export class Facing {
     this.geo.setIndex(index); this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage)); this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage)); this.geo.setDrawRange(0, 0);
     this.mesh = new THREE.Mesh(this.geo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 2; scene.add(this.mesh);
   }
-  /** shows every set-up machine gun in the list, which holds only men this player may see */
-  update(ents: Ent[]) {
-    let n = 0;
-    for (const e of ents) if (n < MOST && e.alive && e.up && e.w === 'hmg') {
-      const c = this.tint[e.team];
+  /** shows every set-up machine gun in the list, which holds only men this player may see. `plan`: one the commander is placing */
+  update(ents: Ent[], plan: { x: number; z: number; tyaw: number; team: Team } | null = null) {
+    const guns = ents.filter(e => e.alive && e.up && e.w === 'hmg').slice(0, plan ? MOST - 1 : MOST), all = plan ? [...guns, plan] : guns; let n = 0;
+    for (const e of all) {
+      const c = e === plan ? PLAN : this.tint[e.team];
       for (let r = 0; r < RINGS.length; r++) for (let a = 0; a < RAYS; a++) {
         const i = n * EACH + r * RAYS + a, side = a / (RAYS - 1) * 2 - 1, yaw = e.tyaw + side * HMG_ARC, x = e.x + Math.sin(yaw) * RINGS[r], z = e.z + Math.cos(yaw) * RINGS[r], fade = 1 - r / (RINGS.length - 1);
         this.pos.set([x, this.world.ground(x, z) + 0.25, z], i * 3); this.col.set([c.r, c.g, c.b, fade * (Math.abs(side) > 0.99 ? 1 : 0.42)], i * 4); // brightest along the two edges

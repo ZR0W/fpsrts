@@ -137,6 +137,13 @@ test('a set-up HMG fires only inside its arc, and packs up to face a flank', () 
   while (g.t - from < 12 && !fired) { g.events = []; g.step(DT); if (h.arc === null && !turned) turned = g.t - from; for (const e of g.events) if (e.e === 'shot' && e.src === gun.id) { fired = g.t - from; assert.ok(h.arc !== null && Math.abs(wrapA(h.arc - was)) > HMG_ARC, 'only once it has turned'); assert.ok(Math.abs(wrapA(Math.atan2(e.b.x - gun.x, e.b.z - gun.z) - h.arc!)) < HMG_ARC + 0.15); } }
   assert.ok(turned >= 0.9 && fired - turned > 3.4, `turned ${turned}, fired ${fired}`);
 });
+test('an HMG told which way to face sets up that way, turns to a flank, and turns back when it is quiet', () => {
+  const g = quiet(), h = g.spawnSquad(0, 'hmg', -76, 60), near = (a: number | null, b: number) => a !== null && Math.abs(wrapA(a - b)) < 0.02; g.order(h, 'move', -70, 60, null, false, Math.PI / 2); run(g, 8); assert.equal(h.order.k, 'idle'); assert.ok(near(h.arc, Math.PI / 2), `arc ${h.arc}`);
+  const q = g.spawnSquad(1, 'rifle', -70, 45); for (const m of q.men) { m.rel = 999; m.hp = m.maxhp = 1e6; } run(g, 8); assert.ok(near(h.hold, Math.PI / 2) && h.away && !near(h.arc, Math.PI / 2), 'turned to the flank');
+  for (const m of q.men) g.kill(m); run(g, 14); assert.ok(near(h.arc, Math.PI / 2), `back to ${h.arc}`); g.order(h, 'move', -76, 60); assert.equal(h.hold, null, 'a new order clears it');
+  const k = g.spawnSquad(1, 'rifle', -76, 45); for (const m of k.men) { m.rel = 999; m.hp = m.maxhp = 1e6; } g.order(h, 'move', -70, 60, null, false, 0); let first: number | null = null; for (let i = 0; i < 300 && first === null; i++) { run(g, DT); if (h.order.k === 'idle') first = h.arc; } assert.ok(near(first, 0), 'an enemy in sight does not change where it sets up');
+  assert.equal((parseClient('{"t":"order","ids":[1],"k":"move","x":0,"z":0,"target":0,"q":false,"face":1.5}') as { face: number }).face, 1.5); assert.equal(parseClient('{"t":"order","ids":[1],"k":"move","x":0,"z":0,"target":0,"q":false,"face":"x"}'), null);
+});
 test('a player on an HMG is held to the same arc', () => { const c = newCtl(0, 0, 0, 'hmg'); for (let i = 0; i < 120; i++) stepControl(c, { s: i + 1, b: i ? 0 : BTN.SETUP, y: i < 100 ? 0 : 2, p: 0 }, world, { supp: false, kit: ['hmg'] }); assert.ok(Math.abs(c.yaw - HMG_ARC) < 1e-6, `${c.yaw}`); });
 test('mortars barely mark a tank or shake its crew; shells, rockets and bombs do', () => {
   const g = quiet(), q = g.spawnSquad(1, 'tank', -20, 60), t = q.men[0], blow = (w: object) => { t.hp = t.maxhp; q.supp = 0; (g as unknown as { explode(a: object, team: number, src: null, w: object): void }).explode({ x: t.x, z: t.z }, 0, null, w); return t.maxhp - t.hp; };

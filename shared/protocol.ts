@@ -20,7 +20,7 @@ export type ClientMsg =
   | { t: 'start'; sandbox: boolean } | { t: 'end' } | { t: 'lobby' } | { t: 'pause'; on: boolean } | { t: 'kick'; id: number }
   | { t: 'chat'; text: string } | { t: 'loaded' } | { t: 'ping'; n: number } | { t: 'leave' }
   | { t: 'in'; rt: number; c: Cmd[] }
-  | { t: 'order'; ids: number[]; k: 'move' | 'amove' | 'stop' | 'retreat'; x: number; z: number; target: number; q: boolean }
+  | { t: 'order'; ids: number[]; k: 'move' | 'amove' | 'stop' | 'retreat'; x: number; z: number; target: number; q: boolean; /** which way to face on arrival */ face?: number | null }
   | { t: 'build'; type: SquadType } | { t: 'cancel'; i: number } | { t: 'reinf'; ids: number[] } | { t: 'mark'; x: number; z: number } | { t: 'strike'; x: number; z: number; dir: number }
   | { t: 'view' } | { t: 'debug'; k: DebugKey }
   /** every 5 s of a match, for the performance log: how this page is doing. gpu: ms a frame, -1 if the browser won't say */
@@ -58,7 +58,7 @@ export function parseClient(raw: string): ClientMsg | null {
         if (!Array.isArray(m.c) || m.c.length > 30) return null;
         return { t: 'in', rt: num(m.rt, 0, 1e7), c: m.c.map((c: unknown) => { if (!Array.isArray(c) || c.length !== 4) throw 0; return { s: int(c[0], 1, 4e9), b: int(c[1], 0, BTN_ALL), y: wrapA(num(c[2], -1e4, 1e4)), p: num(c[3], -1.5, 1.5) }; }) };
       }
-      case 'order': return { t: 'order', ids: ids(m.ids), k: oneOf(m.k, ['move', 'amove', 'stop', 'retreat'] as const), x: num(m.x, -1e3, 1e3), z: num(m.z, -1e3, 1e3), target: int(m.target, 0, 65535), q: bool(m.q) };
+      case 'order': return { t: 'order', ids: ids(m.ids), k: oneOf(m.k, ['move', 'amove', 'stop', 'retreat'] as const), x: num(m.x, -1e3, 1e3), z: num(m.z, -1e3, 1e3), target: int(m.target, 0, 65535), q: bool(m.q), face: m.face == null ? null : num(m.face, -4, 4) };
       case 'build': return { t: 'build', type: oneOf(m.type, SQUAD_KEYS) };
       case 'cancel': return { t: 'cancel', i: int(m.i, 0, 4) };
       case 'reinf': return { t: 'reinf', ids: ids(m.ids) };
