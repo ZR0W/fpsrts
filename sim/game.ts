@@ -291,7 +291,7 @@ export class Game {
   private aiFire(s: Soldier, t: Soldier) {
     const w = WEAP[s.w], d = Math.hypot(t.x - s.x, t.z - s.z), gs = this.world.ground(s.x, s.z), gt = this.world.ground(t.x, t.z);
     if (w.speed) { // aim where a vehicle will be, or at a man's feet
-      const was = this.past(t, this.t - 0.3), lead = d / w.speed / 0.3, e = 0.3 + d * 0.025, y = s.vehicle ? 1.95 : 1.3;
+      const was = this.past(t, this.t - 0.3), lead = d / w.speed / 0.3, e = (0.3 + d * 0.025) * (this.pinned(s) ? PINNED.wild : 1), y = s.vehicle ? 1.95 : 1.3;
       const to = { x: t.x + (t.x - was.x) * lead + this.rnd(-e, e), y: gt + (t.vehicle ? 1 : 0.2), z: t.z + (t.z - was.z) * lead + this.rnd(-e, e) };
       this.launch(s, { x: s.x, y: gs + y, z: s.z }, to, s.w); s.lastCombat = this.t; s.cd = 1 / w.rof; if (--s.ammo <= 0) s.rel = w.reload * this.rnd(1, 1.25); return;
     }
@@ -355,7 +355,7 @@ export class Game {
     const c = p.c, e = p.ent!, w = WEAP[c.wpn], supp = (e.sq?.supp ?? 0) > MOVE_SUPP;
     e.lastCombat = this.t;
     if (c.wpn === 'mortar') {
-      const a = mortarAim(c), ang = this.rng() * TAU, r = this.rng() * (1 + a.r * 0.03);
+      const a = mortarAim(c), ang = this.rng() * TAU, r = this.rng() * (1 + a.r * 0.03) * (supp ? PINNED.wild : 1);
       this.fireShell(e, a.x + Math.cos(ang) * r, a.z + Math.sin(ang) * r); afterShot(c); return;
     }
     const sp = spreadOf(c, supp), gy = this.world.ground(c.x, c.z), o: Vec3 = { x: c.x, y: gy + eyeHeight(c), z: c.z }, d = aimDir(c, this.rnd(-sp, sp), this.rnd(-sp, sp), this.rnd(-sp, sp));
@@ -392,7 +392,7 @@ export class Game {
   private updateSquad(sq: Squad, dt: number) {
     const men = aliveMen(sq); if (!men.length) { sq.alive = false; return; }
     sq.supp = Math.max(0, sq.supp - 0.4 * dt);
-    const T = TYPES[sq.type], o = sq.order, lead = sq.leader; const spd = T.speed * (!lead && o.k === 'retreat' ? RETREAT_SPEED : sq.supp > MOVE_SUPP ? 0.5 : 1); let moving = false;
+    const T = TYPES[sq.type], o = sq.order, lead = sq.leader; const spd = T.speed * (!lead && o.k === 'retreat' ? RETREAT_SPEED : sq.supp > MOVE_SUPP ? PINNED.move : 1); let moving = false;
     if (lead?.ent) { sq.cx = lead.ent.x; sq.cz = lead.ent.z; sq.face = lead.c.yaw; const gun = men.find(m => m.w === T.heavy); moving = gun && !gun.ctl ? gun.moving : lead.ent.moving; }
     else {
       let halt = false;
@@ -483,21 +483,21 @@ export class Game {
     this.world.pushOut(m, 0.35);
   }
   private updateMortar(sq: Squad, men: Soldier[], dt: number) { // crews fire at anything their team can see
-    const g = men.find(m => m.w === 'mortar'), w = WEAP.mortar; sq.mortarCd -= dt; sq.mtgt = null;
+    const g = men.find(m => m.w === 'mortar'), w = WEAP.mortar, shaken = !!g && this.pinned(g); sq.mortarCd -= dt * (shaken ? PINNED.reload : 1); sq.mtgt = null;
     if (!g || g.ctl || sq.order.k === 'retreat') return;
     const inRange = (d: number) => d >= w.min! && d <= w.range; let bd = 1e9;
     for (const e of this.vis[sq.team]) { if (!e.alive || TYPES[e.sq?.type ?? 'rifle'].plate) continue; /* shells do nothing to a tank */ const d = Math.hypot(e.x - g.x, e.z - g.z); if (inRange(d) && d < bd) { bd = d; sq.mtgt = e; } }
     const want = sq.order.k === 'attack' ? sq.order.sq?.men.find(m => m.alive && this.vis[sq.team].has(m)) : null;
     if (want && inRange(Math.hypot(want.x - g.x, want.z - g.z))) sq.mtgt = want;
     const t = sq.mtgt; if (!t || sq.setupT <= w.setup! || sq.mortarCd > 0) return;
-    const a = this.rng() * TAU, r = this.rng() * (2 + Math.hypot(t.x - g.x, t.z - g.z) * 0.06);
+    const a = this.rng() * TAU, r = this.rng() * (2 + Math.hypot(t.x - g.x, t.z - g.z) * 0.06) * (shaken ? PINNED.wild : 1);
     g.yaw = Math.atan2(t.x - g.x, t.z - g.z); this.fireShell(g, t.x + Math.cos(a) * r, t.z + Math.sin(a) * r); sq.mortarCd = 5.5;
   }
   private updateSoldierAI(s: Soldier, dt: number) {
     if (!s.alive || s.inactive || (s.ctl && s.w !== 'jeepmg')) return; // a jeep's gunner keeps shooting while a player drives
     if (s.w === 'binoc') s.w = 'pistol'; // the player holding them has dropped out
     const w = WEAP[s.w]; s.cd -= dt;
-    if (s.rel > 0) { s.rel -= dt; if (s.rel <= 0) s.ammo = w.mag; return; }
+    if (s.rel > 0) { s.rel -= dt * (w.radius && this.pinned(s) ? PINNED.reload : 1); if (s.rel <= 0) s.ammo = w.mag; return; }
     if (s.w === 'mortar') return;
     s.rt -= dt; if (s.rt <= 0) { const since = s.rt = 0.35 + this.rng() * 0.25; s.tgt = this.findTarget(s, w.range); if (this.arcOf(s) !== null) this.turnGun(s, w.range, since); }
     const t = s.tgt; if (!t || !t.alive || t.inactive || !this.inArc(s, t.x, t.z)) { s.tgt = null; return; }

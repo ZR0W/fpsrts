@@ -18,7 +18,7 @@ interface Frame { T: number; ents: Map<number, Ent> }
 export class Match {
   readonly world: World; readonly stage: Stage; readonly net: Net; room: RoomState;
   ents: Ent[] = []; slow: SlowInfo | null = null; head: SnapHead | null = null; team: Team = 0; keys = new Set<string>(); menuOpen = false; renderT = 0;
-  private frames: Frame[] = []; private events: { T: number; e: GameEvent }[] = []; private offset = NaN; private last = 0; private hud = 0; private alive = true; private fogT = 0; private pingLabel = el('div', { class: 'ping' }, '◎'); private pointLabels: HTMLElement[]; private mateLabels = new Map<number, HTMLElement>(); private spotLabels = new Map<number, HTMLElement>();
+  private frames: Frame[] = []; private events: { T: number; e: GameEvent }[] = []; private offset = NaN; private last = 0; private hud = 0; private alive = true; private fogT = 0; private pingLabel = el('div', { class: 'ping' }, '◎'); private pointLabels: HTMLElement[]; private mateLabels = new Map<number, HTMLElement>(); private spotLabels = new Map<number, HTMLElement>(); private pinLabels = new Map<number, HTMLElement>();
   private perf: ClientPerf; readonly command: Command; readonly field: Field; readonly foley: Foley; onMenu: (open: boolean) => void = () => {};
 
   constructor(net: Net, stage: Stage, world: World, room: RoomState) {
@@ -87,6 +87,10 @@ export class Match {
     const here = new Set<number>(); for (const m of this.slow?.mates ?? []) { const e = m.ent ? this.ents.find(x => x.id === m.ent) : undefined, p = this.player(m.id); if (!e || !p || (!e.officer && !e.player)) continue; here.add(m.id); let L = this.mateLabels.get(m.id); if (!L) { L = el('div', { class: 'mate' }, p.name); this.mateLabels.set(m.id, L); $('labels').append(L); } const s = this.stage.toScreen(e.x, this.world.ground(e.x, e.z) + 3.6, e.z); L.hidden = !s.ok; L.style.left = `${s.x}px`; L.style.top = `${s.y}px`; L.style.color = COLORS[p.color] ?? '#fff'; }
     const spots = this.slow?.cmd?.spots ?? []; for (const p of spots) { let L = this.spotLabels.get(p.id); if (!L) { L = el('div', { class: 'spot' }); this.spotLabels.set(p.id, L); $('labels').append(L); } const s = this.stage.toScreen(p.x, this.world.ground(p.x, p.z), p.z), t = `${this.player(p.id)?.name ?? 'Officer'}${p.what ? `: ${p.what}` : ''} ▾`; if (L.textContent !== t) L.textContent = t; L.hidden = !s.ok; L.style.left = `${s.x}px`; L.style.top = `${s.y}px`; L.style.color = COLORS[p.color] ?? '#fff'; }
     for (const [id, L] of this.spotLabels) if (!spots.some(p => p.id === id)) { L.remove(); this.spotLabels.delete(id); }
+    // under every suppressed squad in view, ours or theirs
+    const pins = new Map<number, { x: number; z: number; n: number; team: Team }>(); for (const e of this.ents) if (e.supp && e.alive) { const p = pins.get(e.sq); if (p) { p.x += e.x; p.z += e.z; p.n++; } else pins.set(e.sq, { x: e.x, z: e.z, n: 1, team: e.team }); }
+    for (const [id, p] of pins) { let L = this.pinLabels.get(id); if (!L) { L = el('div', { class: 'pin' }, 'SUPPRESSED'); this.pinLabels.set(id, L); $('labels').append(L); } const x = p.x / p.n, z = p.z / p.n, s = this.stage.toScreen(x, this.world.ground(x, z), z); L.hidden = !s.ok; L.style.left = `${s.x}px`; L.style.top = `${s.y}px`; L.style.borderColor = TEAMS[p.team].css; }
+    for (const [id, L] of this.pinLabels) if (!pins.has(id)) { L.remove(); this.pinLabels.delete(id); }
     for (const [id, L] of this.mateLabels) if (!here.has(id)) { L.remove(); this.mateLabels.delete(id); }
   }
   /** What our side can see, worked out as the server does it: hills, houses and tall grass block the view. Men standing together share one lookout. */

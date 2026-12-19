@@ -9,7 +9,7 @@ const FIELD_RANGE = 210, LINGER = 0.5; // metres an officer can see; seconds a m
 export function viewFor(g: Game, p: Player, slow: boolean): Snapshot {
   const view: SnapHead['view'] = p.role === 'spectator' ? 'spec' : p.commanding ? 'cmd' : 'field';
   const known = new Set<number>(), ents: Ent[] = [];
-  for (const s of g.soldiers) if (!s.inactive && canSee(g, p, s, view)) { known.add(s.id); ents.push(pack(s)); }
+  for (const s of g.soldiers) if (!s.inactive && canSee(g, p, s, view)) { known.add(s.id); ents.push(pack(s, view !== 'field')); }
   for (const [id, t] of p.seen) if (g.t - t > LINGER) p.seen.delete(id);
   const head: SnapHead = { T: g.t, view, team: p.team, me: view === 'field' ? self(g, p) : null, ev: g.events.filter(e => hears(g, p, e, view, known)) };
   if (slow) head.slow = slowInfo(g, p, view, known);
@@ -28,11 +28,12 @@ function canSee(g: Game, p: Player, s: Soldier, view: SnapHead['view']) {
   if (d < 6 || los(x, z) || los(x + ox, z + oz) || los(x - ox, z - oz)) { p.seen.set(s.id, g.t); return true; }
   return p.seen.has(s.id);
 }
-function pack(s: Soldier): Ent {
+function pack(s: Soldier, command: boolean): Ent {
   const setup = WEAP[s.w].setup;
   return {
     id: s.id, sq: s.sq?.id ?? 0, x: s.x, z: s.z, yaw: s.yaw, tyaw: s.vehicle ? s.tyaw : s.w === 'hmg' ? (s.ctl ? s.ctl.c.setDir : s.sq?.arc ?? s.yaw) : 0, hp: s.hp / s.maxhp, color: s.ctl ? s.ctl.color : s.color, w: s.w, team: s.team,
     alive: s.alive, moving: s.moving, officer: s.officer, up: !!setup && (s.ctl ? s.ctl.c.set >= 1 : !!s.sq && s.sq.setupT >= setup), player: !!s.ctl,
+    supp: command && !!s.sq && s.sq.supp > MOVE_SUPP && s.sq.order.k !== 'retreat',
   };
 }
 function hears(g: Game, p: Player, e: GameEvent, view: SnapHead['view'], known: Set<number>) {
