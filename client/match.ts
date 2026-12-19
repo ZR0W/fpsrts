@@ -26,7 +26,7 @@ export class Match {
     const L = $('labels'); L.replaceChildren(); this.pointLabels = world.map.points.map(p => { const e = el('div', { class: 'plbl' }, el('span', {}, (p.vp ? '★ ' : '') + p.name), el('div', { class: 'pb' }, el('i'))); L.append(e); return e; }); L.append(this.pingLabel);
     addEventListener('keydown', this.onKey); addEventListener('keyup', this.onKeyUp); addEventListener('blur', this.onBlur); this.last = performance.now(); requestAnimationFrame(this.frame);
   }
-  dispose() { this.alive = false; this.perf.dispose(); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKeyUp); removeEventListener('blur', this.onBlur); this.syncWalls('', true); this.command.dispose(); this.field.dispose(); this.foley.stop(); this.stage.units.clear(); this.stage.fx.clear(); this.stage.fx.waypoints([]); this.stage.scenery.setOwners(this.world.map.points.map(() => -1)); $('labels').replaceChildren(); for (const id of ['rts', 'fps', 'labels', 'debug']) show(id, false); }
+  dispose() { this.alive = false; this.perf.dispose(); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKeyUp); removeEventListener('blur', this.onBlur); this.syncWalls('', true); this.command.dispose(); this.field.dispose(); this.foley.stop(); this.stage.units.clear(); this.stage.facing.update([]); this.stage.fx.clear(); this.stage.fx.waypoints([]); this.stage.scenery.setOwners(this.world.map.points.map(() => -1)); $('labels').replaceChildren(); for (const id of ['rts', 'fps', 'labels', 'debug']) show(id, false); }
   get view() { return this.head?.view ?? null; }
   get isField() { return this.view === 'field'; }
   get frozen() { return this.room.phase !== 'playing' || this.room.paused !== '' || this.menuOpen; }
@@ -103,7 +103,7 @@ export class Match {
     else { this.command.update(dt); P.lap('control'); this.fog(dt); P.lap('fog'); Object.assign(ears, { x: st.cam.x, z: st.cam.z, yaw: Math.PI, up: st.cam.h * 0.25 }); st.poseRts(); }
     this.foley.update(this.ents, fxDt, f, f && me && !me.dead ? me.ent : 0, this.field.x, this.field.z);
     if (this.slow) st.scenery.setOwners(this.slow.points.map(p => p.own));
-    st.units.sync(this.ents, { field: f, hideId: hide, driveId: drive, steer, selected: id => this.command.sel.has(id), dt: fxDt }); P.lap('units'); st.fx.update(fxDt, f); P.lap('effects'); st.scenery.update(dt, f, this.ents); P.lap('scenery'); if (!f) { this.labels(); P.lap('labels'); } st.render(f); P.lap('render');
+    st.units.sync(this.ents, { field: f, hideId: hide, driveId: drive, steer, selected: id => this.command.sel.has(id), dt: fxDt }); P.lap('units'); st.facing.update(f ? [] : this.ents); st.fx.update(fxDt, f); P.lap('effects'); st.scenery.update(dt, f, this.ents); P.lap('scenery'); if (!f) { this.labels(); P.lap('labels'); } st.render(f); P.lap('render');
     if ((this.hud -= dt) <= 0) { this.hud = f ? 0.05 : 0.15; if (f) this.field.hud(); else this.command.hud(); text('net', `${Math.round(this.net.ping)} ms`); P.lap('hud'); }
     P.end(this.head.view, st.gpu, st.renderer.info.render);
   };

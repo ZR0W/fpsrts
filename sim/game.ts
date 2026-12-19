@@ -1,7 +1,7 @@
 // The match itself. Runs only on the server: no graphics, no networking, no clock and no Math.random,
 // so a match can be replayed from its seed and tested at any speed.
 import {
-  BASE_INCOME, CAP_R, clamp, COLORS, dd2, DIFFICULTY, FOLLOW_R, JOIN_RANGE, kitOf, lerp, MAX_MP, MAX_QUEUE, MOVE_SUPP, mulberry, other, PING_TIME, POP, SPOT_RANGE,
+  BASE_INCOME, CAP_R, clamp, COLORS, dd2, DIFFICULTY, FOLLOW_R, JOIN_RANGE, kitOf, lerp, MAX_MP, MAX_QUEUE, MOVE_SUPP, mulberry, other, PING_TIME, PINNED, POP, SPOT_RANGE,
   RETREAT_SPEED, REINFORCE_COST, REPAIR_AFTER, REPAIR_RATE, RESPAWN, SECTOR_INCOME, sightOf, START_MP, STRIKE, TAU, turn, TYPES, unitName, VEHICLE_COVER, vehicleOf, WEAP, wrapA,
   AI_STYLES, type AiStyle, type StyleChoice, type Difficulty, type Rng, type SquadType, type Team, type WeaponKey,
 } from '../shared/defs.ts';
@@ -226,7 +226,7 @@ export class Game {
   damage(t: Soldier, dmg: number, src: Soldier | null, explosive = false, from: Vec2 = src ?? t) {
     if (!t.alive || this.over !== null) return;
     if (t.vehicle && !explosive) dmg *= TYPES[t.sq!.type].armor!;
-    if (t.sq?.order.k === 'retreat') dmg *= 0.5;
+    if (t.sq?.order.k === 'retreat') dmg *= 0.5; else if (!explosive && this.pinned(t)) dmg *= PINNED.dmg;
     t.lastCombat = this.t; t.hp -= dmg;
     if (t.ctl) this.events.push({ e: 'hurt', player: t.ctl.id, d: dmg / 60, x: from.x, z: from.z });
     const killed = t.hp <= 0;
@@ -252,6 +252,9 @@ export class Game {
     if (!aliveMen(sq).length) sq.alive = false;
   }
   private suppress(sq: Squad | null, n: number) { if (sq) sq.supp = Math.min(2.5, sq.supp + n); }
+  /** bullets shake a crew only as far as they get through its armor */
+  private rattle(sq: Squad | null, n: number) { if (sq) this.suppress(sq, n * (TYPES[sq.type].armor ?? 1)); }
+  private pinned(s: Soldier) { return !s.vehicle && !!s.sq && s.sq.supp > MOVE_SUPP && s.sq.order.k !== 'retreat'; }
   /** Can they see each other well enough, within `range`? Tall grass shortens it, except for someone who has just been fighting. */
   private spots(a: Soldier, b: Soldier, range: number) {
     const d = Math.sqrt(dd2(a.x, a.z, b.x, b.z)); if (d > range) return false;
@@ -280,15 +283,15 @@ export class Game {
     if (t.vehicle) p *= 1.25; else { const c = this.cover(t.x, t.z, t.team); if (c) p *= c === 'house' ? 0.45 : 0.6; }
     if (s.vehicle && s.moving) p *= 0.75;
     if (t.moving) p *= 0.85;
-    if (s.sq && s.sq.supp > MOVE_SUPP) p *= 0.5;
-    if (t.ctl) p *= 0.7;
+    if (s.sq && s.sq.supp > MOVE_SUPP) p *= PINNED.aim;
+    if (t.ctl) p *= 0.7; if (this.pinned(t)) p *= PINNED.hit;
     const hit = this.rng() < p, off = () => (hit ? 0 : this.rnd(-1.2, 1.2));
     const fy = s.vehicle ? s.tyaw : s.yaw, reach = s.vehicle ? 1 : 0.85, back = s.vehicle ? 0.9 : 0;
     const a: Vec3 = { x: s.x + Math.sin(fy) * reach - Math.sin(s.yaw) * back, y: gs + (s.vehicle ? 2 : s.w === 'hmg' ? 1.15 : 1.27), z: s.z + Math.cos(fy) * reach - Math.cos(s.yaw) * back };
     this.events.push({ e: 'shot', src: s.id, a, b: { x: t.x + off(), y: gt + (hit ? 1.1 : this.rnd(0, 1.2)), z: t.z + off() }, team: s.team, big: s.vehicle || s.w === 'hmg', hit, dust: this.rng() < 0.6 });
     s.lastCombat = this.t; s.cd = 1 / w.rof * this.rnd(0.85, 1.3); if (--s.ammo <= 0) s.rel = w.reload;
     if (hit) this.damage(t, w.dmg * this.rnd(0.8, 1.2), s);
-    this.suppress(t.sq, w.supp);
+    this.rattle(t.sq, w.supp);
   }
   private fireShell(src: Soldier, x: number, z: number) {
     const d = Math.hypot(x - src.x, z - src.z), T = 1.3 + d / 28;
@@ -316,8 +319,8 @@ export class Game {
       if (!s.alive || s.inactive || s.team === team) continue;
       const d = s === direct ? 0 : Math.max(0, Math.hypot(s.x - x, s.z - z) - (s.vehicle ? 1.2 : 0)); if (d > R) continue;
       if (w.speed && s !== direct && !this.world.los(x, z, s.x, s.z, 1, 1)) continue; // a wall shields those behind it
-      let dmg = w.dmg * (1 - 0.8 * d / R) * (s.vehicle ? w.av ?? 1 : 1); if (!s.vehicle) { const c = this.cover(s.x, s.z, s.team); if (c) dmg *= c === 'house' ? 0.6 : 0.75; }
-      this.suppress(s.sq, 1); this.damage(s, dmg, src, true, at);
+      const through = s.vehicle ? w.av ?? TYPES[s.sq!.type].plate ?? 1 : 1; let dmg = w.dmg * (1 - 0.8 * d / R) * through; if (!s.vehicle) { const c = this.cover(s.x, s.z, s.team); if (c) dmg *= c === 'house' ? 0.6 : 0.75; }
+      this.suppress(s.sq, Math.min(1, through)); this.damage(s, dmg, src, true, at);
     }
     if (this.over === null) this.world.blast(x, z, R, w.dmg * 1.5);
   }
@@ -352,8 +355,8 @@ export class Game {
     }
     const b: Vec3 = { x: o.x + d.x * best, y: o.y + d.y * best, z: o.z + d.z * best };
     this.events.push({ e: 'shot', src: e.id, a: { x: o.x + d.x * 0.8, y: o.y - 0.15, z: o.z + d.z * 0.8 }, b, team: e.team, big: c.wpn === 'hmg', hit: !!hit, dust: true });
-    if (hit) { this.suppress(hit.sq, w.supp * 2); this.damage(hit, w.dmg * (best > w.range * 1.6 ? 0.6 : 1), e); }
-    else for (const sq of this.squads) if (sq.alive && sq.team !== e.team && sq.men.some(m => m.alive && dd2(m.x, m.z, b.x, b.z) < 9)) this.suppress(sq, w.supp);
+    if (hit) { this.damage(hit, w.dmg * (best > w.range * 1.6 ? 0.6 : 1), e); this.rattle(hit.sq, w.supp * 2); }
+    else for (const sq of this.squads) if (sq.alive && sq.team !== e.team && sq.men.some(m => m.alive && dd2(m.x, m.z, b.x, b.z) < 9)) this.rattle(sq, w.supp);
     afterShot(c);
   }
   private runPlayer(p: Player) {
@@ -463,7 +466,7 @@ export class Game {
     const g = men.find(m => m.w === 'mortar'), w = WEAP.mortar; sq.mortarCd -= dt; sq.mtgt = null;
     if (!g || g.ctl || sq.order.k === 'retreat') return;
     const inRange = (d: number) => d >= w.min! && d <= w.range; let bd = 1e9;
-    for (const e of this.vis[sq.team]) { if (!e.alive) continue; const d = Math.hypot(e.x - g.x, e.z - g.z); if (inRange(d) && d < bd) { bd = d; sq.mtgt = e; } }
+    for (const e of this.vis[sq.team]) { if (!e.alive || TYPES[e.sq?.type ?? 'rifle'].plate) continue; /* shells do nothing to a tank */ const d = Math.hypot(e.x - g.x, e.z - g.z); if (inRange(d) && d < bd) { bd = d; sq.mtgt = e; } }
     const want = sq.order.k === 'attack' ? sq.order.sq?.men.find(m => m.alive && this.vis[sq.team].has(m)) : null;
     if (want && inRange(Math.hypot(want.x - g.x, want.z - g.z))) sq.mtgt = want;
     const t = sq.mtgt; if (!t || sq.setupT <= w.setup! || sq.mortarCd > 0) return;
