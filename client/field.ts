@@ -1,6 +1,6 @@
 // The officer's first-person view. Your own movement runs here immediately, using the same code as the server; each
 // snapshot then replaces it with the server's version plus whatever you've done since, so the two can't drift apart.
-import { CAP_R, clamp, COLORS, kitOf, lerp, TAU, TYPES, vehicleOf, WEAP, wrapA, type WeaponKey } from '../shared/defs.ts';
+import { CAP_R, clamp, COLORS, kitOf, lerp, SPOT_RANGE, TAU, TYPES, vehicleOf, WEAP, wrapA, type WeaponKey } from '../shared/defs.ts';
 import { afterShot, aimDir, BTN, CMD_DT, eyeHeight, mortarAim, spreadOf, stepControl, type Cmd, type Ctl } from '../shared/control.ts';
 import type { SelfInfo } from '../shared/protocol.ts';
 import { rayPost } from '../shared/world.ts';
@@ -8,7 +8,7 @@ import { snd } from './audio.ts';
 import { drawMap, hpColor } from './command.ts';
 import { zoomFov } from './gfx/stage.ts';
 import type { Match } from './match.ts';
-import { $, el, prefs, show, text, typing } from './ui.ts';
+import { $, el, prefs, show, text, toast, typing } from './ui.ts';
 
 const SLOT_NAME: Partial<Record<WeaponKey, string>> = { pistol: 'Pistol', smg: 'SMG', binoc: 'Binoculars', rifle: 'Rifle' };
 const MAN: Partial<Record<WeaponKey, string>> = { hmg: 'heavy MG', mortar: 'mortar', sniper: 'sniper', bazooka: 'bazooka', jeepmg: 'Jeep', cannon: 'Tank' };
@@ -21,7 +21,7 @@ export class Field {
 
   constructor(m: Match) {
     this.m = m; const o = { signal: this.ac.signal }, gl = m.stage.renderer.domElement;
-    gl.addEventListener('mousedown', e => { if (!m.isField || m.menuOpen) return; if (!this.looking) { this.lock(); return; } if (e.button === 0) { this.fire = true; this.edges |= BTN.TRIG; } if (e.button === 2) { this.aim = true; this.edges |= BTN.SETUP; } }, o);
+    gl.addEventListener('mousedown', e => { if (!m.isField || m.menuOpen) return; if (!this.looking) { this.lock(); return; } if (e.button === 0 && this.scoped && this.c?.wpn === 'binoc') { this.spot(); return; } if (e.button === 0) { this.fire = true; this.edges |= BTN.TRIG; } if (e.button === 2) { this.aim = true; this.edges |= BTN.SETUP; } }, o);
     addEventListener('mouseup', e => { if (e.button === 0) this.fire = false; if (e.button === 2) this.aim = false; }, o);
     addEventListener('mousemove', e => {
       // browsers sometimes report one huge jump when the mouse is captured: ignore it
@@ -82,7 +82,7 @@ export class Field {
     text('role', c.drive ? (c.wpn === 'cannon' ? 'Tank · you drive and fire the gun' : 'Jeep · you drive, the gunner shoots') : sq ? `${TYPES[sq.type].name} · ${sq.n} ${sq.n === 1 ? 'man' : 'men'}${sq.lead ? ' · you lead' : ''}` : 'Officer (no squad)'); $('hp').style.width = `${me.hp * 100}%`; $('hp').style.background = hpColor(me.hp);
     text('tags', [me.rep && 'Repairing', me.supp && 'SUPPRESSED', me.hq && 'In HQ zone'].filter(Boolean).join(' · '));
     const jeep = c.wpn === 'jeepmg'; text('wname', jeep ? 'Jeep — driving' : w.name); text('ammo', c.wpn === 'binoc' ? `${this.magnify.toFixed(1)}×` : jeep ? `${Math.round(Math.abs(c.vel) * 3.6)} km/h` : c.rel > 0 ? 'Reloading…' : `${c.ammo[c.wpn]} / ${w.mag}`);
-    text('wsub', c.wpn === 'cannon' ? `${Math.round(Math.abs(c.vel) * 3.6)} km/h · W/S drive · A/D turn · the circle shows where the gun points` : c.wpn === 'binoc' ? 'Wheel zooms' : c.wpn === 'sniper' ? 'Right-click: scope · wheel zooms' : c.wpn === 'bazooka' && !c.setting ? (c.set < 1 ? 'Right-click to kneel and aim' : 'Kneeling — click to fire, right-click to stand') : c.drive ? 'W/S throttle · A/D steer · Space brake · mouse looks around' : w.setup ? (c.setting ? (c.setTo ? 'Setting up…' : 'Packing up…') : c.set < 1 ? 'Right-click to set up' : c.wpn === 'mortar' ? `Range ${Math.round(mortarAim(c).r)} m — look up/down to adjust` : 'Set up — right-click to pack up') : '');
+    text('wsub', c.wpn === 'cannon' ? `${Math.round(Math.abs(c.vel) * 3.6)} km/h · W/S drive · A/D turn · the circle shows where the gun points` : c.wpn === 'binoc' ? 'Click pings it for your commander · wheel zooms' : c.wpn === 'sniper' ? 'Right-click: scope · wheel zooms' : c.wpn === 'bazooka' && !c.setting ? (c.set < 1 ? 'Right-click to kneel and aim' : 'Kneeling — click to fire, right-click to stand') : c.drive ? 'W/S throttle · A/D steer · Space brake · mouse looks around' : w.setup ? (c.setting ? (c.setTo ? 'Setting up…' : 'Packing up…') : c.set < 1 ? 'Right-click to set up' : c.wpn === 'mortar' ? `Range ${Math.round(mortarAim(c).r)} m — look up/down to adjust` : 'Set up — right-click to pack up') : '');
     this.status(c, me);
     const free = !this.looking && !this.m.menuOpen, pr = free ? 'Click to take control' : me.dead ? '' : [me.near ? (TYPES[me.near].vehicle ? `E — drive the ${TYPES[me.near].name}` : `E — join ${TYPES[me.near].name}`) : sq ? (c.drive ? 'E — get out' : 'E — leave squad') : '', this.m.room.sandbox && me.hq ? 'Tab — take command' : ''].filter(Boolean).join('   ·   '); show('prompt', !!pr); text('prompt', pr);
     $('vign').style.opacity = String(this.red * 0.8); $('supv').style.opacity = me.supp ? '0.6' : '0'; $('hitm').style.opacity = this.marker > 0 ? '1' : '0'; $('hitm').classList.toggle('kill', this.kill); $('cross').style.opacity = (c.drive && c.wpn !== 'cannon') || me.dead || this.scoped ? '0' : c.wpn === 'mortar' || (c.ads > 0.6 && c.wpn === 'rifle') ? '0.25' : '1';
@@ -95,19 +95,24 @@ export class Field {
     const kit = alive && !c.drive ? kitOf(me.sq?.type, c.wpn) : [], key = kit.join() + c.wpn; if (key !== this.slots) { this.slots = key; $('slots').replaceChildren(...(kit.length > 1 ? kit.map((k, i) => el('span', { class: k === c.wpn ? 'on' : '' }, `${i + 1} ${SLOT_NAME[k]}`)) : [])); }
     const sq = me.sq && !c.drive ? me.sq : null; show('squad', !!sq);
     if (sq) { text('sqstate', sq.lead ? { hold: 'Holding — they follow when you move away', follow: 'Moving up to you', fight: 'Fighting from where they are' }[sq.state] : 'Led by another officer'); $('sqhp').replaceChildren(...sq.hp.map(h => el('span', {}, el('i', { class: h > 0 ? '' : 'down', css: { height: `${h > 0 ? Math.max(12, h * 100) : 100}%`, background: h > 0 ? hpColor(h) : '' } })))); }
-    const scope = alive && this.scoped && c.ads > 0.8; show('scope', scope); $('scope').dataset.k = c.wpn; if (scope) text('range', c.wpn === 'binoc' ? this.lookingAt(c) : `${this.magnify.toFixed(1)}×`);
+    const scope = alive && this.scoped && c.ads > 0.8; show('scope', scope); $('scope').dataset.k = c.wpn; if (scope) text('range', c.wpn === 'binoc' ? this.lookingAt(c)?.text ?? 'Nothing in range' : `${this.magnify.toFixed(1)}×`);
     const pg = this.m.slow?.ping ?? null, d = pg ? Math.hypot(pg.x - this.x, pg.z - this.z) : 0; show('compass', alive && d > 8);
     if (pg) { $('needle').style.transform = `rotate(${-wrapA(Math.atan2(pg.x - this.x, pg.z - this.z) - this.facing)}rad)`; $('compass').style.color = COLORS[pg.color]; text('pingd', `${Math.round(d)} m`); }
   }
+  /** a click through the binoculars shows the commander what you are looking at */
+  private spot() {
+    if (!this.c || this.me?.dead || this.m.frozen) return; const at = this.lookingAt(this.c); if (!at) { toast('Nothing there to ping'); return; }
+    this.m.net.send({ t: 'mark', x: at.x, z: at.z });
+  }
   /** what the binoculars are pointed at, and how far away it is */
-  private lookingAt(c: Ctl) {
-    const W = this.m.world, o = { x: this.x, y: W.ground(this.x, this.z) + eyeHeight(c), z: this.z }, d = aimDir({ ...c, yaw: this.yaw, pitch: this.pitch, tur: 0 }), h = W.rayHit(o, d, 260), b = h.ob; let t = h.t, name = t < 260 ? 'Ground' : '';
+  private lookingAt(c: Ctl): { text: string; x: number; z: number } | null {
+    const W = this.m.world, o = { x: this.x, y: W.ground(this.x, this.z) + eyeHeight(c), z: this.z }, d = aimDir({ ...c, yaw: this.yaw, pitch: this.pitch, tur: 0 }), h = W.rayHit(o, d, SPOT_RANGE), b = h.ob; let t = h.t, name = t < SPOT_RANGE ? 'Ground' : '';
     if (b) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, hq = [0, 1].find(i => W.inHQ(x, z, i)); name = b.hedge ? 'Tank trap' : b.house >= 0 ? (b.low ? 'Window' : 'House') : b.low ? 'Low wall' : hq === undefined ? 'House' : hq === this.m.team ? 'Your HQ' : 'Enemy HQ'; }
     for (const p of W.map.points) { const k = rayPost(o, d, p.x, p.z, 0.5, p.vp ? 8 : 6, W.ground(p.x, p.z)); if (k >= 0 && k < t) { t = k; name = 'Flag'; } }
     for (const e of this.m.ents) { // a little generous, so a distant man isn't hard to pick out
       if (!e.alive || e.id === this.me?.ent) continue; const V = vehicleOf(e.w), more = Math.hypot(e.x - o.x, e.z - o.z) * 0.004, k = rayPost(o, d, e.x, e.z, (V?.hitR ?? 0.4) + more, (V?.h ?? 1.9) + more, W.ground(e.x, e.z)); if (k >= 0 && k < t + 0.5) { t = k; name = `${e.team === this.m.team ? 'Friendly' : 'ENEMY'} ${MAN[e.w] ?? 'rifleman'}`; }
     }
-    if (!name) return 'Nothing in range'; const x = o.x + d.x * t, z = o.z + d.z * t, near = W.map.points.find(p => Math.hypot(p.x - x, p.z - z) < 20); return `${name}${near ? ` · ${near.name}` : ''} · ${Math.round(t)} m`;
+    if (!name) return null; const x = o.x + d.x * t, z = o.z + d.z * t, near = W.map.points.find(p => Math.hypot(p.x - x, p.z - z) < 20); return { text: `${name}${near ? ` · ${near.name}` : ''} · ${Math.round(t)} m`, x, z };
   }
   private who() { // a teammate's name, only when you look straight at them
     const me = this.me!, at = this.facing; let name = '', color = '', bd = 45; for (const m of this.m.slow?.mates ?? []) { if (!m.ent || m.ent === me.ent) continue; const e = this.m.ents.find(x => x.id === m.ent), p = this.m.player(m.id); if (!e?.alive || !p) continue; const d = Math.hypot(e.x - this.x, e.z - this.z); if (d < bd && Math.abs(wrapA(Math.atan2(e.x - this.x, e.z - this.z) - at)) < Math.max(0.03, 0.8 / d)) { bd = d; name = p.name; color = COLORS[p.color]; } } text('who', name); $('who').style.color = color;

@@ -39,7 +39,7 @@ function hears(g: Game, p: Player, e: GameEvent, view: SnapHead['view'], known: 
   switch (e.e) {
     case 'msg': return e.player === undefined ? e.team === p.team && view !== 'spec' : e.player === p.id;
     case 'hurt': case 'hit': return e.player === p.id;
-    case 'mark': return e.team === p.team || view === 'spec';
+    case 'mark': return view === 'spec' || (e.team === p.team && (!e.spot || view === 'cmd'));
     case 'shot': case 'shell':
       if (view === 'spec' || e.team === p.team || known.has(e.src)) return true;
       // an unseen shooter: officers still see and hear it go by; commanders only learn of it if it lands on their men
@@ -64,7 +64,7 @@ function squadInfo(g: Game, q: Squad, known: Set<number>): SquadInfo {
   const v = T.vehicle ? men[0] : null;
   return {
     id: q.id, type: q.type, n: men.length, hp: men.reduce((a, m) => a + m.hp / m.maxhp, 0) / T.men, x: r1(q.px), z: r1(q.pz), o: o.k, path,
-    q: q.queue.flatMap(n => (n.k === 'attack' ? at(n.sq) : [r1(n.x), r1(n.z)])), nq: q.queue.length, supp: q.supp > MOVE_SUPP, setup: !!T.heavy && q.setupT >= (WEAP[T.heavy].setup ?? 0), moving: q.moving,
+    q: q.queue.flatMap(n => (n.k === 'attack' ? at(n.sq) : [r1(n.x), r1(n.z)])), nq: q.queue.length, supp: q.supp > MOVE_SUPP && q.order.k !== 'retreat', setup: !!T.heavy && q.setupT >= (WEAP[T.heavy].setup ?? 0), moving: q.moving,
     cov: v ? '' : g.cover(q.px, q.pz, q.team) ?? '', rep: !!v && v.hp < v.maxhp && g.t - v.lastCombat > REPAIR_AFTER, lead: q.leader?.id ?? -1, hq: g.world.inHQ(q.px, q.pz, q.team),
   };
 }
@@ -77,6 +77,7 @@ function slowInfo(g: Game, p: Player, view: SnapHead['view'], known: Set<number>
     cmd: field ? null : {
       mp: Math.floor(tm.mp), inc: g.income(p.team), queue: [...tm.queue], prod: tm.queue.length ? tm.prodT / TYPES[tm.queue[0]].build : 0,
       tickets: [g.teams[0].tickets, g.teams[1].tickets], strike: Math.ceil(tm.strikeCd), squads: view === 'spec' ? [] : g.squadsOf(p.team).map(q => squadInfo(g, q, known)),
+      spots: view === 'spec' ? [] : [...tm.spots].filter(([, s]) => g.t < s.until).map(([id, s]) => ({ id, x: r1(s.x), z: r1(s.z), color: s.color })),
     },
   };
 }

@@ -1,8 +1,8 @@
 // The match itself. Runs only on the server: no graphics, no networking, no clock and no Math.random,
 // so a match can be replayed from its seed and tested at any speed.
 import {
-  BASE_INCOME, CAP_R, clamp, COLORS, dd2, DIFFICULTY, FOLLOW_R, JOIN_RANGE, kitOf, lerp, MAX_MP, MAX_QUEUE, MOVE_SUPP, mulberry, other, POP,
-  REINFORCE_COST, REPAIR_AFTER, REPAIR_RATE, RESPAWN, SECTOR_INCOME, sightOf, START_MP, STRIKE, TAU, turn, TYPES, VEHICLE_COVER, vehicleOf, WEAP, wrapA,
+  BASE_INCOME, CAP_R, clamp, COLORS, dd2, DIFFICULTY, FOLLOW_R, JOIN_RANGE, kitOf, lerp, MAX_MP, MAX_QUEUE, MOVE_SUPP, mulberry, other, PING_TIME, POP, SPOT_RANGE,
+  RETREAT_SPEED, REINFORCE_COST, REPAIR_AFTER, REPAIR_RATE, RESPAWN, SECTOR_INCOME, sightOf, START_MP, STRIKE, TAU, turn, TYPES, VEHICLE_COVER, vehicleOf, WEAP, wrapA,
   AI_STYLES, type AiStyle, type StyleChoice, type Difficulty, type Rng, type SquadType, type Team, type WeaponKey,
 } from '../shared/defs.ts';
 import { afterShot, aimDir, BTN, eyeHeight, fullAmmo, mortarAim, newCtl, spreadOf, stepControl, type Cmd, type Ctl } from '../shared/control.ts';
@@ -38,7 +38,7 @@ export interface Player {
 export interface Shell { x: number; z: number; t: number; T: number; team: Team; src: Soldier }
 export interface GameConfig { seed: number; difficulty: Difficulty; tickets: number; sandbox: boolean; cheats?: boolean; style?: StyleChoice }
 export interface NewPlayer { id: number; name: string; team: Team; role: Player['role']; color: number }
-interface TeamState { mp: number; queue: SquadType[]; prodT: number; tickets: number; hqCd: number; aiT: number; ai: boolean; style: AiStyle; brain: Brain; bonus: number; /** seconds until an airstrike can be called */ strikeCd: number; ping: { x: number; z: number; color: number; until: number } | null }
+interface TeamState { mp: number; queue: SquadType[]; prodT: number; tickets: number; hqCd: number; aiT: number; ai: boolean; style: AiStyle; brain: Brain; bonus: number; /** seconds until an airstrike can be called */ strikeCd: number; ping: { x: number; z: number; color: number; until: number } | null; /** each officer's latest ping to the commander, by player id */ spots: Map<number, { x: number; z: number; color: number; until: number }> }
 interface Strike { x: number; z: number; dir: number; t: number; n: number; team: Team }
 interface Blast { dmg: number; radius: number; speed?: number; av?: number }
 interface Projectile { id: number; p: Vec3; d: Vec3; left: number; team: Team; src: Soldier; w: WeaponKey }
@@ -63,7 +63,7 @@ export class Game {
 
   constructor(world: World, cfg: GameConfig, players: NewPlayer[]) {
     this.world = new World(world.map); /* its own copy: walls break */ this.cfg = cfg; this.rng = mulberry(cfg.seed);
-    this.teams = BOTH.map(() => ({ mp: START_MP, queue: [], prodT: 0, tickets: cfg.tickets, hqCd: 0, aiT: 1, ai: false, style: 'balanced' as AiStyle, brain: { obj: -1, strike: false, since: 0 }, bonus: 1, strikeCd: STRIKE.first, ping: null }));
+    this.teams = BOTH.map(() => ({ mp: START_MP, queue: [], prodT: 0, tickets: cfg.tickets, hqCd: 0, aiT: 1, ai: false, style: 'balanced' as AiStyle, brain: { obj: -1, strike: false, since: 0 }, bonus: 1, strikeCd: STRIKE.first, ping: null, spots: new Map() }));
     this.points = world.map.points.map(p => ({ x: p.x, z: p.z, name: p.name, vp: !!p.vp, own: -1, prog: 0, contested: false }));
     for (const p of players) this.addPlayer(p);
     for (const t of BOTH) {
@@ -135,12 +135,19 @@ export class Game {
   }
   removePlayer(id: number) {
     const p = this.players.get(id); if (!p) return;
-    this.setConnected(p, false); this.players.delete(id);
+    this.setConnected(p, false); this.players.delete(id); this.teams[p.team].spots.delete(id);
     if (p.officer) this.soldiers = this.soldiers.filter(s => s !== p.officer);
     if (p.role === 'commander' && !this.hasCommander(p.team)) this.teams[p.team].ai = true;
   }
   hasCommander(t: Team) { return [...this.players.values()].some(p => p.team === t && p.role === 'commander' && p.connected); }
   canCommand(p: Player) { return p.role !== 'spectator' && p.commanding && this.over === null; }
+
+  /** an officer with binoculars up points something out to the commander */
+  spot(p: Player, x: number, z: number) {
+    if (p.role === 'spectator' || p.commanding || p.dead || !p.ent || p.c.wpn !== 'binoc' || this.over !== null || Math.abs(x) > this.world.hx || Math.abs(z) > this.world.hz || Math.hypot(x - p.ent.x, z - p.ent.z) > SPOT_RANGE + 5) return;
+    this.teams[p.team].spots.set(p.id, { x, z, color: p.color, until: this.t + PING_TIME }); this.events.push({ e: 'mark', x, z, name: p.name, color: p.color, team: p.team, spot: true });
+    this.say(this.hasCommander(p.team) || this.cfg.sandbox ? 'Pinged for your commander' : 'The computer is commanding: it cannot see your pings', { player: p.id });
+  }
 
   nearSquadMan(p: Player): Soldier | null {
     if (!p.ent || p.dead || p.ent !== p.officer) return null;
@@ -358,10 +365,9 @@ export class Game {
   private updateSquad(sq: Squad, dt: number) {
     const men = aliveMen(sq); if (!men.length) { sq.alive = false; return; }
     sq.supp = Math.max(0, sq.supp - 0.4 * dt);
-    const T = TYPES[sq.type], o = sq.order, lead = sq.leader; let spd = T.speed * (sq.supp > MOVE_SUPP ? 0.5 : 1), moving = false;
+    const T = TYPES[sq.type], o = sq.order, lead = sq.leader; const spd = T.speed * (!lead && o.k === 'retreat' ? RETREAT_SPEED : sq.supp > MOVE_SUPP ? 0.5 : 1); let moving = false;
     if (lead?.ent) { sq.cx = lead.ent.x; sq.cz = lead.ent.z; sq.face = lead.c.yaw; const gun = men.find(m => m.w === T.heavy); moving = gun && !gun.ctl ? gun.moving : lead.ent.moving; }
     else {
-      if (o.k === 'retreat') spd *= 1.35;
       let halt = false;
       if (o.k === 'attack') {
         const ts = o.sq;

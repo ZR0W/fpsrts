@@ -18,7 +18,7 @@ interface Frame { T: number; ents: Map<number, Ent> }
 export class Match {
   readonly world: World; readonly stage: Stage; readonly net: Net; room: RoomState;
   ents: Ent[] = []; slow: SlowInfo | null = null; head: SnapHead | null = null; team: Team = 0; keys = new Set<string>(); menuOpen = false; renderT = 0;
-  private frames: Frame[] = []; private events: { T: number; e: GameEvent }[] = []; private offset = NaN; private last = 0; private hud = 0; private alive = true; private fogT = 0; private pingLabel = el('div', { class: 'ping' }, '◎'); private pointLabels: HTMLElement[]; private mateLabels = new Map<number, HTMLElement>();
+  private frames: Frame[] = []; private events: { T: number; e: GameEvent }[] = []; private offset = NaN; private last = 0; private hud = 0; private alive = true; private fogT = 0; private pingLabel = el('div', { class: 'ping' }, '◎'); private pointLabels: HTMLElement[]; private mateLabels = new Map<number, HTMLElement>(); private spotLabels = new Map<number, HTMLElement>();
   private perf: ClientPerf; readonly command: Command; readonly field: Field; readonly foley: Foley; onMenu: (open: boolean) => void = () => {};
 
   constructor(net: Net, stage: Stage, world: World, room: RoomState) {
@@ -78,13 +78,15 @@ export class Match {
       case 'proj': fx.projectile(e.id, e.a, e.d, e.v); if (!(f && e.src === mine)) { fx.flash(e.a.x + e.d.x * 2, e.a.y, e.a.z + e.d.z * 2, 1.4); snd(e.w, e.a.x, e.a.z); } break;
       case 'boom': if (e.id) fx.endProjectile(e.id); fx.boom(e.x, e.z, e.k); if (e.fire) fx.fire(e.x, e.z, 40, 0.8); snd('boom', e.x, e.z, false, e.k); if (f) this.field.shake(e.x, e.z); break;
       case 'strike': fx.strike(e.x, e.z, e.dir, e.T, e.team === this.team || this.view === 'spec'); setTimeout(() => { if (this.alive) snd('plane', e.x, e.z); }, Math.max(0, e.T - 3.5) * 1000); toast(e.team === this.team ? `Airstrike in ${Math.round(e.T)} seconds — watch for the red smoke` : 'ENEMY AIRSTRIKE — get away from the red smoke!'); break;
-      case 'mark': if (!f) fx.marker(e.x, e.z, parseInt((COLORS[e.color] ?? '#ffffff').slice(1), 16)); else toast(`${e.name} pinged a target — follow the compass`); break;
+      case 'mark': if (e.spot) toast(`${e.name} spotted something`); if (!f) fx.marker(e.x, e.z, parseInt((COLORS[e.color] ?? '#ffffff').slice(1), 16)); else toast(`${e.name} pinged a target — follow the compass`); break;
     }
   }
   private labels() {
     const pg = this.slow?.ping, ps = pg && this.stage.toScreen(pg.x, this.world.ground(pg.x, pg.z), pg.z); this.pingLabel.hidden = !ps?.ok; if (pg && ps) { this.pingLabel.style.left = `${ps.x}px`; this.pingLabel.style.top = `${ps.y}px`; this.pingLabel.style.color = COLORS[pg.color]; }
     this.world.map.points.forEach((p, i) => { const s = this.stage.toScreen(p.x, this.world.ground(p.x, p.z) + (p.vp ? 8.5 : 6.5), p.z), L = this.pointLabels[i], q = this.slow?.points[i]; L.hidden = !s.ok || !q; if (!s.ok || !q) return; L.style.left = `${s.x}px`; L.style.top = `${s.y}px`; const n = L.firstChild as HTMLElement, b = L.querySelector('i')!, name = `${p.vp ? '★ ' : ''}${p.name}${q.con ? ' ⚔' : ''}`; if (n.textContent !== name) n.textContent = name; n.style.color = q.own < 0 ? '#eee' : TEAMS[q.own].css; b.style.width = `${Math.abs(q.prog)}%`; b.style.background = TEAMS[q.prog > 0 ? 0 : 1].css; });
     const here = new Set<number>(); for (const m of this.slow?.mates ?? []) { const e = m.ent ? this.ents.find(x => x.id === m.ent) : undefined, p = this.player(m.id); if (!e || !p || (!e.officer && !e.player)) continue; here.add(m.id); let L = this.mateLabels.get(m.id); if (!L) { L = el('div', { class: 'mate' }, p.name); this.mateLabels.set(m.id, L); $('labels').append(L); } const s = this.stage.toScreen(e.x, this.world.ground(e.x, e.z) + 3.6, e.z); L.hidden = !s.ok; L.style.left = `${s.x}px`; L.style.top = `${s.y}px`; L.style.color = COLORS[p.color] ?? '#fff'; }
+    const spots = this.slow?.cmd?.spots ?? []; for (const p of spots) { let L = this.spotLabels.get(p.id); if (!L) { L = el('div', { class: 'spot' }); this.spotLabels.set(p.id, L); $('labels').append(L); } const s = this.stage.toScreen(p.x, this.world.ground(p.x, p.z), p.z), t = `${this.player(p.id)?.name ?? 'Officer'} ▾`; if (L.textContent !== t) L.textContent = t; L.hidden = !s.ok; L.style.left = `${s.x}px`; L.style.top = `${s.y}px`; L.style.color = COLORS[p.color] ?? '#fff'; }
+    for (const [id, L] of this.spotLabels) if (!spots.some(p => p.id === id)) { L.remove(); this.spotLabels.delete(id); }
     for (const [id, L] of this.mateLabels) if (!here.has(id)) { L.remove(); this.mateLabels.delete(id); }
   }
   /** What our side can see, worked out as the server does it: hills, houses and tall grass block the view. Men standing together share one lookout. */

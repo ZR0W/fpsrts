@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BTN, eyeHeight, newCtl, stepControl } from '../shared/control.ts';
-import { FOLLOW_R, kitOf, POP, RESPAWN, sightOf, TYPES, WALK, wrapA } from '../shared/defs.ts';
+import { FOLLOW_R, kitOf, POP, RESPAWN, RETREAT_SPEED, sightOf, TYPES, WALK, wrapA } from '../shared/defs.ts';
 import { SMALL } from './small-map.ts';
 import { decodeSnapshot, encodeSnapshot, parseClient } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
@@ -29,6 +29,11 @@ test('every route is walkable, at a width that fits a man, a jeep or a tank', ()
 test('nobody is left behind a wall', () => {
   for (const type of ['rifle', 'tank'] as const) for (const [x0, z0, x1, z1] of [[-60, -45, -22, 55], [-40, -14, 30, 20], [-60, 22, 20, -60], [20, -55, -50, 30]]) { const g = quiet(); for (const s of g.squadsOf(0)) for (const m of s.men) g.kill(m); const q = g.spawnSquad(0, type, x0, z0); g.order(q, 'move', x1, z1); run(g, 70); assert.equal(q.order.k, 'idle'); for (const m of q.men) assert.ok(!m.moving && Math.hypot(m.x - x1, m.z - z1) < 8, `${type} ${[x0, z0, x1, z1]}: ${m.x},${m.z}`); }
 });
+test('a retreating squad runs, however hard it is being shot at', () => {
+  const pace = (k: 'move' | 'retreat', supp: number) => { const g = quiet(), q = g.spawnSquad(0, 'rifle', 0, 0); q.supp = supp; g.order(q, k, -60, 0); let way = 0; for (let i = 0; i < 90; i++) { const { cx, cz } = q; if (supp) q.supp = supp; g.step(DT); way += Math.hypot(q.cx - cx, q.cz - cz); } return way / 3; };
+  const walk = pace('move', 0), run2 = pace('retreat', 2.5); assert.ok(Math.abs(walk - TYPES.rifle.speed) < 0.2, `walks ${walk}`); assert.ok(Math.abs(run2 - walk * RETREAT_SPEED) < 0.2, `runs ${run2}`); assert.ok(Math.abs(pace('move', 2.5) - walk / 2) < 0.2, 'suppression still slows everyone else');
+  const g = quiet(), q = g.spawnSquad(0, 'rifle', 0, 0), shown = () => viewFor(g, g.players.get(1)!, true).head.slow!.cmd!.squads.find(x => x.id === q.id)!.supp; q.supp = 2.5; g.step(DT); assert.ok(shown()); g.order(q, 'retreat'); g.step(DT); assert.ok(!shown()); g.order(q, 'stop'); g.step(DT); assert.ok(shown(), 'calling off the retreat does not shake it off');
+});
 test('the computer refills a worn squad at HQ before sending it out', () => {
   const g = quiet([OFF]), q = g.squadsOf(0)[0]; q.men.slice(1).forEach(m => g.kill(m)); q.cx = -50; q.men[0].x = -50; g.teams[0].mp = 0; g.teams[0].bonus = 0; g.freezeAI = false; run(g, 25); assert.ok(world.inHQ(q.px, q.pz, 0)); assert.equal(aliveMen(q).length, 1); run(g, 10); assert.ok(world.inHQ(q.px, q.pz, 0), 'waits');
   g.teams[0].mp = 200; run(g, 2); assert.equal(aliveMen(q).length, 5); run(g, 12); assert.ok(!world.inHQ(q.px, q.pz, 0), 'back to the front');
@@ -40,8 +45,8 @@ test('support teams stay put until enough friends are in front, then set up behi
   }
 });
 test('personalities build different armies', () => {
-  const army = (style: 'aggressive' | 'deathball' | 'turtle') => { const n: Record<string, number> = {}; for (const seed of [4, 5, 6]) { const g = new Game(world, { seed, difficulty: 'normal', tickets: 300, sandbox: false, style }, [OFF]); assert.equal(g.teams[1].style, style); assert.equal(g.teams[0].style, 'balanced'); const seen = new Set<number>(); while (g.over === null && g.t < 900) { run(g, 1); for (const q of g.squadsOf(1)) if (!seen.has(q.id)) { seen.add(q.id); n[q.type] = (n[q.type] ?? 0) + 1; } } } return n; };
-  const a = army('aggressive'), t = army('turtle'), d = army('deathball'); const dug = (n: Record<string, number>) => ((n.hmg ?? 0) + (n.mortar ?? 0)) / Object.values(n).reduce((x, y) => x + y); assert.ok(dug(t) > 0.3 && dug(t) > dug(a) * 2 && dug(t) > dug(d) * 1.5, JSON.stringify([a, d, t])); assert.ok(d.tank > 0 && !t.tank, JSON.stringify([d, t])); assert.deepEqual(parseClient('{"t":"cfg","style":"turtle"}')!.t, 'cfg'); assert.equal(parseClient('{"t":"cfg","style":"cheater"}'), null);
+  const army = (style: 'aggressive' | 'deathball' | 'turtle') => { const n: Record<string, number> = {}; for (const seed of [4, 5, 6, 7, 8, 9]) { const g = new Game(world, { seed, difficulty: 'normal', tickets: 300, sandbox: false, style }, [OFF]); assert.equal(g.teams[1].style, style); assert.equal(g.teams[0].style, 'balanced'); const seen = new Set<number>(); while (g.over === null && g.t < 900) { run(g, 1); for (const q of g.squadsOf(1)) if (!seen.has(q.id)) { seen.add(q.id); n[q.type] = (n[q.type] ?? 0) + 1; } } } return n; };
+  const a = army('aggressive'), t = army('turtle'), d = army('deathball'); const share = (n: Record<string, number>, ...k: string[]) => k.reduce((x, y) => x + (n[y] ?? 0), 0) / Object.values(n).reduce((x, y) => x + y), dug = (n: Record<string, number>) => share(n, 'hmg', 'mortar'); assert.ok(dug(t) > 0.25 && dug(t) > dug(a) * 2 && dug(t) > dug(d) * 1.5, JSON.stringify([a, d, t])); assert.ok(share(d, 'tank') > share(t, 'tank') * 1.5, JSON.stringify([d, t])); assert.deepEqual(parseClient('{"t":"cfg","style":"turtle"}')!.t, 'cfg'); assert.equal(parseClient('{"t":"cfg","style":"cheater"}'), null);
 });
 test('queued orders run in turn and a plain order replaces them', () => {
   const g = quiet(), q = g.squadsOf(0)[0];

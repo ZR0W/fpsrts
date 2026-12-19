@@ -16,7 +16,7 @@ export function rayPost(o: Vec3, d: Vec3, x: number, z: number, r: number, h: nu
   const t = (-B - Math.sqrt(disc)) / (2 * A), y = o.y + d.y * t - base; return t < 0 || y < 0 || y > h ? -1 : t;
 }
 const CELL = 2, BUCKET = 10, REACH = 2;
-export const DOOR = 2.2, WALL = 0.3, SILL = 1, GRASS_H = 1.5;
+export const DOOR = 2.2, WALL = 0.3, /** a window opens from SILL up to LINTEL, and is WIDE times as wide as the solid wall beside it */ SILL = 0.9, LINTEL = 2.4, WIDE = 2, GRASS_H = 1.5;
 /** a metre of tall grass counts as this many extra metres of distance when somebody tries to see through it */
 const GRASS = 3;
 
@@ -90,7 +90,7 @@ export class World {
     const side = (alongX: boolean, at: number, a: number, b: number, window: boolean) => H.walls.push(alongX ? this.put(a, b, at - WALL / 2, at + WALL / 2, window ? SILL : h, window ? 100 : 150, n, y) : this.put(at - WALL / 2, at + WALL / 2, a, b, window ? SILL : h, window ? 100 : 150, n, y));
     for (const alongX of [true, false]) for (const s of [-1, 1]) {
       const at = alongX ? z + s * d / 2 : x + s * w / 2, c = alongX ? x : z, L = alongX ? w : d, door = alongX === (along === 'x');
-      const run = (a: number, b: number) => { const k = b - a < 2.4 ? 1 : 2 * Math.max(1, Math.round((b - a) / 5)) + 1; for (let i = 0; i < k; i++) side(alongX, at, a + (b - a) * i / k, a + (b - a) * (i + 1) / k, i % 2 === 1); };
+      const run = (a: number, b: number) => { const k = b - a < 2.4 ? 1 : 2 * Math.max(1, Math.round((b - a) / 5)) + 1, part = (b - a) / ((k + 1) / 2 + (k - 1) / 2 * WIDE), edge = (i: number) => (i === k ? b : a + part * (Math.ceil(i / 2) + Math.floor(i / 2) * WIDE)); for (let i = 0; i < k; i++) side(alongX, at, edge(i), edge(i + 1), i % 2 === 1); };
       if (door) { run(c - L / 2, c - DOOR / 2); run(c + DOOR / 2, c + L / 2); } else run(c - L / 2, c + L / 2);
     }
   }

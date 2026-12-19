@@ -57,7 +57,9 @@ export const WEAP: Record<WeaponKey, WeaponDef> = {
 
 /** how far a soldier reveals the map for the commander */
 export const sightOf = (w: WeaponKey) => (w === 'sniper' ? 70 : SIGHT);
-export const FOLLOW_R = 14, PING_TIME = 45;
+/** a retreating squad runs this much faster than its usual pace, however hard it is being shot at */
+export const RETREAT_SPEED = 1.5;
+export const FOLLOW_R = 14, PING_TIME = 45, /** how far binoculars can see and ping */ SPOT_RANGE = 260;
 export const SIGHT = 45, CAP_R = 9, POP = 12, MOVE_SUPP = 1, VEHICLE_COVER = 4, REPAIR_AFTER = 8, REPAIR_RATE = 14;
 export const START_MP = 400, MAX_MP = 1500, MAX_QUEUE = 5, REINFORCE_COST = 30, RESPAWN = 6, JOIN_RANGE = 4.5;
 /** the commander's airstrike: bombs along a strip `len` by `wid` metres, `delay` seconds after the call */

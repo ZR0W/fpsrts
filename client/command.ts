@@ -108,6 +108,7 @@ export class Command {
     const g = $<HTMLCanvasElement>('mini').getContext('2d')!, m = this.m, { X, Z } = drawMap(g, m.world, (this.paper ??= m.stage.scenery.paper()), m.stage.scenery.territory, m.stage.scenery.fogOn ? m.stage.scenery.fog : null); m.world.map.points.forEach((p, i) => { const own = m.slow!.points[i].own; g.fillStyle = own < 0 ? '#eee' : TEAMS[own].css; g.beginPath(); g.arc(X(p.x), Z(p.z), p.vp ? 5 : 4, 0, TAU); g.fill(); g.strokeStyle = p.vp ? '#ffd24a' : '#222'; g.lineWidth = 1.5; g.stroke(); });
     for (const e of m.ents) if (e.alive) { g.fillStyle = e.officer || e.player ? '#ffd24a' : this.sel.has(e.sq) ? '#9cff8a' : TEAMS[e.team].css; g.fillRect(X(e.x) - 1.5, Z(e.z) - 1.5, 3, 3); }
     const pg = m.slow!.ping; if (pg) { g.strokeStyle = COLORS[pg.color]; g.lineWidth = 2; for (const r of [3, 7]) { g.beginPath(); g.arc(X(pg.x), Z(pg.z), r, 0, TAU); g.stroke(); } }
+    for (const p of m.slow!.cmd?.spots ?? []) { const x = X(p.x), z = Z(p.z); g.fillStyle = COLORS[p.color]; g.strokeStyle = '#000'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, z); g.lineTo(x - 5, z - 9); g.lineTo(x + 5, z - 9); g.closePath(); g.stroke(); g.fill(); }
     const c = [[0, 0], [innerWidth, 0], [innerWidth, innerHeight], [0, innerHeight]].map(([x, y]) => m.stage.groundAt(x, y)); if (c.every(Boolean)) { g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1; g.beginPath(); for (const p of c) g.lineTo(X(p!.x), Z(p!.z)); g.closePath(); g.stroke(); }
   }
 }

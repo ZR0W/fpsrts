@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP_R, dd2, lerp, mulberry, TAU, TEAMS, type Team } from '../../shared/defs.ts';
 import { fileUrl } from '../files.ts';
-import { DOOR, GRASS_H, WALL, type House, type Obstacle, type World } from '../../shared/world.ts';
+import { DOOR, GRASS_H, LINTEL, WALL, type House, type Obstacle, type World } from '../../shared/world.ts';
 
 type V3 = [number, number, number];
 /** many copies of one shape, some of which vanish (walls, sandbags) or appear (rubble) when an obstacle breaks */
@@ -184,7 +184,7 @@ export class Scenery {
       const tone = [0xb9ac93, 0xa89e8a, 0xc2b08c, 0x9d8f7e][n % 4], mid = (o: Obstacle): [number, number, number, number] => [(o.x0 + o.x1) / 2, (o.z0 + o.z1) / 2, o.x1 - o.x0, o.z1 - o.z0];
       for (const o of H.walls) {
         const [x, z, w, d] = mid(o); box.push({ p: [x, o.y + o.h / 2 - 0.4, z], s: [w, o.h + 0.8, d], c: tone, of: o });
-        if (o.low) { const along = w > d; box.push({ p: [x, o.y + (2.1 + H.h) / 2, z], s: [w, H.h - 2.1, d], c: tone, of: o }, { p: [x, o.y + o.h + 0.03, z], s: [along ? w : d + 0.16, 0.07, along ? d + 0.16 : d], c: 0x6a5236, of: o }); }
+        if (o.low) { const along = w > d; box.push({ p: [x, o.y + (LINTEL + H.h) / 2, z], s: [w, H.h - LINTEL, d], c: tone, of: o }, { p: [x, o.y + o.h + 0.03, z], s: [along ? w : w + 0.16, 0.07, along ? d + 0.16 : d], c: 0x6a5236, of: o }); }
       }
       const c = [(H.x0 + H.x1) / 2, (H.z0 + H.z1) / 2], w = H.x1 - H.x0, d = H.z1 - H.z0;
       for (const s of [-1, 1]) box.push(H.along === 'x' ? { p: [c[0], H.y + (2.2 + H.h) / 2, c[1] + s * d / 2], s: [DOOR, H.h - 2.2, WALL], c: 0x6a5236, of: H } : { p: [c[0] + s * w / 2, H.y + (2.2 + H.h) / 2, c[1]], s: [WALL, H.h - 2.2, DOOR], c: 0x6a5236, of: H });

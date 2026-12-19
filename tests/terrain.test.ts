@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { START_MP, STRIKE, TYPES, WEAP } from '../shared/defs.ts';
 import { CROSSROADS } from '../shared/map.ts';
 import { parseClient } from '../shared/protocol.ts';
-import { World } from '../shared/world.ts';
+import { LINTEL, World } from '../shared/world.ts';
 import { aliveMen, Game, type NewPlayer } from '../sim/game.ts';
 import { viewFor } from '../sim/view.ts';
 import { SMALL } from './small-map.ts';
@@ -46,6 +46,12 @@ test('tall grass hides a man from afar, not from close by, and not once he fires
   const [gx, gz, rx] = CROSSROADS.grass.find(([x, z]) => x === -148 && z === -62)!, g = empty([CMD, FOE]), hid = g.spawnSquad(1, 'sniper', gx, gz).men[0]; for (const m of hid.sq!.men) { m.x = gx; m.z = gz; m.rel = 1e9; m.tgt = null; }
   const eye = g.spawnSquad(0, 'rifle', gx + rx + 14, gz); for (const m of eye.men) { m.x = gx + rx + 14; m.z = gz; m.rel = 1e9; } const seen = (x: number) => { for (const m of eye.men) m.x = x; g.computeVis(); return g.vis[0].has(hid); };
   hid.lastCombat = -99; assert.ok(world.los(gx + rx + 14, gz, gx, gz), 'nothing solid between them'); assert.ok(!seen(gx + rx + 14)); assert.ok(seen(gx + 7), 'close by'); hid.lastCombat = g.t; assert.ok(seen(gx + rx + 14), 'gave himself away');
+});
+test('windows are wide and open from waist height to above a man, and walls have no gaps', () => {
+  for (const h of world.houses) for (const win of h.walls.filter(o => o.low)) {
+    const X = win.x1 - win.x0 > win.z1 - win.z0, a = (o: typeof win) => (X ? o.x0 : o.z0), b = (o: typeof win) => (X ? o.x1 : o.z1), line = h.walls.filter(o => (X ? o.z0 === win.z0 && o.z1 === win.z1 : o.x0 === win.x0 && o.x1 === win.x1)), left = line.find(o => Math.abs(b(o) - a(win)) < 1e-9), right = line.find(o => Math.abs(a(o) - b(win)) < 1e-9);
+    assert.ok(left && right && !left.low && !right.low, 'solid wall on both sides'); assert.ok(b(win) - a(win) > 1.3); assert.ok(Math.abs(b(win) - a(win) - (b(left) - a(left)) * 2) < 1e-6); assert.ok(win.h < 1 && LINTEL > 2);
+  }
 });
 test('walls stop bullets, windows do not, and shells open the way', () => {
   const g = empty([CMD, OFF]), h = g.world.houses[0], c = mid(h), solid = h.walls.find(o => !o.low && o.z1 - o.z0 < 1)!, win = h.walls.find(o => o.low && o.z1 - o.z0 < 1)!, x = (solid.x0 + solid.x1) / 2, wx = (win.x0 + win.x1) / 2;
