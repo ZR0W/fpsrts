@@ -1,11 +1,12 @@
 // A running match on this PC: receives snapshots, shows the world smoothly a tenth of a second in the past, and hands
 // control to the command view or the field view. It decides nothing about the game; the server does.
-import { clamp, COLORS, lerp, sightOf, TAU, TEAMS, wrapA, type Team } from '../shared/defs.ts';
+import { clamp, COLORS, lerp, sightOf, TAU, TEAMS, WEAP, wrapA, type Team } from '../shared/defs.ts';
 import { decodeSnapshot, type Ent, type GameEvent, type RoomState, type SlowInfo, type SnapHead } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
 import { audioInit, ears, snd } from './audio.ts';
 import { Command } from './command.ts';
 import { Field } from './field.ts';
+import { Foley } from './foley.ts';
 import { Stage } from './gfx/stage.ts';
 import type { Net } from './net.ts';
 import { ClientPerf } from './perf.ts';
@@ -18,14 +19,14 @@ export class Match {
   readonly world: World; readonly stage: Stage; readonly net: Net; room: RoomState;
   ents: Ent[] = []; slow: SlowInfo | null = null; head: SnapHead | null = null; team: Team = 0; keys = new Set<string>(); menuOpen = false; renderT = 0;
   private frames: Frame[] = []; private events: { T: number; e: GameEvent }[] = []; private offset = NaN; private last = 0; private hud = 0; private alive = true; private fogT = 0; private pingLabel = el('div', { class: 'ping' }, '◎'); private pointLabels: HTMLElement[]; private mateLabels = new Map<number, HTMLElement>();
-  private perf: ClientPerf; readonly command: Command; readonly field: Field; onMenu: (open: boolean) => void = () => {};
+  private perf: ClientPerf; readonly command: Command; readonly field: Field; readonly foley: Foley; onMenu: (open: boolean) => void = () => {};
 
   constructor(net: Net, stage: Stage, world: World, room: RoomState) {
-    this.net = net; this.perf = new ClientPerf(net); this.stage = stage; this.world = world; this.room = room; this.command = new Command(this); this.field = new Field(this);
+    this.net = net; this.perf = new ClientPerf(net); this.stage = stage; this.world = world; this.room = room; this.command = new Command(this); this.field = new Field(this); this.foley = new Foley(world);
     const L = $('labels'); L.replaceChildren(); this.pointLabels = world.map.points.map(p => { const e = el('div', { class: 'plbl' }, el('span', {}, (p.vp ? '★ ' : '') + p.name), el('div', { class: 'pb' }, el('i'))); L.append(e); return e; }); L.append(this.pingLabel);
     addEventListener('keydown', this.onKey); addEventListener('keyup', this.onKeyUp); addEventListener('blur', this.onBlur); this.last = performance.now(); requestAnimationFrame(this.frame);
   }
-  dispose() { this.alive = false; this.perf.dispose(); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKeyUp); removeEventListener('blur', this.onBlur); this.syncWalls('', true); this.command.dispose(); this.field.dispose(); this.stage.units.clear(); this.stage.fx.clear(); this.stage.fx.waypoints([]); this.stage.scenery.setOwners(this.world.map.points.map(() => -1)); $('labels').replaceChildren(); for (const id of ['rts', 'fps', 'labels', 'debug']) show(id, false); }
+  dispose() { this.alive = false; this.perf.dispose(); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKeyUp); removeEventListener('blur', this.onBlur); this.syncWalls('', true); this.command.dispose(); this.field.dispose(); this.foley.stop(); this.stage.units.clear(); this.stage.fx.clear(); this.stage.fx.waypoints([]); this.stage.scenery.setOwners(this.world.map.points.map(() => -1)); $('labels').replaceChildren(); for (const id of ['rts', 'fps', 'labels', 'debug']) show(id, false); }
   get view() { return this.head?.view ?? null; }
   get isField() { return this.view === 'field'; }
   get frozen() { return this.room.phase !== 'playing' || this.room.paused !== '' || this.menuOpen; }
@@ -46,7 +47,7 @@ export class Match {
   /** the server says which walls are gone; `quiet`: no dust, because it happened while we weren't looking */
   private syncWalls(key: string, quiet: boolean) {
     const changed = this.world.setBroken(key || '0'.repeat(this.world.broken.length)); if (!changed.length) return; this.stage.scenery.walls(); if (quiet) return;
-    for (const o of changed.slice(0, 12)) this.stage.fx.crumble((o.x0 + o.x1) / 2, (o.z0 + o.z1) / 2);
+    for (const [i, o] of changed.slice(0, 12).entries()) { const x = (o.x0 + o.x1) / 2, z = (o.z0 + o.z1) / 2; this.stage.fx.crumble(x, z); if (i < 3) this.foley.crumble(x, z); }
   }
   reconnected() { this.offset = NaN; this.frames = []; this.field.reset(); }
   private switchView() {
@@ -64,16 +65,18 @@ export class Match {
     for (const e of a.ents.values()) { const n = b.ents.get(e.id); if (!n || Math.abs(n.x - e.x) + Math.abs(n.z - e.z) > 8) { out.push({ ...e }); continue; } out.push({ ...e, x: lerp(e.x, n.x, u), z: lerp(e.z, n.z, u), yaw: e.yaw + wrapA(n.yaw - e.yaw) * u, tyaw: e.tyaw + wrapA(n.tyaw - e.tyaw) * u }); }
     this.ents = out; while (F.length > 2 && F[1].T < t - 0.5) F.shift();
   }
+  /** what a shooter we can see is holding, so each gun sounds like itself */
+  private gunOf(id: number) { const w = this.ents.find(e => e.id === id)?.w; return w && WEAP[w].range > 0 && !WEAP[w].radius ? w : undefined; }
   private play(e: GameEvent) {
     const fx = this.stage.fx, mine = this.head?.me?.ent, f = this.isField;
     switch (e.e) {
       case 'msg': toast(e.text); break;
       case 'hurt': this.field.hurt(e.d, e.x, e.z); break;
       case 'hit': this.field.hit(e.kill); break;
-      case 'shot': if (f && e.src === mine && !this.head?.me?.c.drive) break; if (e.big) fx.streak(e.a, e.b, e.team); else fx.tracer(e.a, e.b, e.team); fx.flash(e.a.x, e.a.y, e.a.z, e.big ? 0.9 : 0.6); if (e.dust) fx.dust(e.b, e.hit); snd('shot', e.a.x, e.a.z); break;
-      case 'shell': fx.shell(e.a, e.b, e.T, e.apex, e.team === this.team); if (!(f && e.src === mine)) snd('thump', e.a.x, e.a.z); break;
-      case 'proj': fx.projectile(e.id, e.a, e.d, e.v); if (!(f && e.src === mine)) { fx.flash(e.a.x + e.d.x * 2, e.a.y, e.a.z + e.d.z * 2, 1.4); snd('thump', e.a.x, e.a.z); } break;
-      case 'boom': if (e.id) fx.endProjectile(e.id); fx.boom(e.x, e.z, e.k); if (e.fire) fx.fire(e.x, e.z, 40, 0.8); snd('boom', e.x, e.z); if (f) this.field.shake(e.x, e.z); break;
+      case 'shot': if (f && e.src === mine && !this.head?.me?.c.drive) break; if (e.big) fx.streak(e.a, e.b, e.team); else fx.tracer(e.a, e.b, e.team); fx.flash(e.a.x, e.a.y, e.a.z, e.big ? 0.9 : 0.6); if (e.dust) fx.dust(e.b, e.hit); snd(this.gunOf(e.src) ?? (e.big ? 'hmg' : 'rifle'), e.a.x, e.a.z); this.foley.impact(e.b, e.hit, this.ents); break;
+      case 'shell': fx.shell(e.a, e.b, e.T, e.apex, e.team === this.team); if (!(f && e.src === mine)) snd('mortar', e.a.x, e.a.z); break;
+      case 'proj': fx.projectile(e.id, e.a, e.d, e.v); if (!(f && e.src === mine)) { fx.flash(e.a.x + e.d.x * 2, e.a.y, e.a.z + e.d.z * 2, 1.4); snd(e.w, e.a.x, e.a.z); } break;
+      case 'boom': if (e.id) fx.endProjectile(e.id); fx.boom(e.x, e.z, e.k); if (e.fire) fx.fire(e.x, e.z, 40, 0.8); snd('boom', e.x, e.z, false, e.k); if (f) this.field.shake(e.x, e.z); break;
       case 'strike': fx.strike(e.x, e.z, e.dir, e.T, e.team === this.team || this.view === 'spec'); setTimeout(() => { if (this.alive) snd('plane', e.x, e.z); }, Math.max(0, e.T - 3.5) * 1000); toast(e.team === this.team ? `Airstrike in ${Math.round(e.T)} seconds — watch for the red smoke` : 'ENEMY AIRSTRIKE — get away from the red smoke!'); break;
       case 'mark': if (!f) fx.marker(e.x, e.z, parseInt((COLORS[e.color] ?? '#ffffff').slice(1), 16)); else toast(`${e.name} pinged a target — follow the compass`); break;
     }
@@ -94,8 +97,9 @@ export class Match {
     if (!this.alive) return; requestAnimationFrame(this.frame); const dt = Math.min(0.1, (now - this.last) / 1000), fxDt = this.room.paused ? 0 : dt; this.last = now; if (!this.head) { this.stage.render(false); return; }
     const P = this.perf; P.begin(); this.interpolate(); this.events = this.events.filter(x => { if (x.T > this.renderT) return true; this.play(x.e); return false; }); P.lap('interpolate');
     const f = this.isField, st = this.stage, me = this.head.me; let drive = 0, steer = 0, hide = 0;
-    if (f) { this.field.update(dt); P.lap('control'); const c = this.field.c; if (me?.dead) hide = this.field.body; else if (c && me) { const e = this.ents.find(x => x.id === me.ent); if (c.drive) { drive = me.ent; steer = c.steer; if (e) { e.x = this.field.x; e.z = this.field.z; e.yaw = c.yaw; if (e.w === 'cannon') e.tyaw = c.yaw + c.tur; } } else hide = me.ent; } ears.x = this.field.x; ears.z = this.field.z; }
-    else { this.command.update(dt); P.lap('control'); this.fog(dt); P.lap('fog'); ears.x = st.cam.x; ears.z = st.cam.z; st.poseRts(); }
+    if (f) { this.field.update(dt); P.lap('control'); const c = this.field.c; if (me?.dead) hide = this.field.body; else if (c && me) { const e = this.ents.find(x => x.id === me.ent); if (c.drive) { drive = me.ent; steer = c.steer; if (e) { e.x = this.field.x; e.z = this.field.z; e.yaw = c.yaw; if (e.w === 'cannon') e.tyaw = c.yaw + c.tur; } } else hide = me.ent; } Object.assign(ears, { x: this.field.x, z: this.field.z, yaw: this.field.facing, up: 0 }); }
+    else { this.command.update(dt); P.lap('control'); this.fog(dt); P.lap('fog'); Object.assign(ears, { x: st.cam.x, z: st.cam.z, yaw: Math.PI, up: st.cam.h * 0.25 }); st.poseRts(); }
+    this.foley.update(this.ents, fxDt, f, f && me && !me.dead ? me.ent : 0, this.field.x, this.field.z);
     if (this.slow) st.scenery.setOwners(this.slow.points.map(p => p.own));
     st.units.sync(this.ents, { field: f, hideId: hide, driveId: drive, steer, selected: id => this.command.sel.has(id), dt: fxDt }); P.lap('units'); st.fx.update(fxDt, f); P.lap('effects'); st.scenery.update(dt, f, this.ents); P.lap('scenery'); if (!f) { this.labels(); P.lap('labels'); } st.render(f); P.lap('render');
     if ((this.hud -= dt) <= 0) { this.hud = f ? 0.05 : 0.15; if (f) this.field.hud(); else this.command.hud(); text('net', `${Math.round(this.net.ping)} ms`); P.lap('hud'); }

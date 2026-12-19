@@ -1,7 +1,7 @@
 // Builds the page into dist/: strips the types from client/ and shared/, and copies three.js and the fonts next to them.
 // No bundler: browsers load the modules directly, and the game never fetches anything from the internet.
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { dirname, join, relative, sep } from 'node:path';
 
@@ -30,12 +30,14 @@ for (const f of ['three.module.js', 'three.core.js']) out.set(`vendor/${f}`, rea
 const faces = [500, 700].map(w => { const f = `chakra-petch-latin-${w}-normal.woff2`; out.set(`client/${f}`, readFileSync(join(fonts, f))); return `@font-face{font-family:"Chakra Petch";font-weight:${w};font-display:swap;src:url("./${f}") format("woff2")}`; });
 out.set('client/style.css', `${faces.join('\n')}\n${readFileSync(join(root, 'client/style.css'), 'utf8')}`);
 
+// images, models and sounds go in client/public; the page finds them with fileUrl()
+function assets(dir: string) { for (const n of readdirSync(join(root, 'client/public', dir))) { const f = dir ? `${dir}/${n}` : n, at = join(root, 'client/public', f); if (statSync(at).isDirectory()) assets(f); else out.set(`files/${f}`, readFileSync(at)); } }
+if (existsSync(join(root, 'client/public'))) assets('');
+
 // everything sits under a folder named after its contents, so browsers can cache it for good and still notice a new build
 const hash = createHash('sha256'); for (const [n, b] of [...out].sort(([a], [b]) => (a < b ? -1 : 1))) hash.update(n).update(b);
 const base = `assets/${hash.digest('hex').slice(0, 12)}`;
 rmSync(dist, { recursive: true, force: true });
 for (const [n, b] of out) { const f = join(dist, base, n); mkdirSync(dirname(f), { recursive: true }); writeFileSync(f, b); }
 writeFileSync(join(dist, 'index.html'), readFileSync(join(root, 'client/index.html'), 'utf8').replace('./main.ts', `/${base}/client/main.js`).replace('./style.css', `/${base}/client/style.css`));
-// images, models and sounds go in client/public and are served from the same place in the page's address
-try { cpSync(join(root, 'client/public'), join(dist, 'files'), { recursive: true }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e; }
 console.log(`Built ${out.size} files into dist/`);

@@ -34,7 +34,7 @@ export class Field {
   dispose() { this.exit(); this.ac.abort(); }
   private get scoped() { return !!this.c && !this.c.drive && !!WEAP[this.c.wpn].scope && this.c.ads > 0.5; }
   private get magnify() { const w = this.c?.wpn ?? 'pistol'; return this.zoom[w] ?? (WEAP[w].scope?.[0] ?? 1) * 1.5; }
-  private get facing() { const c = this.c!; return c.drive ? c.yaw + c.look : this.yaw; }
+  get facing() { const c = this.c; return c?.drive ? c.yaw + c.look : this.yaw; }
   private get looking() { return !!document.pointerLockElement || this.noLock; }
   lock() { try { void Promise.resolve(this.m.stage.renderer.domElement.requestPointerLock()).catch((e: Error) => { if (e.name === 'NotSupportedError') this.noLock = true; }); } catch { this.noLock = true; } }
   unlock() { if (document.pointerLockElement) { this.leaving = true; document.exitPointerLock(); } }
@@ -70,7 +70,7 @@ export class Field {
   }
   private shot(c: Ctl) { // show it at once; the server decides what it hit
     const fx = this.m.stage.fx; const gy = this.m.world.ground(c.x, c.z); if (WEAP[c.wpn].speed) { const d = aimDir(c), r = c.drive ? 4 : 2.5; fx.flash(c.x + d.x * r, gy + (c.drive ? 2 : eyeHeight(c) - 0.25), c.z + d.z * r, c.drive ? 2.2 : 0.5); } else if (c.wpn !== 'mortar') { const s = spreadOf(c, !!this.me?.supp), r = () => (Math.random() * 2 - 1) * s, o = { x: c.x, y: gy + eyeHeight(c), z: c.z }, d = aimDir(c, r(), r(), r()), n = this.m.world.rayWorld(o, d), rx = -Math.cos(c.yaw) * 0.2, rz = Math.sin(c.yaw) * 0.2, a = { x: o.x + rx + d.x * 0.8, y: o.y - 0.15 + d.y * 0.8, z: o.z + rz + d.z * 0.8 }; fx[c.wpn === 'hmg' ? 'streak' : 'tracer'](a, { x: o.x + d.x * n, y: o.y + d.y * n, z: o.z + d.z * n }, this.m.team); fx.flash(a.x, a.y, a.z, 0.22); if (n < 149) fx.dust({ x: o.x + d.x * n, y: o.y + d.y * n, z: o.z + d.z * n }, false); }
-    snd(WEAP[c.wpn].radius ? 'thump' : 'me', c.x, c.z); afterShot(c); this.m.stage.kick();
+    snd(c.wpn, c.x, c.z, true); afterShot(c); this.m.stage.kick();
   }
   hurt(d: number, x: number, z: number) { this.red = Math.min(1, this.red + d); this.hurtAt = { x, z, t: 1.5 }; }
   hit(kill: boolean) { this.marker = kill ? 0.4 : 0.15; this.kill = kill; }

@@ -3,7 +3,7 @@ import { CHEAT_MP, COLORS, TEAMS } from '../shared/defs.ts';
 import { CROSSROADS } from '../shared/map.ts';
 import type { DebugKey, RoomState, ServerMsg } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
-import { audioInit } from './audio.ts';
+import { audioInit, audioState } from './audio.ts';
 import { Stage } from './gfx/stage.ts';
 import { Lobby } from './lobby.ts';
 import { Match } from './match.ts';
@@ -77,4 +77,4 @@ $('joinform').addEventListener('submit', e => { e.preventDefault(); const name =
 const bar = $('chatbar').querySelector('input')!, shut = () => { bar.value = ''; bar.blur(); show('chatbar', false); };
 bar.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { const t = bar.value.trim(); if (t) net.send({ t: 'chat', text: t }); shut(); } else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); shut(); } }); bar.addEventListener('blur', () => show('chatbar', false));
 $('again').addEventListener('click', () => location.reload()); addEventListener('pointerdown', audioInit); addEventListener('contextmenu', e => { if (match) e.preventDefault(); });
-Object.defineProperty(window, '__sc', { value: { get match() { return match; }, get room() { return room; }, net } }); // for tests and the console; it can only do what the page itself can
+Object.defineProperty(window, '__sc', { value: { get match() { return match; }, get room() { return room; }, get audio() { return audioState(); }, net } }); // for tests and the console; it can only do what the page itself can

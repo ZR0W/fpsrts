@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP_R, dd2, lerp, mulberry, TAU, TEAMS, type Team } from '../../shared/defs.ts';
+import { fileUrl } from '../files.ts';
 import { DOOR, GRASS_H, WALL, type House, type Obstacle, type World } from '../../shared/world.ts';
 
 type V3 = [number, number, number];
@@ -42,14 +43,14 @@ export class Scenery {
   private terrTex: THREE.CanvasTexture; private terr: THREE.Mesh; private sectorOf: Int8Array; private owners = '';
   private clock = { value: 0 }; private cloth: { g: THREE.BufferGeometry; base: Float32Array; w: number }[] = [];
   private flags: THREE.MeshLambertMaterial[] = []; private clouds: THREE.Sprite[] = []; private scene: THREE.Scene; private world: World; private parts: Parts[] = []; private roofs: THREE.Mesh[] = []; private contour: HTMLCanvasElement;
-  private rnd = mulberry(1337);
+  private rnd = mulberry(1337); private detail = { value: new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1) };
 
   constructor(scene: THREE.Scene, world: World) {
     this.scene = scene; this.world = world; const { w, h } = world.map;
     this.ground = this.paintGround();
     const gt = canvasTexture(this.ground); gt.anisotropy = 8;
     const land = new THREE.PlaneGeometry(w, h, w / 2, h / 2).rotateX(-Math.PI / 2), at = land.attributes.position; for (let i = 0; i < at.count; i++) at.setY(i, world.ground(at.getX(i), at.getZ(i))); land.computeVertexNormals();
-    const g = new THREE.Mesh(land, new THREE.MeshLambertMaterial({ map: gt })); g.receiveShadow = true; scene.add(g); this.contour = this.contours();
+    this.detail.value.needsUpdate = true; const g = new THREE.Mesh(land, this.soil(gt)); g.receiveShadow = true; scene.add(g); this.contour = this.contours();
     const outer = new THREE.Mesh(new THREE.PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2), lambert(0x8c8269)); outer.position.y = -0.05; scene.add(outer);
     this.territory = canvas(w * 2, h * 2)[0]; this.terrTex = canvasTexture(this.territory);
     this.terr = new THREE.Mesh(land, new THREE.MeshBasicMaterial({ map: this.terrTex, transparent: true, depthWrite: false, toneMapped: false })); this.terr.position.y = 0.06; scene.add(this.terr);
@@ -58,12 +59,40 @@ export class Scenery {
     this.sectorOf = this.sectors(); this.setOwners(world.map.points.map(() => -1));
     this.grass(); this.sandbags(); this.houses(); this.props(); this.trees(); this.sky();
   }
+  /** the painted map, with the grain of real grass, dirt and mud worked into it */
+  private soil(map: THREE.Texture) {
+    const { w, h } = this.world.map, kinds = new THREE.CanvasTexture(this.paintKinds()), mat = new THREE.MeshLambertMaterial({ map });
+    mat.onBeforeCompile = sh => {
+      sh.uniforms.uDetail = this.detail; sh.uniforms.uKinds = { value: kinds };
+      sh.fragmentShader = 'uniform sampler2D uDetail, uKinds;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+        vec3 kd = texture2D( uKinds, vMapUv ).rgb; vec4 kw = vec4( max( 0.0, 1.0 - kd.r - kd.g - kd.b ), kd ); vec2 gp = vMapUv * vec2( ${w.toFixed(1)}, ${h.toFixed(1)} );
+        vec2 bent = mat2( 0.82, 0.57, -0.57, 0.82 ) * gp + 1.4 * sin( gp.yx * vec2( 0.23, 0.19 ) );
+        float fine = dot( texture2D( uDetail, bent / 3.1 ) - 0.5, kw ), broad = dot( texture2D( uDetail, gp.yx / 17.0 + 0.37 ) - 0.5, kw ); // turned, bent and in two sizes, so the repeats don't show
+        diffuseColor.rgb *= max( 0.2, 1.0 + fine * 1.5 + broad * 0.7 );`);
+    }; return mat;
+  }
+  /** fetches the close-up grain of the ground: four grey pictures in one file, kept as the four channels of one texture */
+  async load() {
+    const im = new Image(); im.src = fileUrl('textures/ground-detail.jpg'); await im.decode(); const N = im.width, [, g] = canvas(N, N * 4), px = new Uint8Array(N * N * 4); g.drawImage(im, 0, 0); const d = g.getImageData(0, 0, N, N * 4).data;
+    for (let k = 0; k < 4; k++) for (let i = 0, from = k * N * N * 4; i < N * N; i++) px[i * 4 + k] = d[from + i * 4];
+    const t = new THREE.DataTexture(px, N, N); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; this.detail.value.dispose(); this.detail.value = t;
+  }
   private y(x: number, z: number) { return this.world.ground(x, z); }
   private r(a: number, b: number) { return a + this.rnd() * (b - a); }
   private flat(x: number, z: number, r: number) { // free of obstacles and HQ flags
     const { world: W } = this; return Math.abs(x) < W.hx - 2 && Math.abs(z) < W.hz - 2 && !W.obs.some(o => x > o.x0 - r && x < o.x1 + r && z > o.z0 - r && z < o.z1 + r) && !W.map.hq.some(h => dd2(x, z, h.x, h.z) < 36);
   }
 
+  /** what the ground is made of: red is lush grass, green is dirt, blue is mud, and black is the dry ground everywhere else */
+  private paintKinds() {
+    const M = this.world.map, P = 2, [c, g] = canvas(M.w * P, M.h * P), X = (x: number) => (x + M.w / 2) * P, Z = (z: number) => (z + M.h / 2) * P; g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
+    const blob = (x: number, z: number, rad: number, rgb: string) => { const gr = g.createRadialGradient(X(x), Z(z), 0, X(x), Z(z), rad * P); gr.addColorStop(0, `rgba(${rgb},1)`); gr.addColorStop(0.6, `rgba(${rgb},.8)`); gr.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = gr; g.beginPath(); g.arc(X(x), Z(z), rad * P, 0, TAU); g.fill(); };
+    for (const p of [...M.points, ...M.hq.map(h => ({ x: h.x, z: h.z + 10 }))]) blob(p.x, p.z, 11, '0,255,0');
+    g.strokeStyle = '#0f0'; g.lineWidth = 4 * P; g.lineCap = g.lineJoin = 'round'; for (const road of M.roads) { g.beginPath(); road.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z)))); g.stroke(); }
+    g.fillStyle = '#f00'; for (const [x, z, rx, rz] of M.grass) { g.beginPath(); g.ellipse(X(x), Z(z), rx * P, rz * P, 0, 0, TAU); g.fill(); }
+    g.fillStyle = '#0f0'; for (const H of this.world.houses) g.fillRect(X(H.x0), Z(H.z0), (H.x1 - H.x0) * P, (H.z1 - H.z0) * P);
+    for (const [x, z] of M.fires) blob(x, z, 6, '0,0,255'); for (const [x, z, q] of M.craters) blob(x, z, q * 1.5, '0,0,255'); return c;
+  }
   private paintGround() {
     const M = this.world.map, P = 5, [c, g] = canvas(M.w * P, M.h * P), R = this.rnd, r = (a: number, b: number) => this.r(a, b), X = (x: number) => (x + M.w / 2) * P, Z = (z: number) => (z + M.h / 2) * P;
     const blob = (px: number, pz: number, rad: number, rgb: string, a: number) => { const gr = g.createRadialGradient(px, pz, 0, px, pz, rad); gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = gr; g.fillRect(px - rad, pz - rad, 2 * rad, 2 * rad); };
@@ -79,7 +108,7 @@ export class Scenery {
       sg.putImageData(im, 0, 0); g.drawImage(sc, 0, 0, c.width, c.height);
     }
     for (const p of [...M.points, ...M.hq.map(h => ({ x: h.x, z: h.z + 10 }))]) blob(X(p.x), Z(p.z), 11 * P, '128,112,88', 0.75);
-    for (let i = 0; i < 30000; i++) { g.fillStyle = R() < 0.5 ? 'rgba(95,85,68,.25)' : 'rgba(210,200,175,.22)'; g.fillRect(R() * c.width, R() * c.height, r(2, 7), r(2, 7)); }
+    for (let i = 0; i < 30000; i++) { g.fillStyle = R() < 0.5 ? 'rgba(95,85,68,.22)' : 'rgba(210,200,175,.19)'; g.beginPath(); g.ellipse(R() * c.width, R() * c.height, r(1, 3.5), r(1, 3.5), 0, 0, TAU); g.fill(); }
     const line = (road: number[][], off = 0) => { g.beginPath(); road.forEach(([x, z], i) => (i ? g.lineTo(X(x), Z(z + off)) : g.moveTo(X(x), Z(z + off)))); g.stroke(); };
     g.strokeStyle = '#8f826a'; g.lineWidth = 4 * P; g.lineCap = g.lineJoin = 'round'; for (const road of M.roads) line(road);
     g.strokeStyle = 'rgba(70,58,44,.45)'; g.lineWidth = 3; g.setLineDash([14, 6]); for (const road of M.roads) { line(road, -0.8); line(road, 0.8); } g.setLineDash([]);

@@ -30,7 +30,7 @@ export class Stage {
   resize() { this.renderer.setSize(innerWidth, innerHeight, false); this.rts.aspect = this.fps.aspect = innerWidth / innerHeight; this.rts.updateProjectionMatrix(); this.fps.updateProjectionMatrix(); }
   setQuality(low: boolean) { this.renderer.setPixelRatio(low ? 1 : Math.min(devicePixelRatio, 2)); this.sun.castShadow = !low; this.resize(); }
   /** compile shaders and upload textures before the match, so the first seconds don't stutter */
-  async warmUp() { this.scene.fog = this.fogF; await this.renderer.compileAsync(this.scene, this.fps); this.renderer.render(this.scene, this.fps); this.scene.fog = this.fogR; await this.renderer.compileAsync(this.scene, this.rts); this.renderer.render(this.scene, this.rts); }
+  async warmUp() { await this.scenery.load().catch((e: Error) => console.error(`The ground texture did not load: ${e.message}`)); this.scene.fog = this.fogF; await this.renderer.compileAsync(this.scene, this.fps); this.renderer.render(this.scene, this.fps); this.scene.fog = this.fogR; await this.renderer.compileAsync(this.scene, this.rts); this.renderer.render(this.scene, this.rts); }
 
   private buildGuns() {
     const metal = new THREE.MeshLambertMaterial({ color: 0x2a2a2a, depthTest: false }), wood = new THREE.MeshLambertMaterial({ color: 0x6b4a2b, depthTest: false }), green = new THREE.MeshLambertMaterial({ color: 0x55613f, depthTest: false });
