@@ -7,7 +7,7 @@ import { $, el, show, text } from './ui.ts';
 
 const WP: Record<string, [number, number, number]> = { move: [0.6, 1, 0.55], amove: [1, 0.62, 0.3], attack: [1, 0.35, 0.3], retreat: [1, 0.9, 0.35] };
 export const hpColor = (f: number) => (f > 0.6 ? '#7fd16b' : f > 0.3 ? '#e8c14a' : '#e8604a');
-const COVER: Record<string, string> = { house: 'In a building', grass: 'Tall grass cover', wall: 'Wall cover', vehicle: 'Vehicle cover' };
+const COVER: Record<string, string> = { house: 'In a building', grass: 'Tall grass cover', wood: 'Cover of the woods', wall: 'Wall cover', vehicle: 'Vehicle cover' };
 
 export function drawMap(g: CanvasRenderingContext2D, world: World, ground: HTMLCanvasElement, over: HTMLCanvasElement | null, fog: HTMLCanvasElement | null = null) {
   const W = g.canvas.width, H = g.canvas.height, sx = W / world.map.w, sz = H / world.map.h; g.drawImage(ground, 0, 0, W, H); if (over) g.drawImage(over, 0, 0, W, H);
@@ -18,14 +18,14 @@ export function drawMap(g: CanvasRenderingContext2D, world: World, ground: HTMLC
 }
 
 export class Command {
-  sel = new Set<number>(); private m: Match; private pending: 'move' | 'amove' | 'mark' | 'strike' | null = null; /** the airstrike being aimed: press at the spot, drag for the direction */ private drop: { x: number; z: number; dir: number } | null = null; private paper: HTMLCanvasElement | null = null; private chained = false; private drag: { x0: number; y0: number; x: number; y: number; add: boolean; pan: boolean } | null = null; private mouse = { x: 0, y: 0, in: false };
+  sel = new Set<number>(); private m: Match; private pending: 'move' | 'amove' | 'mark' | 'strike' | null = null; /** The airstrike being aimed: click the spot, point the mouse, click again; or press, drag and let go. `held`: the button is still down; `turned`: a direction was dragged */ private drop: { x: number; z: number; dir: number; held: boolean; turned: boolean } | null = null; /** an HMG being placed: press at the spot, drag for the direction, let go to send it */ private place: { x: number; z: number; face: number | null; q: boolean } | null = null; private paper: HTMLCanvasElement | null = null; private chained = false; private drag: { x0: number; y0: number; x: number; y: number; add: boolean; pan: boolean } | null = null; private mouse = { x: 0, y: 0, in: false };
   private ac = new AbortController(); private cards = new Map<number, HTMLElement>(); private queueKey = '';
 
   constructor(m: Match) {
     this.m = m; const o = { signal: this.ac.signal }, gl = m.stage.renderer.domElement, on = () => !!m.view && !m.isField && !m.menuOpen;
-    gl.addEventListener('mousedown', e => { if (on()) this.down(e); }, o); addEventListener('mousemove', e => { if (on()) this.move(e); else this.mouse.in = false; }, o); addEventListener('mouseup', e => { if (on()) this.up(e); else this.drag = null; }, o);
+    gl.addEventListener('mousedown', e => { if (on()) this.down(e); }, o); addEventListener('mousemove', e => { if (on()) this.move(e); else this.mouse.in = false; }, o); addEventListener('mouseup', e => { if (on()) this.up(e); else this.drag = this.place = null; }, o);
     document.addEventListener('mouseleave', () => { this.mouse.in = false; }, o); gl.addEventListener('contextmenu', e => e.preventDefault(), o); gl.addEventListener('wheel', e => { if (on()) m.stage.cam.h = clamp(m.stage.cam.h * (e.deltaY > 0 ? 1.1 : 0.9), 30, 240); }, { passive: true, ...o });
-    const mini = $('mini'), at = (e: MouseEvent) => { const r = mini.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * m.world.map.w - m.world.hx, z: (e.clientY - r.top) / r.height * m.world.map.h - m.world.hz }; };
+    const mini = $<HTMLCanvasElement>('mini'), { w, h } = m.world.map; mini.height = Math.round(240 * h / w); mini.style.height = `${mini.height}px`; const at = (e: MouseEvent) => { const r = mini.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * m.world.map.w - m.world.hx, z: (e.clientY - r.top) / r.height * m.world.map.h - m.world.hz }; };
     mini.addEventListener('mousedown', e => { const p = at(e); if (e.button === 0) { m.stage.cam.x = p.x; m.stage.cam.z = p.z; } else if (e.button === 2) this.send('move', p.x, p.z, 0, e.shiftKey); }, o); mini.addEventListener('contextmenu', e => e.preventDefault(), o);
     $('cmds').addEventListener('click', e => { const c = (e.target as HTMLElement).closest('button')?.dataset.c; if (c) this.cmd(c); }, o); $('build').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button')?.dataset.b; if (b) this.m.net.send({ t: 'build', type: b as SquadType }); }, o);
     $('queue').addEventListener('mousedown', e => { const i = (e.target as HTMLElement).closest<HTMLElement>('.q')?.dataset.i; if (i) m.net.send({ t: 'cancel', i: Number(i) }); }, o);
@@ -33,14 +33,14 @@ export class Command {
     $('buildrow').replaceChildren(...SQUAD_KEYS.map((t, i) => el('button', { data: { b: t } }, `${i + 1} · ${TYPES[t].name.replace(' Team', '')} `, el('small', {}, `${TYPES[t].cost} MP · ${TYPES[t].build}s`))));
   }
   dispose() { this.ac.abort(); this.clear(); }
-  clear() { this.sel.clear(); this.setPending(null); this.drag = null; $('selbox').hidden = true; this.m.stage.fx.waypoints([]); this.m.stage.fx.aimStrike(null); }
+  clear() { this.sel.clear(); this.setPending(null); this.drag = this.place = null; $('selbox').hidden = true; this.m.stage.fx.waypoints([]); this.m.stage.fx.aimStrike(null); }
   private squads(): SquadInfo[] { return this.m.slow?.cmd?.squads ?? []; }
   private get canOrder() { return this.m.view === 'cmd' && !this.m.frozen; }
   private centre(q: SquadInfo) { this.m.stage.cam.x = q.x; this.m.stage.cam.z = q.z; }
 
   // ---------- orders ----------
-  private send(k: 'move' | 'amove' | 'stop' | 'retreat', x = 0, z = 0, target = 0, q = false) {
-    if (!this.canOrder || !this.sel.size) return; this.m.net.send({ t: 'order', ids: [...this.sel], k, x, z, target, q }); if (k === 'move' || k === 'amove') this.m.stage.fx.marker(x, z, target ? 0xff5a4a : k === 'amove' ? 0xff9a4a : 0x9cff8a);
+  private send(k: 'move' | 'amove' | 'stop' | 'retreat', x = 0, z = 0, target = 0, q = false, face: number | null = null) {
+    if (!this.canOrder || !this.sel.size) return; this.m.net.send({ t: 'order', ids: [...this.sel], k, x, z, target, q, face }); if (k === 'move' || k === 'amove') this.m.stage.fx.marker(x, z, target ? 0xff5a4a : k === 'amove' ? 0xff9a4a : 0x9cff8a);
   }
   private aimAt(k: 'move' | 'amove', px: number, py: number, queued: boolean, attack: boolean) { const foe = attack ? this.manAt(px, py, e => e.team !== this.m.team) : null, g = this.m.stage.groundAt(px, py); if (foe) this.send(k, foe.x, foe.z, foe.sq, queued); else if (g) this.send(k, g.x, g.z, 0, queued); }
   cmd(c: string) {
@@ -48,8 +48,10 @@ export class Command {
     if (c === 'move' || c === 'amove') this.setPending(c); else if (c === 'stop' || c === 'retreat') this.send(c); else if (c === 'reinf') this.m.net.send({ t: 'reinf', ids: [...this.sel] });
   }
   private get ready() { const c = this.m.slow?.cmd; return !!c && c.strike <= 0 && c.mp >= STRIKE.cost; }
-  private setPending(p: Command['pending']) { this.pending = p; this.chained = false; this.drop = null; if (p !== 'strike') this.m.stage.fx.aimStrike(null); show('hint', !!p); if (p) text('hint', p === 'strike' ? `Airstrike: press where it should hit, drag for the direction, let go to call it · ${STRIKE.cost} MP · Esc cancels` : p === 'mark' ? 'Ping: click where to attack. Your officers get a compass pointing there · Esc cancels' : `${p === 'amove' ? 'Attack-move: click a spot or an enemy' : 'Move: click a spot'} · hold Shift to queue waypoints · Esc cancels`); }
-  cancel() { if (this.pending || this.sel.size) { this.setPending(null); this.sel.clear(); return true; } return false; }
+  private setPending(p: Command['pending']) { this.pending = p; this.chained = false; this.drop = null; if (p !== 'strike') this.m.stage.fx.aimStrike(null); show('hint', !!p); if (p) text('hint', p === 'strike' ? `Airstrike: click where it should hit, then point the mouse where the planes should fly and click again · ${STRIKE.cost} MP · Esc cancels` : p === 'mark' ? 'Ping: click where to attack. Your officers get a compass pointing there · Esc cancels' : `${p === 'amove' ? 'Attack-move: click a spot or an enemy' : 'Move: click a spot'} · hold Shift to queue waypoints · Esc cancels`); }
+  /** the fan of the HMG being placed, once there is a direction */
+  get plan() { const p = this.place; return p && p.face !== null && this.canOrder ? { x: p.x, z: p.z, tyaw: p.face, team: this.m.team } : null; }
+  cancel() { if (this.place) { this.place = null; return true; } if (this.pending || this.sel.size) { this.setPending(null); this.sel.clear(); return true; } return false; }
   shiftUp() { if (this.chained) this.setPending(null); }
   key(code: string) {
     const map: Record<string, string> = { KeyM: 'move', KeyA: 'amove', KeyS: 'stop', KeyR: 'retreat', KeyF: 'reinf', KeyG: 'mark', KeyH: 'strike' }; if (map[code]) this.cmd(map[code]);
@@ -60,20 +62,25 @@ export class Command {
   private manAt(px: number, py: number, ok: (e: Ent) => boolean) { let best: Ent | null = null, bd = 22 * 22; for (const e of this.m.ents) { if (!e.alive || !e.sq || !ok(e)) continue; const p = this.m.stage.toScreen(e.x, this.m.world.ground(e.x, e.z) + 1, e.z), d = (p.x - px) ** 2 + (p.y - py) ** 2; if (d < bd) { bd = d; best = e; } } return best; }
   private down(e: MouseEvent) {
     const { clientX: x, clientY: y } = e; (document.activeElement as HTMLElement | null)?.blur(); if (e.button === 1) { e.preventDefault(); this.drag = { x0: x, y0: y, x, y, add: false, pan: true }; return; } if (this.m.view !== 'cmd') return;
-    if (e.button === 2) { this.setPending(null); this.aimAt('move', x, y, e.shiftKey, true); return; } if (e.button !== 0) return;
-    if (this.pending === 'strike') { const g = this.m.stage.groundAt(x, y); if (g) this.drop = { ...g, dir: this.bearing(g) }; return; }
+    if (e.button === 2 && this.pending === 'strike') { this.setPending(null); return; }
+    if (e.button === 2) { this.setPending(null); this.place = null; const g = this.m.stage.groundAt(x, y);
+      if (g && this.canOrder && this.squads().some(q => q.type === 'hmg' && this.sel.has(q.id)) && !this.manAt(x, y, s => s.team !== this.m.team)) this.place = { x: g.x, z: g.z, face: null, q: e.shiftKey }; else this.aimAt('move', x, y, e.shiftKey, true); return; } if (e.button !== 0) return;
+    if (this.pending === 'strike') { if (this.drop) { this.bomb(); return; } const g = this.m.stage.groundAt(x, y); if (g) this.drop = { x: g.x, z: g.z, dir: this.bearing(g), held: true, turned: false }; return; }
     if (this.pending === 'mark') { const g = this.m.stage.groundAt(x, y); if (g && this.canOrder) this.m.net.send({ t: 'mark', ...g }); this.setPending(null); return; }
     if (this.pending) { this.aimAt(this.pending, x, y, e.shiftKey, this.pending === 'amove'); if (e.shiftKey) this.chained = true; else this.setPending(null); return; } this.drag = { x0: x, y0: y, x, y, add: e.shiftKey, pan: false };
   }
+  private bomb() { const d = this.drop!; if (this.canOrder) this.m.net.send({ t: 'strike', x: d.x, z: d.z, dir: d.dir }); this.setPending(null); }
   /** away from our own HQ, unless the commander drags another way */
   private bearing(g: { x: number; z: number }) { const h = this.m.world.map.hq[this.m.team]; return Math.atan2(g.x - h.x, g.z - h.z); }
   private move(e: MouseEvent) {
     const { clientX: x, clientY: y } = e, d = this.drag; this.mouse = { x, y, in: true };
-    if (this.drop) { const g = this.m.stage.groundAt(x, y); if (g && Math.hypot(g.x - this.drop.x, g.z - this.drop.z) > 4) this.drop.dir = Math.atan2(g.x - this.drop.x, g.z - this.drop.z); return; } if (!d) return; if (d.pan) { const k = this.m.stage.cam.h / innerHeight * 1.2; this.m.stage.moveRts(-(x - d.x) * k, -(y - d.y) * k); d.x = x; d.y = y; return; }
+    if (this.place) { const p = this.place, g = this.m.stage.groundAt(x, y); if (g) p.face = Math.hypot(g.x - p.x, g.z - p.z) > 3 ? Math.atan2(g.x - p.x, g.z - p.z) : null; return; }
+    if (this.drop) { const g = this.m.stage.groundAt(x, y); if (g && Math.hypot(g.x - this.drop.x, g.z - this.drop.z) > 4) { this.drop.dir = Math.atan2(g.x - this.drop.x, g.z - this.drop.z); this.drop.turned ||= this.drop.held; } return; } if (!d) return; if (d.pan) { const k = this.m.stage.cam.h / innerHeight * 1.2; this.m.stage.moveRts(-(x - d.x) * k, -(y - d.y) * k); d.x = x; d.y = y; return; }
     d.x = x; d.y = y; const b = $('selbox'); b.hidden = Math.abs(x - d.x0) + Math.abs(y - d.y0) <= 8; Object.assign(b.style, { left: `${Math.min(d.x0, x)}px`, top: `${Math.min(d.y0, y)}px`, width: `${Math.abs(x - d.x0)}px`, height: `${Math.abs(y - d.y0)}px` });
   }
   private up(e: MouseEvent) {
-    if (this.drop && e.button === 0) { if (this.canOrder) this.m.net.send({ t: 'strike', ...this.drop }); this.setPending(null); return; }
+    if (this.place && e.button === 2) { const p = this.place; this.place = null; this.send('move', p.x, p.z, 0, p.q, p.face); return; }
+    if (this.drop && e.button === 0) { if (this.drop.held && this.drop.turned) this.bomb(); else this.drop.held = false; return; }
     const d = this.drag; this.drag = null; $('selbox').hidden = true; if (!d || d.pan || e.button !== 0) return; const free = new Set(this.squads().filter(q => q.lead < 0).map(q => q.id)), before = new Set(this.sel); if (!d.add) this.sel.clear();
     if (Math.abs(d.x - d.x0) + Math.abs(d.y - d.y0) > 8) { const [x0, x1, y0, y1] = [Math.min(d.x0, d.x), Math.max(d.x0, d.x), Math.min(d.y0, d.y), Math.max(d.y0, d.y)]; for (const m of this.m.ents) if (m.alive && free.has(m.sq)) { const p = this.m.stage.toScreen(m.x, this.m.world.ground(m.x, m.z) + 1, m.z); if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) this.sel.add(m.sq); } return; }
     const man = this.manAt(d.x0, d.y0, s => free.has(s.sq)); if (man) { if (d.add && before.has(man.sq)) this.sel.delete(man.sq); else this.sel.add(man.sq); }
@@ -81,8 +88,8 @@ export class Command {
 
   // ---------- every frame ----------
   update(dt: number) {
-    const k = this.m.keys, has = (c: string) => k.has(c), st = this.m.stage, busy = this.sel.size > 0; let dx = +has('ArrowRight') + +has('KeyD') - +has('ArrowLeft') - +(has('KeyA') && !busy), dz = +has('ArrowDown') + +(has('KeyS') && !busy) - +has('ArrowUp') - +has('KeyW');
-    const { x, y } = this.mouse; if (this.mouse.in && !this.drag && !this.m.menuOpen && document.hasFocus()) { if (x < 6) dx--; if (x > innerWidth - 7) dx++; if (y < 6) dz--; if (y > innerHeight - 7) dz++; }
+    const k = this.m.keys, has = (c: string) => k.has(c), st = this.m.stage; let dx = +has('ArrowRight') - +has('ArrowLeft'), dz = +has('ArrowDown') - +has('ArrowUp'); // letters are for orders
+    const { x, y } = this.mouse; if (this.mouse.in && !this.drag && !this.place && !this.m.menuOpen && document.hasFocus()) { if (x < 6) dx--; if (x > innerWidth - 7) dx++; if (y < 6) dz--; if (y > innerHeight - 7) dz++; }
     if (this.pending === 'strike') { const g = this.drop ? null : st.groundAt(x, y); st.fx.aimStrike(this.drop ?? (g && { ...g, dir: this.bearing(g) })); }
     const sp = st.cam.h * 0.9 * dt; st.moveRts(clamp(dx, -1, 1) * sp, clamp(dz, -1, 1) * sp);
     const legs: { pts: number[]; c: [number, number, number] }[] = []; for (const q of this.squads()) if (this.sel.has(q.id)) { if (q.path.length) legs.push({ pts: [q.x, q.z, ...q.path], c: WP[q.o] ?? WP.move }); if (q.q.length) legs.push({ pts: [...(q.path.length ? q.path.slice(-2) : [q.x, q.z]), ...q.q], c: WP.move }); } st.fx.waypoints(legs);
@@ -100,7 +107,7 @@ export class Command {
     for (const q of sq) {
       let e = this.cards.get(q.id); if (!e) { e = el('div', { class: 'card', data: { id: String(q.id) } }, el('div', { class: 'n' }), el('div', { class: 'hb' }, el('i')), el('div', { class: 'st' })); this.cards.set(q.id, e); $('cards').append(e); }
       const T = TYPES[q.type], lead = this.m.player(q.lead), [n, hb, st] = [...e.children] as HTMLElement[], b = hb.firstChild as HTMLElement; e.classList.toggle('sel', this.sel.has(q.id)); e.classList.toggle('led', q.lead >= 0); n.textContent = `${T.name} ${q.n}/${T.men}`; b.style.width = `${q.hp * 100}%`; b.style.background = hpColor(q.hp); st.classList.toggle('sup', q.supp);
-      st.textContent = [q.lead >= 0 ? `Led by ${lead?.name ?? 'an officer'}` : q.o === 'retreat' ? 'Retreating' : q.moving ? 'Moving' : q.o === 'attack' ? 'Attacking' : '', q.supp && 'Suppressed', q.rep && 'Repairing', COVER[q.cov], T.heavy && WEAP[T.heavy].setup && !q.moving && (q.setup ? 'Set up' : 'Setting up…'), q.nq && `+${q.nq} queued`].filter(Boolean).join(' · ');
+      st.textContent = [q.lead >= 0 ? `Led by ${lead?.name ?? 'an officer'}` : q.o === 'retreat' ? 'Retreating' : q.moving ? 'Moving' : q.o === 'attack' ? 'Attacking' : '', q.pin ? 'Pinned' : q.supp && 'Suppressed', q.rep && 'Repairing', COVER[q.cov], T.heavy && WEAP[T.heavy].setup && !q.moving && (q.setup ? 'Set up' : 'Setting up…'), q.nq && `+${q.nq} queued`].filter(Boolean).join(' · ');
     }
     show('nosquads', !sq.length); text('nosquads', spec ? `Spectating · computer difficulty: ${DIFFICULTY[this.m.room.difficulty].name}` : 'No squads in the field. Build one at HQ →');
   }
@@ -108,6 +115,7 @@ export class Command {
     const g = $<HTMLCanvasElement>('mini').getContext('2d')!, m = this.m, { X, Z } = drawMap(g, m.world, (this.paper ??= m.stage.scenery.paper()), m.stage.scenery.territory, m.stage.scenery.fogOn ? m.stage.scenery.fog : null); m.world.map.points.forEach((p, i) => { const own = m.slow!.points[i].own; g.fillStyle = own < 0 ? '#eee' : TEAMS[own].css; g.beginPath(); g.arc(X(p.x), Z(p.z), p.vp ? 5 : 4, 0, TAU); g.fill(); g.strokeStyle = p.vp ? '#ffd24a' : '#222'; g.lineWidth = 1.5; g.stroke(); });
     for (const e of m.ents) if (e.alive) { g.fillStyle = e.officer || e.player ? '#ffd24a' : this.sel.has(e.sq) ? '#9cff8a' : TEAMS[e.team].css; g.fillRect(X(e.x) - 1.5, Z(e.z) - 1.5, 3, 3); }
     const pg = m.slow!.ping; if (pg) { g.strokeStyle = COLORS[pg.color]; g.lineWidth = 2; for (const r of [3, 7]) { g.beginPath(); g.arc(X(pg.x), Z(pg.z), r, 0, TAU); g.stroke(); } }
+    for (const p of m.slow!.cmd?.spots ?? []) { const x = X(p.x), z = Z(p.z); g.fillStyle = COLORS[p.color]; g.strokeStyle = '#000'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, z); g.lineTo(x - 5, z - 9); g.lineTo(x + 5, z - 9); g.closePath(); g.stroke(); g.fill(); }
     const c = [[0, 0], [innerWidth, 0], [innerWidth, innerHeight], [0, innerHeight]].map(([x, y]) => m.stage.groundAt(x, y)); if (c.every(Boolean)) { g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1; g.beginPath(); for (const p of c) g.lineTo(X(p!.x), Z(p!.z)); g.closePath(); g.stroke(); }
   }
 }

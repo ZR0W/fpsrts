@@ -17,10 +17,12 @@ The server runs the game 30 times a second and sends each player their own view 
 - **Fog of war:** `sightOf()` sets each soldier's sight. The server uses it to decide what a commander is sent, and the page uses it to draw the edge.
 - **Ground, houses and walls:** `shared/world.ts` builds them from the map with plain arithmetic, so the server and every browser get the same ones. Heights are absolute everywhere: add `world.ground(x, z)` to anything measured from the ground. Walls have hit points on the server; clients are sent only the list of broken ones (`world.broken`). `world.sight()` decides who sees whom, and `world.reach()` draws the matching fog.
 - **Airstrikes and cheats:** `STRIKE` in `shared/defs.ts` and `airstrike()` in `sim/game.ts`; cheats are the `debug` message in `server/room.ts`, which accepts them only from the host.
-- **Map:** write another `MapDef` in `shared/map.ts`; `tests/terrain.test.ts` checks that every house and point can be reached. The room and the page both use `CROSSROADS` directly today, so choosing between maps needs a lobby setting sent in the room state.
+- **Map:** see "Adding a map" below
 - **Computer commander:** `sim/ai.ts` gives orders through the same calls as a person. Each kind of squad has its own routine, and `STYLE` holds the personalities as numbers: to add one, add a row there and a name to `AI_STYLES` in `shared/defs.ts`. For heavy planning, run it in a `worker_threads` worker and apply its orders when they arrive, so the 30-a-second loop never waits.
-- **Models, textures, sounds:** put files in `client/public/`; they are served under `/files/`. Load models with three.js's `GLTFLoader` (`three/addons/loaders/GLTFLoader.js`) inside `Stage.warmUp()`, which finishes before the match starts, and return them from `man()` and `jeep()` in `client/gfx/units.ts`.
+- **Models, textures, sounds:** put files in `client/public/` and list each one in `docs/assets.md`; the page finds them with `fileUrl()` from `client/files.ts`, and browsers keep them until the next build that changes anything. Load models with three.js's `GLTFLoader` (`three/addons/loaders/GLTFLoader.js`) inside `Stage.warmUp()`, which finishes before the match starts, and return them from `man()` and `jeep()` in `client/gfx/units.ts`.
 - **Drawing many things:** units are never in the scene themselves. `Crowd` in `client/gfx/units.ts` collects their parts each frame and draws every copy of a shape at once, so reuse shapes from `GEO`: each different geometry is one more draw (two with its shadow). Smoke, dust, flashes and flames go through `Puffs` in `client/gfx/fx.ts`; don't add a sprite or mesh per effect.
+- **Sound:** `client/audio.ts` holds every sound, its loudness and how far it carries; `snd()` plays one at a place. `client/foley.ts` adds footsteps, engines and bullet impacts from what is on screen, so they can't reveal anything the server has not sent.
+- **Ground detail:** `paintKinds()` in `client/gfx/scenery.ts` says where there is grass, dirt or mud; the four surfaces' grain is packed into one texture, so a fifth surface needs a second one.
 - **Message format:** change `shared/protocol.ts` and raise `PROTOCOL`, so an old open tab is told to reload.
 
 ## Measuring
@@ -32,3 +34,7 @@ The server runs the game 30 times a second and sends each player their own view 
 `npm run bench -- <name>` draws the same five scenes in one window, with up to 24 squads, and saves pictures of every unit. Add `--against <older name>` to compare with an earlier run, or `--screen` to keep to the screen's refresh rate, as players see it. Close other programs first.
 
 There is no bundler: `scripts/build.ts` strips the types and copies files. The browser may import only `three`, `three/addons/...` and our own files; anything else fails the build.
+
+## Adding a map
+
+A map is one `MapDef` (see `shared/map.ts`) and one line in `shared/maps.ts`, which puts it in the lobby. `shared/bertas-log.ts` is traced from a picture: places are written in the picture's pixels and converted to metres. The limits: at most 430 m a side, the Allies' base west of the Axis base, and houses square to the map. Rivers stop everyone except at `bridges` and `fords`; `woods` hide men and stop vehicles. `tests/maps.test.ts` checks every map in the list: each point can be reached from both bases on foot, by jeep and by tank, no house stands in water or on a point, and every crossing ends on dry land.

@@ -2,11 +2,12 @@
 // nothing a client sends is trusted or passed on unchecked. The server answers with JSON, plus a compact binary
 // snapshot of the battlefield 20 times a second.
 import { clamp, SQUAD_KEYS, STYLE_CHOICES, TICKET_OPTIONS, WEAPON_KEYS, wrapA, type Difficulty, type StyleChoice, type SquadType, type Team, type WeaponKey } from './defs.ts';
+import { MAP_KEYS, type MapKey } from './maps.ts';
 import { BTN_ALL, type Cmd, type Ctl } from './control.ts';
 import type { Summary } from './probe.ts';
 import type { Vec2, Vec3 } from './world.ts';
 
-export const PROTOCOL = 5;
+export const PROTOCOL = 11;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -16,11 +17,11 @@ export type DebugKey = 'ally' | 'foe' | 'reveal' | 'freeze' | 'enemy';
 export type ClientMsg =
   | { t: 'hello'; v: number; name: string; host: string; token: string; takeover: boolean }
   | { t: 'set'; name?: string; team?: Team; role?: Role; color?: number; ready?: boolean }
-  | { t: 'cfg'; difficulty?: Difficulty; style?: StyleChoice; tickets?: number; locked?: boolean; cheats?: boolean }
+  | { t: 'cfg'; map?: MapKey; difficulty?: Difficulty; style?: StyleChoice; tickets?: number; locked?: boolean; cheats?: boolean }
   | { t: 'start'; sandbox: boolean } | { t: 'end' } | { t: 'lobby' } | { t: 'pause'; on: boolean } | { t: 'kick'; id: number }
   | { t: 'chat'; text: string } | { t: 'loaded' } | { t: 'ping'; n: number } | { t: 'leave' }
   | { t: 'in'; rt: number; c: Cmd[] }
-  | { t: 'order'; ids: number[]; k: 'move' | 'amove' | 'stop' | 'retreat'; x: number; z: number; target: number; q: boolean }
+  | { t: 'order'; ids: number[]; k: 'move' | 'amove' | 'stop' | 'retreat'; x: number; z: number; target: number; q: boolean; /** which way to face on arrival */ face?: number | null }
   | { t: 'build'; type: SquadType } | { t: 'cancel'; i: number } | { t: 'reinf'; ids: number[] } | { t: 'mark'; x: number; z: number } | { t: 'strike'; x: number; z: number; dir: number }
   | { t: 'view' } | { t: 'debug'; k: DebugKey }
   /** every 5 s of a match, for the performance log: how this page is doing. gpu: ms a frame, -1 if the browser won't say */
@@ -47,7 +48,7 @@ export function parseClient(raw: string): ClientMsg | null {
     switch (m.t) {
       case 'hello': return { t: 'hello', v: int(m.v, 0, 1e6), name: str(m.name, 16), host: str(m.host, 64), token: str(m.token, 64), takeover: bool(m.takeover) };
       case 'set': return { t: 'set', name: opt(m.name, v => str(v, 16)), team: opt(m.team, v => oneOf(v, [0, 1] as const)), role: opt(m.role, v => oneOf(v, ['commander', 'officer', 'spectator'] as const)), color: opt(m.color, v => int(v, 0, 7)), ready: opt(m.ready, bool) };
-      case 'cfg': return { t: 'cfg', difficulty: opt(m.difficulty, v => oneOf(v, ['easy', 'normal', 'hard'] as const)), style: opt(m.style, v => oneOf(v, STYLE_CHOICES)), tickets: opt(m.tickets, v => oneOf(v, TICKET_OPTIONS)), locked: opt(m.locked, bool), cheats: opt(m.cheats, bool) };
+      case 'cfg': return { t: 'cfg', map: opt(m.map, v => oneOf(v, MAP_KEYS)), difficulty: opt(m.difficulty, v => oneOf(v, ['easy', 'normal', 'hard'] as const)), style: opt(m.style, v => oneOf(v, STYLE_CHOICES)), tickets: opt(m.tickets, v => oneOf(v, TICKET_OPTIONS)), locked: opt(m.locked, bool), cheats: opt(m.cheats, bool) };
       case 'start': return { t: 'start', sandbox: bool(m.sandbox) };
       case 'pause': return { t: 'pause', on: bool(m.on) };
       case 'kick': return { t: 'kick', id: int(m.id, 0, 65535) };
@@ -58,7 +59,7 @@ export function parseClient(raw: string): ClientMsg | null {
         if (!Array.isArray(m.c) || m.c.length > 30) return null;
         return { t: 'in', rt: num(m.rt, 0, 1e7), c: m.c.map((c: unknown) => { if (!Array.isArray(c) || c.length !== 4) throw 0; return { s: int(c[0], 1, 4e9), b: int(c[1], 0, BTN_ALL), y: wrapA(num(c[2], -1e4, 1e4)), p: num(c[3], -1.5, 1.5) }; }) };
       }
-      case 'order': return { t: 'order', ids: ids(m.ids), k: oneOf(m.k, ['move', 'amove', 'stop', 'retreat'] as const), x: num(m.x, -1e3, 1e3), z: num(m.z, -1e3, 1e3), target: int(m.target, 0, 65535), q: bool(m.q) };
+      case 'order': return { t: 'order', ids: ids(m.ids), k: oneOf(m.k, ['move', 'amove', 'stop', 'retreat'] as const), x: num(m.x, -1e3, 1e3), z: num(m.z, -1e3, 1e3), target: int(m.target, 0, 65535), q: bool(m.q), face: m.face == null ? null : num(m.face, -4, 4) };
       case 'build': return { t: 'build', type: oneOf(m.type, SQUAD_KEYS) };
       case 'cancel': return { t: 'cancel', i: int(m.i, 0, 4) };
       case 'reinf': return { t: 'reinf', ids: ids(m.ids) };
@@ -81,7 +82,7 @@ export type Phase = 'lobby' | 'loading' | 'countdown' | 'playing' | 'results';
 export interface LobbyPlayer { id: number; name: string; team: Team; role: Role; color: number; ready: boolean; connected: boolean; host: boolean; inMatch: boolean }
 export interface ResultRow { name: string; team: Team; role: Role; color: number; kills: number; deaths: number }
 export interface RoomState {
-  t: 'room'; phase: Phase; you: number; locked: boolean; difficulty: Difficulty; style: StyleChoice; tickets: number; sandbox: boolean; cheats: boolean;
+  t: 'room'; phase: Phase; you: number; map: MapKey; locked: boolean; difficulty: Difficulty; style: StyleChoice; tickets: number; sandbox: boolean; cheats: boolean;
   paused: '' | 'host' | 'hostgone'; count: number; players: LobbyPlayer[];
   results: { winner: Team | null; time: number; tickets: [number, number]; rows: ResultRow[] } | null;
 }
@@ -104,14 +105,15 @@ export type GameEvent =
   | { e: 'msg'; text: string; team?: Team; player?: number }
   | { e: 'hurt'; player: number; d: number; x: number; z: number }
   | { e: 'hit'; player: number; kill: boolean }
-  | { e: 'mark'; x: number; z: number; name: string; color: number; team: Team };
+  /** `spot`: an officer pointing something out to the commander, rather than the commander to the officers */
+  | { e: 'mark'; x: number; z: number; name: string; color: number; team: Team; spot: boolean; /** what was spotted, or '' for open ground */ what: string };
 
 export interface SquadInfo {
   id: number; type: SquadType; n: number; hp: number; x: number; z: number; o: string; path: number[]; q: number[]; nq: number;
-  supp: boolean; setup: boolean; moving: boolean; cov: string; rep: boolean; lead: number; hq: boolean;
+  supp: boolean; pin: boolean; setup: boolean; moving: boolean; cov: string; rep: boolean; lead: number; hq: boolean;
 }
 export interface SelfInfo {
-  ent: number; hp: number; dead: boolean; wait: number; ep: number; seq: number; c: Ctl; supp: boolean; cov: string; hq: boolean; rep: boolean;
+  ent: number; hp: number; dead: boolean; wait: number; ep: number; seq: number; c: Ctl; supp: boolean; pin: boolean; cov: string; hq: boolean; rep: boolean;
   sq: { type: SquadType; n: number; lead: boolean; state: 'hold' | 'follow' | 'fight'; hp: number[] } | null; near: SquadType | null;
 }
 /** refreshed a few times a second rather than in every snapshot */
@@ -121,19 +123,19 @@ export interface SlowInfo {
   /** a cheat: fog of war switched off */ reveal: boolean;
   /** which walls are gone (World.broken) */ broken: string;
   mates: { id: number; ent: number; up: boolean }[];
-  cmd: { mp: number; inc: number; queue: SquadType[]; prod: number; tickets: [number, number]; /** seconds until the next airstrike */ strike: number; squads: SquadInfo[] } | null;
+  cmd: { mp: number; inc: number; queue: SquadType[]; prod: number; tickets: [number, number]; /** seconds until the next airstrike */ strike: number; squads: SquadInfo[]; /** what officers have pointed out through binoculars; id: which player */ spots: { id: number; x: number; z: number; color: number; what: string }[] } | null;
 }
 export interface SnapHead { T: number; view: 'cmd' | 'field' | 'spec'; team: Team; me: SelfInfo | null; slow?: SlowInfo; ev: GameEvent[] }
 export interface Ent {
-  id: number; sq: number; x: number; z: number; yaw: number; tyaw: number; hp: number; color: number; w: WeaponKey; team: Team;
-  alive: boolean; moving: boolean; officer: boolean; up: boolean; player: boolean;
+  id: number; sq: number; x: number; z: number; yaw: number; /** where a turret points, or the middle of a set-up HMG's arc */ tyaw: number; hp: number; color: number; w: WeaponKey; team: Team;
+  alive: boolean; moving: boolean; officer: boolean; up: boolean; player: boolean; /** suppressed, or even pinned; only commanders are told */ supp: boolean; pin: boolean;
 }
 export interface Snapshot { head: SnapHead; ents: Ent[] }
 
 /** bytes for one soldier or vehicle */
 export const ENT = 16;
 const ANG = 10000, POS = 150; // 16-bit positions: steps of 7 mm, up to 218 m from the centre
-const F = { ALIVE: 1, MOVING: 2, OFFICER: 4, UP: 8, PLAYER: 16, TEAM: 32 };
+const F = { ALIVE: 1, MOVING: 2, OFFICER: 4, UP: 8, PLAYER: 16, TEAM: 32, SUPP: 64, PIN: 128 };
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 
 export function encodeSnapshot(s: Snapshot): Uint8Array<ArrayBuffer> {
@@ -143,7 +145,7 @@ export function encodeSnapshot(s: Snapshot): Uint8Array<ArrayBuffer> {
     d.setUint16(o, e.id); d.setUint16(o + 2, e.sq); d.setInt16(o + 4, Math.round(e.x * POS)); d.setInt16(o + 6, Math.round(e.z * POS));
     d.setInt16(o + 8, Math.round(wrapA(e.yaw) * ANG)); d.setInt16(o + 10, Math.round(wrapA(e.tyaw) * ANG));
     d.setUint8(o + 12, e.hp > 0 ? Math.max(1, Math.round(clamp(e.hp, 0, 1) * 255)) : 0); d.setUint8(o + 13, e.color); d.setUint8(o + 14, WEAPON_KEYS.indexOf(e.w));
-    d.setUint8(o + 15, (e.alive ? F.ALIVE : 0) | (e.moving ? F.MOVING : 0) | (e.officer ? F.OFFICER : 0) | (e.up ? F.UP : 0) | (e.player ? F.PLAYER : 0) | (e.team ? F.TEAM : 0)); o += ENT;
+    d.setUint8(o + 15, (e.alive ? F.ALIVE : 0) | (e.moving ? F.MOVING : 0) | (e.officer ? F.OFFICER : 0) | (e.up ? F.UP : 0) | (e.player ? F.PLAYER : 0) | (e.team ? F.TEAM : 0) | (e.supp ? F.SUPP : 0) | (e.pin ? F.PIN : 0)); o += ENT;
   }
   return out;
 }
@@ -154,7 +156,7 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot {
     ents.push({
       id: d.getUint16(o), sq: d.getUint16(o + 2), x: d.getInt16(o + 4) / POS, z: d.getInt16(o + 6) / POS, yaw: d.getInt16(o + 8) / ANG, tyaw: d.getInt16(o + 10) / ANG,
       hp: d.getUint8(o + 12) / 255, color: d.getUint8(o + 13), w: WEAPON_KEYS[d.getUint8(o + 14)], team: f & F.TEAM ? 1 : 0,
-      alive: !!(f & F.ALIVE), moving: !!(f & F.MOVING), officer: !!(f & F.OFFICER), up: !!(f & F.UP), player: !!(f & F.PLAYER),
+      alive: !!(f & F.ALIVE), moving: !!(f & F.MOVING), officer: !!(f & F.OFFICER), up: !!(f & F.UP), player: !!(f & F.PLAYER), supp: !!(f & F.SUPP), pin: !!(f & F.PIN),
     });
   }
   return { head, ents };

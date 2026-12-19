@@ -91,6 +91,12 @@ test('a match: the officer walks, the commander gives orders, and neither can do
   a.send({ t: 'order', ids: [sq], k: 'move', x: -40, z: 10, target: 0, q: false }); a.send({ t: 'build', type: 'jeep' });
   const cmd = await a.until(() => { const c = a.snap!.head.slow?.cmd; return c?.queue.length && c.squads[0].o === 'move' ? c : null; }, 'order'); assert.deepEqual(cmd.queue, ['jeep']); assert.ok(cmd.squads[0].path.at(-2)! < -35); assert.equal(b.snap!.head.view, 'field'); await h.close();
 });
+test('an officer pings what the binoculars see, for the commander only', async () => {
+  const h = await host(), [a, b] = await join2(h); await startMatch(a, b); const me = [...h.room.game!.players.values()].find(p => p.id === b.me.id)!, g = h.room.game!, x = me.ent!.x + 100, marks = (q: typeof a) => q.snap!.head.slow?.cmd?.spots ?? [];
+  b.send({ t: 'mark', x, z: 5 }); const n = b.snaps; await b.until(() => b.snaps > n + 8, 'time to arrive'); assert.equal(g.teams[0].spots.size, 0, 'not without binoculars');
+  me.c.wpn = 'binoc'; b.send({ t: 'mark', x: me.ent!.x + 300, z: 5 }); b.send({ t: 'mark', x, z: 5 }); const s = await a.until(() => marks(a)[0], 'ping'); assert.equal(s.id, b.me.id); assert.ok(Math.abs(s.x - x) < 0.1); assert.equal(g.teams[0].ping, null, 'the commander\'s own ping is left alone');
+  assert.equal(b.snap!.head.slow?.cmd ?? null, null); g.teams[0].spots.get(b.me.id)!.until = g.t; await a.until(() => a.snap!.head.slow && !marks(a).length, 'ping fades'); await h.close();
+});
 test('refreshing mid-match gets your place back; the squad carries on; a second tab takes over cleanly', async () => {
   const h = await host(), [a, b] = await join2(h); await startMatch(a, b); const id = b.me.id, token = b.token;
   b.ws.terminate(); await a.until(() => !a.room!.players.find(p => p.id === id)!.connected, 'drop'); const n = a.snaps; await a.until(() => a.snaps > n + 5, 'match still running');
