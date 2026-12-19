@@ -1,6 +1,7 @@
 // How fast one game window draws, in the same scenes every time, and whether units still look the same.
 //   npm run bench -- before                    measure, and save pictures of every unit
 //   npm run bench -- after --against before    the same, then compare the two
+//   add --screen to keep to the screen's refresh rate, as players see it (no pictures)
 // Results go to tests/shots/bench/. Close other programs first: they share the graphics chip.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,9 +12,9 @@ import { startWeb } from '../server/web.ts';
 
 interface Result { scene: string; fps: number; mid: number; p95: number; worst: number; render: number; calls: number; maxCalls: number; ktris: number }
 const args = process.argv.slice(2), label = args[0] && !args[0].startsWith('--') ? args[0] : 'latest', against = args.includes('--against') ? args[args.indexOf('--against') + 1] : '';
-const out = join(import.meta.dirname, 'shots/bench'); mkdirSync(out, { recursive: true });
+const screen = args.includes('--screen'), out = join(import.meta.dirname, 'shots/bench'); mkdirSync(out, { recursive: true });
 const room = new Room({ countdownMs: 100 }), web = await startWeb({ ip: '127.0.0.1', bits: 8, port: 0, dist: join(import.meta.dirname, '../dist'), onSocket: (ws, ip) => room.connect(ws, ip) }); room.start();
-const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-gpu', '--disable-gpu-vsync', '--disable-frame-rate-limit'] }), errors: string[] = [];
+const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-gpu', ...(screen ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit'])] }), errors: string[] = [];
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 async function until(p: Page, f: string, ms = 40000) { for (const end = Date.now() + ms; ; await sleep(30)) { if (await p.evaluate(f).catch(() => false)) return; if (Date.now() > end) throw new Error(`timed out waiting for ${f}`); } }
 
@@ -27,7 +28,7 @@ async function measure(p: Page, scene: string, ms: number): Promise<Result> {
 
 /** every kind of unit in every pose, on a frozen scene */
 const GALLERY = `(() => {
-  const m = __sc.match, st = m.stage, sc = st.scenery, fx = st.fx; m.alive = false; st.units.clear(); fx.clear(); for (const f of fx.fires) f.flame.visible = false; fx.smoke.instanceCount = 0; fx.flashes.concat(fx.dusts).forEach(s => { s.visible = false; }); fx.streakMesh.count = 0; fx.lineGeo.setDrawRange(0, 0); fx.waypoints([]); fx.box.visible = false; sc.setFog(null); sc.clock.value = 0;
+  const m = __sc.match, st = m.stage, sc = st.scenery, fx = st.fx; m.alive = false; st.units.clear(); fx.clear(); fx.fires = []; fx.update(0, false); fx.waypoints([]); fx.box.visible = false; sc.setFog(null); sc.clock.value = 0;
   const ents = []; let id = 1; const put = (o, col, row) => ents.push({ id: id++, sq: 0, x: -150 + col * 1.6, z: -8 + row * 2.4, yaw: 0.5, tyaw: 0.9, hp: 1, color: 255, w: 'rifle', team: 0, alive: true, moving: false, officer: false, up: false, player: false, ...o });
   for (const team of [0, 1]) { ['pistol', 'rifle', 'smg', 'hmg', 'mortar', 'sniper', 'bazooka', 'binoc'].forEach((w, i) => { [{}, { moving: true }, { up: true }, { alive: false }].forEach((s, k) => put({ w, team, ...s }, i * 2 + team * 17, k)); });
     for (let c = 0; c < 8; c++) { put({ team, officer: true, player: true, color: c, w: 'smg' }, c * 2 + team * 17, 4); put({ team, color: c, sq: c % 2 }, c * 2 + team * 17, 5); }
@@ -50,7 +51,7 @@ try {
   const strike = async () => { g.teams[0].strikeCd = 0; g.teams[0].mp = 1000; const why = g.airstrike(0, -108, 0, 0); if (why) throw new Error(why); while (g.strikes.length && g.strikes[0].t > 0.3) { tough(); await sleep(15); } };
   await until(p, '__sc.match.ents.length > 70'); await sleep(2500); all.push(await measure(p, 'commander, 24 squads fighting', 8000)); await strike(); all.push(await measure(p, 'commander, airstrike', 4000)); const men = g.soldiers.filter(s => s.alive && !s.inactive).length;
   await p.keyboard.press('Tab'); await until(p, '__sc.match.view === "field"'); me.ent!.hp = me.ent!.maxhp = 1e9; me.ent!.x = me.c.x = -156; me.ent!.z = me.c.z = 0; await until(p, 'Math.abs(__sc.match.field.x + 156) < 0.5'); await sleep(2500); all.push(await measure(p, 'officer, 24 squads fighting', 8000)); await strike(); all.push(await measure(p, 'officer, airstrike', 4000));
-  const chip = await p.evaluate('__sc.match.stage.chip()') as string, pics = await p.evaluate(GALLERY) as string[]; pics.forEach((u, i) => writeFileSync(join(out, `${label}-${i}.png`), Buffer.from(u.split(',')[1], 'base64'))); writeFileSync(join(out, `${label}.json`), JSON.stringify(all, null, 1));
+  const chip = await p.evaluate('__sc.match.stage.chip()') as string, pics = screen ? [] : await p.evaluate(GALLERY) as string[]; pics.forEach((u, i) => writeFileSync(join(out, `${label}-${i}.png`), Buffer.from(u.split(',')[1], 'base64'))); writeFileSync(join(out, `${label}.json`), JSON.stringify(all, null, 1));
   console.log(`${label}: ${men} men and vehicles, 1440x860, ${chip}`); const table = (rows: Result[]) => console.table(Object.fromEntries(rows.map(r => [r.scene, { fps: Math.round(r.fps), 'frame ms': +r.mid.toFixed(1), '95%': +r.p95.toFixed(1), worst: +r.worst.toFixed(1), 'render ms': +r.render.toFixed(2), draws: Math.round(r.calls), 'most draws': r.maxCalls, 'k triangles': Math.round(r.ktris) }]))); table(all);
   if (against) { console.log(`${against}, for comparison`); table(JSON.parse(readFileSync(join(out, `${against}.json`), 'utf8')) as Result[]); for (const [i, u] of pics.entries()) { const f = join(out, `${against}-${i}.png`); if (!existsSync(f)) continue; const d = await p.evaluate(`(${DIFF})(${JSON.stringify([`data:image/png;base64,${readFileSync(f).toString('base64')}`, u])})`) as { share: number; max: number }; console.log(`picture ${i}: ${(d.share * 100).toFixed(3)} % of pixels differ visibly, largest difference ${d.max} of 255`); } }
   if (errors.length) throw new Error(errors.join('\n'));

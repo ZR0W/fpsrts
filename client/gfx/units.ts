@@ -1,4 +1,6 @@
 // Soldiers and vehicles. One UnitView per entity the server tells us about; sync() poses it from the latest state.
+// The views are never in the scene themselves: each frame Crowd collects their parts and draws all copies of a shape at
+// once, so a hundred men cost no more draws than one. Reuse shapes from GEO: every different geometry is another draw.
 // To use real models later, load them here and return them from man() / jeep() / tank(): nothing else needs to know.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -9,6 +11,7 @@ import type { World } from '../../shared/world.ts';
 const mat = (color: number | string, o: THREE.MeshLambertMaterialParameters = {}) => new THREE.MeshLambertMaterial({ color, ...o });
 const ringMat = (color: number | string) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false });
 const GEO = {
+  box: new THREE.BoxGeometry(1, 1, 1), barrel: new THREE.CylinderGeometry(0.09, 0.11, 2.6, 10).rotateX(Math.PI / 2), mount: new THREE.CylinderGeometry(0.05, 0.05, 0.9), steering: new THREE.TorusGeometry(0.17, 0.025, 6, 16),
   body: new THREE.BoxGeometry(0.52, 0.72, 0.32), head: new THREE.SphereGeometry(0.15, 8, 6), helm: new THREE.SphereGeometry(0.2, 10, 6, 0, TAU, 0, Math.PI / 2), cap: new THREE.CylinderGeometry(0.2, 0.18, 0.14, 10),
   gun: new THREE.BoxGeometry(0.07, 0.07, 0.9), hmg: new THREE.BoxGeometry(0.13, 0.15, 1.2), leg3: new THREE.CylinderGeometry(0.025, 0.025, 1.25), tube: new THREE.CylinderGeometry(0.07, 0.08, 1.05, 8),
   leg: new THREE.BoxGeometry(0.19, 0.86, 0.24).translate(0, -0.43, 0), arm: new THREE.BoxGeometry(0.12, 0.55, 0.12).translate(0, -0.26, 0), band: new THREE.BoxGeometry(0.56, 0.12, 0.36), pack: new THREE.BoxGeometry(0.4, 0.45, 0.18),
@@ -30,19 +33,47 @@ function bodyOf(t: Team, officer: boolean, color: number) {
   const g = mergeGeometries(parts); bodies.set(key, g); return g;
 }
 
+/** all copies of one shape: where each one is, and its color */
+class Batch {
+  im: THREE.InstancedMesh; private n = 0; private scene: THREE.Scene;
+  constructor(scene: THREE.Scene, geo: THREE.BufferGeometry, m: THREE.Material, ring: boolean, size = 64) { this.scene = scene; this.im = this.make(geo, m, ring, size); }
+  private make(geo: THREE.BufferGeometry, m: THREE.Material, ring: boolean, size: number) {
+    const im = new THREE.InstancedMesh(geo, m, size); im.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(size * 3), 3); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    im.frustumCulled = false; im.castShadow = !ring; im.renderOrder = ring ? 2 : 0; im.count = 0; im.visible = false; this.scene.add(im); return im;
+  }
+  add(at: THREE.Matrix4, color: THREE.Color) {
+    const old = this.im, size = old.instanceMatrix.count;
+    if (this.n === size) { this.im = this.make(old.geometry, old.material as THREE.Material, !old.castShadow, size * 2); (this.im.instanceMatrix.array as Float32Array).set(old.instanceMatrix.array); (this.im.instanceColor!.array as Float32Array).set(old.instanceColor!.array); this.scene.remove(old); old.dispose(); }
+    at.toArray(this.im.instanceMatrix.array, this.n * 16); color.toArray(this.im.instanceColor!.array, this.n * 3); this.n++;
+  }
+  /** hand this frame's copies to the graphics chip, and start again from none */
+  flush() { const { im, n } = this; im.count = n; im.visible = n > 0; for (const [a, k] of [[im.instanceMatrix, 16], [im.instanceColor!, 3]] as const) { a.clearUpdateRanges(); if (n) { a.addUpdateRange(0, n * k); a.needsUpdate = true; } } this.n = 0; }
+}
+class Crowd {
+  private scene: THREE.Scene; private kinds = [mat(0xffffff), MAT.man, new THREE.MeshLambertMaterial({ transparent: true, opacity: MAT.glass.opacity }), ringMat(0xffffff)].map(m => ({ m, of: new Map<THREE.BufferGeometry, Batch>() }));
+  constructor(scene: THREE.Scene) { this.scene = scene; for (const g of Object.values(GEO)) this.batch(g, g === GEO.ring ? 3 : 0); this.batch(GEO.box, 2); this.batch(bodyOf(0, false, 0), 1); } // so that their shaders are ready before the match
+  private batch(geo: THREE.BufferGeometry, kind: number) { const { m, of } = this.kinds[kind]; let b = of.get(geo); if (!b) { b = new Batch(this.scene, geo, m, kind === 3); of.set(geo, b); } return b; }
+  add(o: THREE.Object3D, parent: THREE.Matrix4 | null = null) {
+    if (!o.visible) return; o.updateMatrix(); if (parent) o.matrixWorld.multiplyMatrices(parent, o.matrix); else o.matrixWorld.copy(o.matrix);
+    if (o instanceof THREE.Mesh) { const m = o.material as THREE.MeshLambertMaterial; this.batch(o.geometry, o.geometry === GEO.ring ? 3 : m === MAT.man ? 1 : m === MAT.glass ? 2 : 0).add(o.matrixWorld, m.color); }
+    for (const c of o.children) this.add(c, o.matrixWorld);
+  }
+  flush() { for (const k of this.kinds) for (const b of k.of.values()) b.flush(); }
+}
+
 interface UnitView { g: THREE.Group; ring: THREE.Mesh; w: WeaponKey | ''; gun: THREE.Group; legs: THREE.Mesh[]; band: THREE.Mesh | null; packed: THREE.Object3D | null; setup: THREE.Object3D | null; tube: THREE.Mesh | null; driver: THREE.Group | null; turret: THREE.Group | null; wheelL: THREE.Mesh | null; hull: THREE.Mesh[]; anim: number; dead: number; fall: number; seen: number }
 export interface SyncOptions { field: boolean; hideId: number; driveId: number; steer: number; selected: (squad: number) => boolean; dt: number }
 
 export class Units {
-  private scene: THREE.Scene; private world: World; private up = new THREE.Vector3(0, 1, 0); private n = new THREE.Vector3(); private views = new Map<number, UnitView>(); private frame = 0;
-  constructor(scene: THREE.Scene, world: World) { this.scene = scene; this.world = world; }
-  clear() { for (const v of this.views.values()) this.scene.remove(v.g, v.ring); this.views.clear(); }
+  private crowd: Crowd; private world: World; private up = new THREE.Vector3(0, 1, 0); private n = new THREE.Vector3(); private views = new Map<number, UnitView>(); private frame = 0;
+  constructor(scene: THREE.Scene, world: World) { this.crowd = new Crowd(scene); this.world = world; }
+  clear() { this.views.clear(); this.crowd.flush(); }
   private view(e: Ent) {
     let v = this.views.get(e.id); if (v) return v;
-    const g = new THREE.Group(); g.rotation.order = 'YXZ'; const ring = new THREE.Mesh(GEO.ring, MAT.sel), gun = new THREE.Group(); ring.renderOrder = 2; ring.visible = false;
+    const g = new THREE.Group(); g.rotation.order = 'YXZ'; const ring = new THREE.Mesh(GEO.ring, MAT.sel), gun = new THREE.Group(); ring.visible = false;
     v = { g, ring, w: '', gun, legs: [], band: null, packed: null, setup: null, tube: null, driver: null, turret: null, wheelL: null, hull: [], anim: 0, dead: 0, fall: e.id % 10 < 7 ? -1 : 1, seen: 0 };
     if (e.w === 'jeepmg') this.jeep(v, e.team); else if (e.w === 'cannon') this.tank(v, e.team); else this.man(v, e);
-    g.traverse(o => { if (o instanceof THREE.Mesh) o.castShadow = true; }); this.scene.add(g, ring); this.views.set(e.id, v); return v;
+    this.views.set(e.id, v); return v;
   }
   private man(v: UnitView, e: Ent) {
     const t = e.team, add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => { const b = new THREE.Mesh(geo, m); b.position.set(x, y, z); v.g.add(b); return b; };
@@ -50,7 +81,7 @@ export class Units {
     v.band = add(GEO.band, MAT.color[0], 0, 1.4, 0); v.g.add(v.gun);
   }
   private weapon(v: UnitView, w: WeaponKey) {
-    v.w = w; v.gun.clear(); v.packed = v.setup = v.tube = null; const put = (geo: THREE.BufferGeometry, x: number, y: number, z: number, parent: THREE.Object3D = v.gun) => { const b = new THREE.Mesh(geo, MAT.gun); b.position.set(x, y, z); b.castShadow = true; parent.add(b); return b; };
+    v.w = w; v.gun.clear(); v.packed = v.setup = v.tube = null; const put = (geo: THREE.BufferGeometry, x: number, y: number, z: number, parent: THREE.Object3D = v.gun) => { const b = new THREE.Mesh(geo, MAT.gun); b.position.set(x, y, z); parent.add(b); return b; };
     if (w === 'hmg') { v.packed = put(GEO.hmg, 0.12, 1.2, 0.4); const s = (v.setup = new THREE.Group()); for (let k = 0; k < 3; k++) { const a = k * TAU / 3; put(GEO.leg3, Math.sin(a) * 0.3, 0.56, 1.1 + Math.cos(a) * 0.3, s).rotation.set(Math.cos(a) * 0.35, 0, -Math.sin(a) * 0.35); } put(GEO.hmg, 0, 1.15, 1.1, s); v.gun.add(s); }
     else if (w === 'mortar') v.tube = put(GEO.tube, 0, 1.25, -0.4);
     else if (w === 'bazooka') put(GEO.launcher, 0.24, 1.55, 0.15);
@@ -59,20 +90,20 @@ export class Units {
     else { const b = put(GEO.gun, 0.1, 1.27, w === 'pistol' ? 0.5 : 0.42); b.scale.z = w === 'pistol' ? 0.35 : w === 'smg' ? 0.65 : 1; }
   }
   private tank(v: UnitView, t: Team) {
-    const hull = MAT.hull[t], box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material, p: THREE.Object3D = v.g) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); p.add(b); return b; };
+    const hull = MAT.hull[t], box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material, p: THREE.Object3D = v.g) => { const b = new THREE.Mesh(GEO.box, m); b.scale.set(w, h, d); b.position.set(x, y, z); p.add(b); return b; };
     v.hull = [box(2.2, 0.65, 4.2, 0, 0.95, 0, hull), box(2, 0.3, 3, 0, 1.4, -0.2, hull)]; const nose = box(2.2, 0.7, 0.9, 0, 0.98, 2.05, hull); nose.rotation.x = 0.6; v.hull.push(nose);
     for (const x of [-1.25, 1.25]) { box(0.5, 0.8, 4.5, x, 0.5, 0, MAT.tire); box(0.56, 0.08, 4.5, x, 0.98, 0, hull); for (let z = -1.7; z <= 1.7; z += 0.85) { const w = new THREE.Mesh(GEO.wheel, MAT.pack); w.position.set(x * 1.06, 0.45, z); w.scale.setScalar(0.85); v.g.add(w); } }
     const T = (v.turret = new THREE.Group()); T.position.set(0, 1.55, -0.1); v.g.add(T); v.hull.push(box(1.6, 0.65, 1.9, 0, 0.35, 0, hull, T), box(0.8, 0.4, 0.4, 0, 0.38, 1.05, hull, T)); box(0.5, 0.05, 0.5, 0.35, 0.7, -0.2, MAT.team[t], T);
-    const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 2.6, 10).rotateX(Math.PI / 2), MAT.gun); gun.position.set(0, 0.4, 2.4); T.add(gun); v.w = 'cannon';
+    const gun = new THREE.Mesh(GEO.barrel, MAT.gun); gun.position.set(0, 0.4, 2.4); T.add(gun); v.w = 'cannon';
   }
   private jeep(v: UnitView, t: Team) {
-    const hull = MAT.hull[t], put = (geo: THREE.BufferGeometry, x: number, y: number, z: number, m: THREE.Material, p: THREE.Object3D = v.g) => { const b = new THREE.Mesh(geo, m); b.position.set(x, y, z); p.add(b); return b; }, box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material, p?: THREE.Object3D) => put(new THREE.BoxGeometry(w, h, d), x, y, z, m, p);
+    const hull = MAT.hull[t], put = (geo: THREE.BufferGeometry, x: number, y: number, z: number, m: THREE.Material, p: THREE.Object3D = v.g) => { const b = new THREE.Mesh(geo, m); b.position.set(x, y, z); p.add(b); return b; }, box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material, p?: THREE.Object3D) => { const b = put(GEO.box, x, y, z, m, p); b.scale.set(w, h, d); return b; };
     v.hull = [box(1.6, 0.5, 3.3, 0, 0.78, 0, hull), box(1.5, 0.32, 1.15, 0, 1.08, 1.05, hull)]; box(0.5, 0.06, 0.5, 0, 1.25, 1.1, MAT.team[t]);
     box(1.55, 0.05, 0.05, 0, 1.5, 0.45, MAT.gun); for (const x of [-0.75, 0.75]) box(0.05, 0.36, 0.05, x, 1.32, 0.45, MAT.gun); box(1.45, 0.3, 0.03, 0, 1.33, 0.46, MAT.glass); for (const x of [-0.42, 0.42]) box(0.5, 0.35, 0.5, x, 1.12, -0.2, MAT.pack);
     for (const x of [-0.86, 0.86]) for (const z of [-1.1, 1.1]) put(GEO.wheel, x, 0.38, z, MAT.tire); put(GEO.wheel, 0, 0.95, -1.75, MAT.tire).rotation.y = Math.PI / 2;
-    const col = new THREE.Group(); col.position.set(0.42, 1.42, 0.22); col.rotation.x = -1.1; v.g.add(col); v.wheelL = put(new THREE.TorusGeometry(0.17, 0.025, 6, 16), 0, 0, 0, MAT.gun, col);
+    const col = new THREE.Group(); col.position.set(0.42, 1.42, 0.22); col.rotation.x = -1.1; v.g.add(col); v.wheelL = put(GEO.steering, 0, 0, 0, MAT.gun, col);
     v.driver = new THREE.Group(); v.g.add(v.driver); box(0.46, 0.55, 0.3, 0.42, 1.5, -0.2, MAT.team[t], v.driver); put(GEO.head, 0.42, 1.92, -0.2, MAT.skin, v.driver); put(GEO.helm, 0.42, 1.96, -0.2, MAT.dark[t], v.driver);
-    const T = (v.turret = new THREE.Group()); T.position.set(0, 1, -0.9); v.g.add(T); put(new THREE.CylinderGeometry(0.05, 0.05, 0.9), 0, 0.45, 0, MAT.gun, T); box(0.12, 0.15, 1.1, 0, 0.98, 0.35, MAT.gun, T); box(0.14, 0.18, 0.14, -0.12, 0.92, 0.25, MAT.ammo, T);
+    const T = (v.turret = new THREE.Group()); T.position.set(0, 1, -0.9); v.g.add(T); put(GEO.mount, 0, 0.45, 0, MAT.gun, T); box(0.12, 0.15, 1.1, 0, 0.98, 0.35, MAT.gun, T); box(0.14, 0.18, 0.14, -0.12, 0.92, 0.25, MAT.ammo, T);
     box(0.48, 0.7, 0.3, 0, 0.75, -0.42, MAT.team[t], T); put(GEO.head, 0, 1.28, -0.42, MAT.skin, T); put(GEO.helm, 0, 1.32, -0.42, MAT.dark[t], T); v.w = 'jeepmg';
   }
 
@@ -97,7 +128,8 @@ export class Units {
       }
       const sel = e.sq > 0 && o.selected(e.sq), own = MAT.colorRing[e.color]; v.ring.visible = !o.field && e.alive && (sel || !!own);
       if (v.ring.visible) { v.ring.material = sel ? MAT.sel : own; v.ring.position.set(e.x, y + 0.12, e.z); const nn = this.world.normal(e.x, e.z); v.ring.quaternion.setFromUnitVectors(this.up, this.n.set(nn.x, nn.y, nn.z)); v.ring.scale.setScalar(tank ? 4.6 : jeep ? 3.2 : 1.5); }
+      this.crowd.add(m); this.crowd.add(v.ring);
     }
-    for (const [id, v] of this.views) if (v.seen !== this.frame) { this.scene.remove(v.g, v.ring); this.views.delete(id); }
+    this.crowd.flush(); for (const [id, v] of this.views) if (v.seen !== this.frame) this.views.delete(id);
   }
 }
