@@ -1,6 +1,6 @@
 // One player's body: walking, aiming, reloading, setting up, driving. The server runs this for real; the client runs the
 // very same code ahead of time so your own movement feels instant, then replays it on top of each server correction.
-import { GRENADE, SUPPLY, HMG_ARC, PINNED, STUCK, clamp, lerp, SPRINT, turn, vehicleOf, WALK, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
+import { GRENADE, SUPPLY, HMG, PINNED, STUCK, clamp, lerp, PLAYER, turn, vehicleOf, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
 import type { Vec3, World } from './world.ts';
 
 export const CMD_DT = 1 / 60;
@@ -34,10 +34,10 @@ export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean
   c.yaw = wrapA(cmd.y);
   if (on(BTN.SETUP) && w.setup && !c.setting && c.rel <= 0) { c.setTo = c.set < 0.5; c.setting = true; if (c.setTo) c.setDir = c.yaw; }
   if (c.setting) { c.set = clamp(c.set + (c.setTo ? 1 : -1) * dt / 1.4, 0, 1); if (c.set === (c.setTo ? 1 : 0)) c.setting = false; }
-  if (c.set >= 1 && c.wpn === 'hmg') c.yaw = wrapA(c.setDir + clamp(wrapA(c.yaw - c.setDir), -HMG_ARC, HMG_ARC));
+  if (c.set >= 1 && c.wpn === 'hmg') c.yaw = wrapA(c.setDir + clamp(wrapA(c.yaw - c.setDir), -HMG.arc, HMG.arc));
   let mx = +on(BTN.RIGHT) - +on(BTN.LEFT), mz = +on(BTN.FWD) - +on(BTN.BACK);
   if (c.set > 0 || c.setting) mx = mz = 0;
-  const spd = WALK * (on(BTN.SPRINT) && mz > 0 ? SPRINT : 1) * (c.ads > 0.5 ? 0.55 : 1) * (env.pin ? STUCK.crawl : env.supp ? PINNED.walk : 1);
+  const spd = PLAYER.speed * (on(BTN.SPRINT) && mz > 0 ? PLAYER.sprint : 1) * (c.ads > 0.5 ? PLAYER.aimSpeed : 1) * (env.pin ? STUCK.crawl : env.supp ? PINNED.walk : 1);
   const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), vx = fx * mz - fz * mx, vz = fz * mz + fx * mx, l = Math.hypot(vx, vz);
   c.moving = l > 0;
   if (l) { const go = spd * world.climb(c.x, c.z, vx / l, vz / l) * dt; c.x += vx / l * go; c.z += vz / l * go; }
@@ -97,7 +97,7 @@ export function throwAim(c: Ctl, world: World) {
   }
   return { x: clamp(o.x, -world.hx, world.hx), z: clamp(o.z, -world.hz, world.hz), T: Math.max(0.2, T) };
 }
-export const spreadOf = (c: Ctl, supp: boolean) => WEAP[c.wpn].spread * (c.ads > 0.5 ? WEAP[c.wpn].adsSpread ?? 0.3 : 1) * (c.moving ? 1.8 : 1) * (supp ? 1.6 : 1);
+export const spreadOf = (c: Ctl, supp: boolean) => WEAP[c.wpn].spread * (c.ads > 0.5 ? WEAP[c.wpn].adsSpread ?? 0.3 : 1) * (c.moving ? PLAYER.moveSpread : 1) * (supp ? PLAYER.suppSpread : 1);
 export function mortarAim(c: Ctl) {
   const w = WEAP.mortar, r = lerp(w.min!, w.range, clamp((c.pitch + 0.5) / 1.1, 0, 1));
   return { r, x: c.x + Math.sin(c.yaw) * r, z: c.z + Math.cos(c.yaw) * r };

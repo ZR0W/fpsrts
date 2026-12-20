@@ -1,6 +1,6 @@
 // Renderer, cameras, light, and the first-person weapon. One Stage lives as long as the page does.
 import * as THREE from 'three';
-import { clamp, lerp, WALK, WEAP, type WeaponKey } from '../../shared/defs.ts';
+import { clamp, lerp, PLAYER, WEAP, type WeaponKey } from '../../shared/defs.ts';
 import { aimDir, eyeHeight, mortarAim, throwAim, type Ctl } from '../../shared/control.ts';
 import type { World } from '../../shared/world.ts';
 import { GpuTimer } from '../perf.ts';
@@ -57,7 +57,7 @@ export class Stage {
   gunDot(c: Ctl) { const o = { x: this.fps.position.x, y: this.fps.position.y, z: this.fps.position.z }, d = aimDir(c), n = this.world.rayWorld(o, d); return this.toScreen(o.x + d.x * n, o.y + d.y * n, o.z + d.z * n, this.fps); }
   /** the view through a player's eyes; x/z are smoothed, yaw/pitch come straight from the mouse */
   poseFps(c: Ctl, x: number, z: number, yaw: number, pitch: number, dead: boolean, dt: number, zoom: number) {
-    this.recoil = Math.max(0, this.recoil - dt * 8); const speed = c.moving ? (c.drive ? 0 : WALK * 1.3) : 0; this.bob += dt * speed * 2.2; const sway = c.moving && !c.drive ? Math.sin(this.bob) : 0;
+    this.recoil = Math.max(0, this.recoil - dt * 8); const speed = c.moving ? (c.drive ? 0 : PLAYER.speed * 1.3) : 0; this.bob += dt * speed * 2.2; const sway = c.moving && !c.drive ? Math.sin(this.bob) : 0;
     for (const k in this.guns) this.guns[k as WeaponKey].visible = !dead && !c.drive && k === c.wpn && (k !== 'grenade' || c.ammo.grenade > 0) && !(WEAP[c.wpn].scope && c.ads > 0.8); this.aim.visible = !dead && !c.drive && (c.wpn === 'mortar' || (c.wpn === 'grenade' && c.ammo.grenade > 0));
     const scoped = !dead && WEAP[c.wpn].scope ? c.ads : 0; this.fogF.near = lerp(45, 110, scoped); this.fogF.far = lerp(250, 420, scoped); const gy = this.world.ground(x, z);
     if (c.drive && c.wpn === 'cannon') { this.fps.position.set(x, gy + eyeHeight(c), z); this.fps.rotation.set(pitch + c.kick, yaw + c.look + Math.PI, 0); this.setFov(70); }

@@ -7,7 +7,7 @@
 //   jeeps            hunt mortars, snipers and supply trucks, otherwise stay near the riflemen
 //   support teams    (HMG, mortar, sniper, bazooka) stay put, and move up only once enough friends are in front of them
 // The personality (AiStyle) decides what gets built, how large the groups are, how much is held back, and when to run.
-import { dd2, other, REINFORCE_COST, STRIKE, TYPES, type AiStyle, type SquadType, type Team } from '../shared/defs.ts';
+import { dd2, other, SQUAD, STRIKE, TYPES, type AiStyle, type SquadType, type Team } from '../shared/defs.ts';
 import type { Vec2 } from '../shared/world.ts';
 import { aliveMen, type Game, type Soldier, type Squad } from './game.ts';
 
@@ -67,11 +67,11 @@ function recover(g: Game, t: Team, sq: Squad, limit: number) {
   const full = TYPES[sq.type].men, men = aliveMen(sq), home = g.world.inHQ(sq.px, sq.pz, t), worn = full > 1 ? men.length <= Math.max(1, full * limit) : men[0].hp < men[0].maxhp * 0.3;
   if (!home) { if (worn) { sq.post = -1; g.order(sq, 'retreat'); } return worn; }
   g.reinforce(sq); // one man every few seconds, while the manpower lasts
-  const now = aliveMen(sq); return (sq.refill && g.teams[t].mp >= REINFORCE_COST) || now.length < full * 0.75 || now.some(m => m.hp < m.maxhp * 0.7);
+  const now = aliveMen(sq); return (sq.refill && g.teams[t].mp >= SQUAD.reinforceCost) || now.length < full * 0.75 || now.some(m => m.hp < m.maxhp * 0.7);
 }
 
 function build(g: Game, t: Team, S: StyleDef, mine: Squad[], armorSeen: boolean) {
-  const tm = g.teams[t]; if (tm.queue.length >= 2 || mine.some(q => g.world.inHQ(q.px, q.pz, t) && aliveMen(q).length < TYPES[q.type].men && tm.mp < REINFORCE_COST * 3)) return;
+  const tm = g.teams[t]; if (tm.queue.length >= 2 || mine.some(q => g.world.inHQ(q.px, q.pz, t) && aliveMen(q).length < TYPES[q.type].men && tm.mp < SQUAD.reinforceCost * 3)) return;
   const have = (k: SquadType) => mine.filter(q => q.type === k).length + tm.queue.filter(q => q === k).length;
   let best: SquadType = 'rifle', bs = Infinity;
   if (have('rifle') >= 2) for (const k of Object.keys(S.mix) as SquadType[]) {

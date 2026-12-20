@@ -10,9 +10,9 @@ const ABOUT = { balanced: 'pairs of squads, guards ★ points', aggressive: 'con
 const roleName = (r: Role) => ROLES.find(x => x[0] === r)![1];
 
 export class Lobby {
-  private net: Net; private key = '';
-  constructor(net: Net) {
-    this.net = net; const name = $<HTMLInputElement>('myname'), save = () => { const v = name.value.trim(); if (v && v !== prefs.name) { prefs.name = v; savePrefs(); } if (v) net.send({ t: 'set', name: v }); }; name.addEventListener('change', save); name.addEventListener('keydown', e => { if (e.key === 'Enter') name.blur(); });
+  private net: Net; private key = ''; private tune: () => void;
+  constructor(net: Net, tune: () => void) {
+    this.net = net; this.tune = tune; const name = $<HTMLInputElement>('myname'), save = () => { const v = name.value.trim(); if (v && v !== prefs.name) { prefs.name = v; savePrefs(); } if (v) net.send({ t: 'set', name: v }); }; name.addEventListener('change', save); name.addEventListener('keydown', e => { if (e.key === 'Enter') name.blur(); });
     $('chatform').addEventListener('submit', e => { e.preventDefault(); const i = $<HTMLInputElement>('chatin'), t = i.value.trim(); if (t) net.send({ t: 'chat', text: t }); i.value = ''; });
   }
   render(r: RoomState) {
@@ -27,7 +27,8 @@ export class Lobby {
       this.select('Computer personality', STYLE_CHOICES.map(s => [s, s === 'random' ? 'Random (a surprise)' : `${AI_STYLES[s]}: ${ABOUT[s]}`]), r.style, host && !busy, v => this.net.send({ t: 'cfg', style: v as StyleChoice })),
       this.select('Match length', TICKET_OPTIONS.map((n, i) => [String(n), `${['Short', 'Normal', 'Long'][i]} (${n} tickets)`]), String(r.tickets), host && !busy, v => this.net.send({ t: 'cfg', tickets: Number(v) })),
       this.select('Room', [['', 'Open to everyone on this network'], ['1', 'Locked: nobody new can join']], r.locked ? '1' : '', host, v => this.net.send({ t: 'cfg', locked: !!v })),
-      this.check('Allow cheats', 'The host can switch off the fog of war and give either side manpower. Everyone is told.', r.cheats, host && !busy, v => this.net.send({ t: 'cfg', cheats: v })));
+      this.check('Allow cheats', 'The host can switch off the fog of war, give either side manpower and change unit stats. Everyone is told.', r.cheats, host && !busy, v => this.net.send({ t: 'cfg', cheats: v })),
+      ...(r.cheats && host ? [el('button', { on: { click: this.tune } }, 'Edit unit stats…')] : []), ...(r.tuned ? [el('p', { class: 'dim' }, `${r.tuned} unit stat${r.tuned > 1 ? 's have' : ' has'} been changed by the host`)] : []));
     const others = r.players.filter(p => p !== me && p.connected), waiting = others.filter(p => !p.ready), go = $('go'); go.replaceChildren();
     if (host) go.append(el('button', { class: 'big', disabled: busy || waiting.length > 0, on: { click: () => this.net.send({ t: 'start', sandbox: false }) } }, waiting.length ? `Waiting for ${waiting.length} player${waiting.length > 1 ? 's' : ''}` : 'Start match'), el('button', { title: 'For testing: Tab switches between the command and field views, plus cheats', disabled: busy || waiting.length > 0, on: { click: () => this.net.send({ t: 'start', sandbox: true }) } }, 'Debug sandbox'));
     else go.append(el('button', { class: `big${me.ready ? ' on' : ''}`, disabled: busy, on: { click: () => this.net.send({ t: 'set', ready: !me.ready }) } }, me.ready ? 'Ready ✓ (click to undo)' : "I'm ready"));

@@ -1,7 +1,7 @@
 // The real map and what is new on it: hills, tall grass, houses that break, airstrikes and cheats.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { START_MP, STRIKE, TYPES, WEAP } from '../shared/defs.ts';
+import { ECONOMY, STRIKE, TYPES, WEAP } from '../shared/defs.ts';
 import { CROSSROADS } from '../shared/map.ts';
 import { parseClient } from '../shared/protocol.ts';
 import { LINTEL, World } from '../shared/world.ts';
@@ -74,7 +74,7 @@ test('a sniper kills a man with one hit, and a tank shell reaches further than a
 });
 test('lifting the fog helps one side only', () => {
   const g = empty([CMD, FOE]), theirs = g.spawnSquad(1, 'rifle', 60, 50), ours = g.spawnSquad(0, 'rifle', -60, 50); g.reveal[0] = true; g.computeVis(); assert.ok(g.vis[0].has(theirs.men[0])); assert.ok(!g.vis[1].has(ours.men[0]));
-  assert.equal(viewFor(g, g.players.get(1)!, true).head.slow!.reveal, true); assert.equal(viewFor(g, g.players.get(3)!, true).head.slow!.reveal, false); assert.equal(g.teams[0].mp < START_MP + 5, true);
+  assert.equal(viewFor(g, g.players.get(1)!, true).head.slow!.reveal, true); assert.equal(viewFor(g, g.players.get(3)!, true).head.slow!.reveal, false); assert.equal(g.teams[0].mp < ECONOMY.start + 5, true);
 });
 test('AI against AI on the real map plays to a finish, quickly enough to run in real time', t => {
   const g = new Game(world, { seed: 5, difficulty: 'normal', tickets: 300, sandbox: false }, [OFF]); let n = 0, worst = 0, strikes = 0, caps = 0; const own = g.points.map(p => p.own), t0 = performance.now();

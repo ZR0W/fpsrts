@@ -1,7 +1,8 @@
 // The one room this server hosts: who is in it, the lobby, the match clock, and what happens when somebody drops out.
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { WebSocket } from 'ws';
-import { CHEAT_MP, clamp, COLORS, MAX_MP, MAX_PLAYERS, other, PING_TIME, REINFORCE_COST, REINFORCE_TIME, TEAMS, type Difficulty, type StyleChoice, type Team } from '../shared/defs.ts';
+import { CHEAT_MP, clamp, COLORS, ECONOMY, MAX_PLAYERS, other, PING_TIME, SQUAD, TEAMS, type Difficulty, type StyleChoice, type Team } from '../shared/defs.ts';
+import { applyTuning, FIELDS, ownerOf, showStat, statNow, type StatValue, type Tuning } from '../shared/tuning.ts';
 import { MAPS, type MapKey } from '../shared/maps.ts';
 import { CLOSE, encodeSnapshot, ENT, parseClient, PROTOCOL, type ClientMsg, type Phase, type Role, type RoomState, type ServerMsg } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
@@ -25,7 +26,7 @@ export class Room {
   private members: Member[] = []; private conns = new Set<Conn>();
   private nextId = 1; private map: MapKey = 'crossroads';
   phase: Phase = 'lobby'; game: Game | null = null;
-  private locked = false; private difficulty: Difficulty = 'normal'; private style: StyleChoice = 'random'; private tickets = 300; private sandbox = false; private cheats = false; private userPaused = false;
+  private locked = false; private difficulty: Difficulty = 'normal'; private style: StyleChoice = 'random'; private tickets = 300; private sandbox = false; private cheats = false; private tuning: Tuning = {}; private tuned = '{}'; private userPaused = false;
   private phaseAt = 0; private results: RoomState['results'] = null;
   private perf: PerfLog | undefined; private last = 0; private acc = 0; private snapAcc = 0; private snapN = 0; private timers: NodeJS.Timeout[] = [];
 
@@ -34,7 +35,7 @@ export class Room {
     this.opt = { holdMs: o.holdMs ?? 120_000, standInMs: o.standInMs ?? 20_000, loadMs: o.loadMs ?? 30_000, countdownMs: o.countdownMs ?? 3000, log: o.log ?? (() => {}) };
   }
   start() { this.last = performance.now(); this.timers.push(setInterval(() => this.tick(), 8), setInterval(() => this.heartbeat(), 2500)); }
-  stop() { this.timers.forEach(clearInterval); this.timers = []; }
+  stop() { this.timers.forEach(clearInterval); this.timers = []; applyTuning({}); }
 
   // ---------- connections ----------
   connect(ws: WebSocket, ip: string) {
@@ -89,7 +90,7 @@ export class Room {
   private attach(c: Conn, p: Member) {
     c.member = p; p.conn = c; p.goneAt = 0; p.loaded = false;
     const g = this.player(p); if (g) { g.seen.clear(); this.game!.setConnected(g, true); if (p.role === 'commander' && this.game!.teams[p.team].ai) this.game!.teams[p.team].ai = false; }
-    this.send(c, { t: 'welcome', token: p.token, you: p.id }); this.broadcast();
+    this.send(c, { t: 'welcome', token: p.token, you: p.id }); this.send(c, { t: 'tuning', set: this.inForce() }); this.broadcast();
   }
   private disconnected(c: Conn) {
     this.conns.delete(c); const p = c.member; if (!p || p.conn !== c) return;
@@ -110,13 +111,26 @@ export class Room {
   private note(p: Member, text: string) { this.send(p.conn, { t: 'note', text }); }
   private state(you: Member): RoomState {
     return {
-      t: 'room', phase: this.phase, you: you.id, map: this.map, locked: this.locked, difficulty: this.difficulty, style: this.style, tickets: this.tickets, sandbox: this.sandbox, cheats: this.cheats, paused: this.pauseReason(),
+      t: 'room', phase: this.phase, you: you.id, map: this.map, locked: this.locked, difficulty: this.difficulty, style: this.style, tickets: this.tickets, sandbox: this.sandbox, cheats: this.cheats, tuned: Object.keys(this.inForce()).length, paused: this.pauseReason(),
       count: this.phase === 'countdown' ? Math.max(0, (this.phaseAt + this.opt.countdownMs - performance.now()) / 1000) : 0, results: this.results,
       players: this.members.map(p => ({ id: p.id, name: p.name, team: p.team, role: p.role, color: p.color, ready: p.ready, connected: !!p.conn, host: p.host, inMatch: p.inMatch })),
     };
   }
   private broadcast() { for (const p of this.members) this.send(p.conn, this.state(p)); }
   private setPhase(ph: Phase) { this.phase = ph; this.phaseAt = performance.now(); this.broadcast(); }
+  /** the host's changes to the balance values only count while cheats are allowed, but are remembered */
+  private inForce(): Tuning { return this.cheats || this.sandbox ? this.tuning : {}; }
+  private retune() {
+    const set = this.inForce(), key = JSON.stringify(set); if (key === this.tuned) return; this.tuned = key;
+    applyTuning(set); this.game?.retuned(); for (const p of this.members) this.send(p.conn, { t: 'tuning', set });
+  }
+  private tune(p: Member, path: string, v: StatValue | null) {
+    if (!this.cheats && !this.sandbox) return this.note(p, 'Turn on cheats in the lobby to change unit stats');
+    const f = FIELDS.get(path), was = f && statNow(path); if (!f) this.tuning = {}; else { const { [path]: _, ...rest } = this.tuning; this.tuning = v === null || v === f.def ? rest : { ...rest, [path]: v }; }
+    const before = this.tuned; this.retune(); if (this.tuned === before) { this.send(p.conn, { t: 'tuning', set: this.inForce() }); return; } // puts right what the host typed
+    for (const x of this.members) this.note(x, f ? `Cheat: ${ownerOf(path)}, ${f.label}: ${showStat(f, was!)} → ${showStat(f, statNow(path))}` : 'Cheat: all unit stats are back to normal'); // no secret cheating
+    this.broadcast();
+  }
   private pauseReason(): RoomState['paused'] {
     if (this.phase !== 'playing') return '';
     const h = this.members.find(p => p.host); // if the host's browser drops, everyone waits for it, until its place expires
@@ -132,7 +146,7 @@ export class Room {
       case 'loaded': p.loaded = true; return;
       case 'perf': if (this.phase === 'playing' && p.inMatch) this.perf?.client(p.id, p.role, m); return;
       case 'loadinfo': if (!c.told) { c.told = true; this.perf?.load(p.id, m); } return;
-      case 'cfg': case 'start': case 'kick': case 'pause': case 'end': case 'lobby': if (p.host) this.hostCommand(p, m); else this.note(p, 'Only the host can do that'); return;
+      case 'cfg': case 'start': case 'kick': case 'pause': case 'end': case 'lobby': case 'tune': if (p.host) this.hostCommand(p, m); else this.note(p, 'Only the host can do that'); return;
       default: this.play(c, p, m);
     }
   }
@@ -153,9 +167,10 @@ export class Room {
     this.broadcast();
   }
   private hostCommand(p: Member, m: ClientMsg) {
-    if (m.t === 'cfg') {
+    if (m.t === 'tune') this.tune(p, m.path, m.v);
+    else if (m.t === 'cfg') {
       if (m.locked !== undefined) this.locked = m.locked;
-      if (this.phase === 'lobby') { this.map = m.map ?? this.map; this.difficulty = m.difficulty ?? this.difficulty; this.style = m.style ?? this.style; this.tickets = m.tickets ?? this.tickets; this.cheats = m.cheats ?? this.cheats; }
+      if (this.phase === 'lobby') { this.map = m.map ?? this.map; this.difficulty = m.difficulty ?? this.difficulty; this.style = m.style ?? this.style; this.tickets = m.tickets ?? this.tickets; this.cheats = m.cheats ?? this.cheats; this.retune(); }
       this.broadcast();
     } else if (m.t === 'kick') { const k = this.members.find(x => x.id === m.id); if (k && k !== p) this.remove(k, 'Removed by the host'); }
     else if (m.t === 'pause') { if (this.phase === 'playing') { this.userPaused = m.on; this.broadcast(); } }
@@ -167,7 +182,7 @@ export class Room {
       if (waiting.length) return this.note(p, `Waiting for ${waiting.map(x => x.name).join(', ')} to be ready`);
       if (!here.some(x => x.role !== 'spectator')) return this.note(p, 'At least one player must be a commander or an officer');
       for (const x of this.members) { x.inMatch = !!x.conn; x.loaded = false; }
-      this.sandbox = m.sandbox; this.userPaused = false; this.results = null; this.acc = this.snapAcc = 0; this.snapN = 0;
+      this.sandbox = m.sandbox; this.retune(); this.userPaused = false; this.results = null; this.acc = this.snapAcc = 0; this.snapN = 0;
       this.game = new Game(new World(MAPS[this.map]), { seed: randomInt(2 ** 31), difficulty: this.difficulty, style: this.style, tickets: this.tickets, sandbox: m.sandbox, cheats: this.cheats }, here.map(x => ({ id: x.id, name: x.name, team: x.team, role: x.role, color: x.color })));
       if (this.perf) { this.game.probe = this.game.world.probe = this.perf.probe; this.perf.matchStart(this.who()); }
       this.opt.log(`${m.sandbox ? 'sandbox' : 'match'} starting with ${here.length} player(s)`); this.setPhase('loading');
@@ -175,7 +190,7 @@ export class Room {
   }
   private who() { return this.members.filter(p => p.inMatch).map(p => `player ${p.id}, ${p.role}, side ${p.team + 1}`); }
   private counts(): Record<string, number> { const g = this.game; if (!g) return {}; let broken = 0; for (const o of g.world.obs) if (o.broken) broken++; return { players: g.players.size, soldiers: g.soldiers.length, squads: g.squads.length, projectiles: g.projectiles.length + g.shells.length, broken, sights: g.world.sights }; }
-  private toLobby() { if (this.game) this.perf?.matchOver(this.who()); this.game = null; this.results = null; for (const p of this.members) { p.ready = false; p.inMatch = false; } this.setPhase('lobby'); }
+  private toLobby() { if (this.game) this.perf?.matchOver(this.who()); this.game = null; this.results = null; this.sandbox = false; this.retune(); for (const p of this.members) { p.ready = false; p.inMatch = false; } this.setPhase('lobby'); }
   private finish(winner: Team | null) {
     const g = this.game!;
     this.results = { winner, time: g.t, tickets: [Math.ceil(g.teams[0].tickets), Math.ceil(g.teams[1].tickets)], rows: [...g.players.values()].map(p => ({ name: p.name, team: p.team, role: p.role, color: p.color, kills: p.kills, deaths: p.deaths })) };
@@ -193,7 +208,7 @@ export class Room {
     if (m.t === 'view') return g.toggleView(me);
     if (m.t === 'debug') {
       if (!p.host || !(g.cfg.sandbox || g.cfg.cheats)) return; const tell = (s: string) => { for (const x of this.members) if (x.inMatch) this.note(x, `Cheat: ${s}`); }; // no secret cheating
-      if (m.k === 'ally' || m.k === 'foe') { const t = m.k === 'ally' ? p.team : other(p.team); g.teams[t].mp = Math.min(MAX_MP, g.teams[t].mp + CHEAT_MP); tell(`+${CHEAT_MP} manpower for the ${TEAMS[t].name}`); }
+      if (m.k === 'ally' || m.k === 'foe') { const t = m.k === 'ally' ? p.team : other(p.team); g.teams[t].mp = Math.min(ECONOMY.most, g.teams[t].mp + CHEAT_MP); tell(`+${CHEAT_MP} manpower for the ${TEAMS[t].name}`); }
       else if (m.k === 'reveal') { g.reveal[p.team] = !g.reveal[p.team]; g.computeVis(); tell(`fog of war ${g.reveal[p.team] ? 'off' : 'on'} for the ${TEAMS[p.team].name}`); }
       else if (!g.cfg.sandbox) return;
       else if (m.k === 'freeze') { g.freezeAI = !g.freezeAI; this.note(p, `Enemy commander ${g.freezeAI ? 'frozen' : 'active'}`); }
@@ -205,7 +220,7 @@ export class Room {
     const mine = (ids: number[]) => g.squads.filter(q => q.alive && q.team === me.team && q.type !== 'truck' && ids.includes(q.id));
     if (m.t === 'build') { const why = g.queueBuild(me.team, m.type); if (why) this.note(p, why); }
     else if (m.t === 'cancel') g.cancelBuild(me.team, m.i);
-    else if (m.t === 'reinf') { let any = false; for (const q of mine(m.ids)) if (g.reinforce(q)) any = true; if (!any) this.note(p, `Reinforce: the squad must be short of men, and at HQ or retreating there (${REINFORCE_COST} MP and ${REINFORCE_TIME} s a man)`); }
+    else if (m.t === 'reinf') { let any = false; for (const q of mine(m.ids)) if (g.reinforce(q)) any = true; if (!any) this.note(p, `Reinforce: the squad must be short of men, and at HQ or retreating there (${SQUAD.reinforceCost} MP and ${SQUAD.reinforceTime} s a man)`); }
     else if (m.t === 'mark') { if (++c.marks > 4) return; g.teams[me.team].pings[m.c] = { x: m.x, z: m.z, until: g.t + PING_TIME }; g.events.push({ e: 'mark', x: m.x, z: m.z, name: p.name, c: m.c, team: me.team, spot: false, what: '' }); }
     else if (m.t === 'strike') { const why = g.airstrike(me.team, m.x, m.z, m.dir); if (why) this.note(p, why); }
     else if (m.t === 'order') {

@@ -1,5 +1,5 @@
 // The commander's top-down view: selecting squads, giving orders, building, the minimap. Also used by spectators, without the orders.
-import { clamp, DIFFICULTY, PINGS, POP, SQUAD_KEYS, STRIKE, TAU, TEAMS, TYPES, WEAP, type SquadType, type Team } from '../shared/defs.ts';
+import { clamp, DIFFICULTY, PINGS, ECONOMY, SQUAD, SQUAD_KEYS, STRIKE, TAU, TEAMS, TYPES, WEAP, type SquadType, type Team } from '../shared/defs.ts';
 import type { Ent, SquadInfo } from '../shared/protocol.ts';
 import type { World } from '../shared/world.ts';
 import type { Match } from './match.ts';
@@ -30,6 +30,11 @@ export class Command {
     $('cmds').addEventListener('click', e => { const c = (e.target as HTMLElement).closest('button')?.dataset.c; if (c) this.cmd(c); }, o); $('build').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button')?.dataset.b; if (b) this.m.net.send({ t: 'build', type: b as SquadType }); }, o);
     $('queue').addEventListener('mousedown', e => { const i = (e.target as HTMLElement).closest<HTMLElement>('.q')?.dataset.i; if (i) m.net.send({ t: 'cancel', i: Number(i) }); }, o);
     $('cards').replaceChildren(); $('cards').addEventListener('mousedown', e => { const id = Number((e.target as HTMLElement).closest<HTMLElement>('.card')?.dataset.id), q = this.squads().find(s => s.id === id); if (!q || q.lead >= 0) return; if (e.shiftKey) this.sel.add(id); else if (this.sel.size === 1 && this.sel.has(id)) this.centre(q); else this.sel = new Set([id]); }, o);
+    this.prices();
+  }
+  /** costs and times can change during a match: see tune.ts */
+  prices() {
+    $('cmds').querySelector<HTMLElement>('[data-c=reinf]')!.title = `Squads at HQ, or retreating there, get lost men back one at a time: ${SQUAD.reinforceCost} manpower and ${SQUAD.reinforceTime} seconds each`;
     $('buildrow').replaceChildren(...SQUAD_KEYS.map((t, i) => el('button', { data: { b: t } }, `${i + 1} · ${TYPES[t].name.replace(' Team', '')} `, el('small', {}, `${TYPES[t].cost} MP · ${TYPES[t].build}s`))));
   }
   dispose() { this.ac.abort(); this.clear(); }
@@ -96,7 +101,7 @@ export class Command {
   }
   hud() {
     const c = this.m.slow?.cmd; if (!c) return; const sq = c.squads, t = this.m.team, spec = this.m.view === 'spec'; for (const id of this.sel) { const q = sq.find(s => s.id === id); if (!q || q.lead >= 0) this.sel.delete(id); }
-    show('ecoMp', !spec); show('ecoPop', !spec); text('mp', String(c.mp)); text('inc', `+${c.inc}/min`); text('pop', `${sq.length + c.queue.length} / ${POP}`); text('sec', `${this.m.slow!.points.filter(p => p.own === t).length} / ${this.m.world.map.points.length}`);
+    show('ecoMp', !spec); show('ecoPop', !spec); text('mp', String(c.mp)); text('inc', `+${c.inc}/min`); text('pop', `${sq.length + c.queue.length} / ${ECONOMY.cap}`); text('sec', `${this.m.slow!.points.filter(p => p.own === t).length} / ${this.m.world.map.points.length}`);
     for (const i of [0, 1] as Team[]) { const side = (i ? 1 - t : t) as Team, n = c.tickets[side]; text(`tk${i}`, String(Math.ceil(n))); text(`tn${i}`, spec ? TEAMS[side].name : i ? 'ENEMY' : 'YOU'); $(`tb${i}`).style.width = `${n / this.m.room.tickets * 100}%`; $(`tb${i}`).style.background = TEAMS[side].css; }
     $('build').querySelectorAll('button').forEach(b => { b.disabled = c.mp < TYPES[b.dataset.b as SquadType].cost; }); const any = this.sel.size > 0; $('cmds').querySelectorAll('button').forEach(b => { b.disabled = b.dataset.c === 'strike' ? !this.ready : b.dataset.c !== 'red' && b.dataset.c !== 'green' && (!any || (b.dataset.c === 'reinf' && !sq.some(q => this.sel.has(q.id) && (q.hq || q.o === 'retreat') && q.fill < 0 && q.n < TYPES[q.type].men))); });
     const key = c.queue.join(); if (key !== this.queueKey) { this.queueKey = key; $('queue').replaceChildren(...(c.queue.length ? c.queue.map((q, i) => el('div', { class: 'q', title: 'Click to cancel (refund)', data: { i: String(i) } }, TYPES[q].short, el('i'))) : [el('span', { class: 'dim' }, 'Queue empty — 1 to 7 builds')])); } const bar = $('queue').querySelector('i'); if (bar) bar.style.width = `${c.prod * 100}%`;

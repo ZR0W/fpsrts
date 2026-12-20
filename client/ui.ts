@@ -9,7 +9,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, p: Props = {},
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 export const show = (id: string, on: boolean) => { const e = $(id); if (e.hidden === on) e.hidden = !on; };
 export const text = (id: string, t: string) => { const e = $(id); if (e.textContent !== t) e.textContent = t; };
-export const typing = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLSelectElement;
+export const typing = () => document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLSelectElement || document.activeElement instanceof HTMLTextAreaElement;
 
 let toastTimer = 0;
 export function toast(t: string) { const e = $('toast'); e.textContent = t; e.style.opacity = '1'; clearTimeout(toastTimer); toastTimer = window.setTimeout(() => { e.style.opacity = '0'; }, 2800); }

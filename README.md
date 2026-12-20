@@ -16,7 +16,7 @@ The host picks the computer's difficulty (how much income it gets) and personali
 
 Roles are fixed once a match starts. **Debug sandbox** in the lobby keeps the old Tab switch between command and field views, plus buttons to freeze the enemy AI and spawn an enemy squad.
 
-**Allow cheats** in the lobby gives the host buttons to lift the fog of war for their side and to give either side 500 manpower. They are in the corner of the command view, or in the Esc menu for an officer. Every use is announced to all players.
+**Allow cheats** in the lobby gives the host buttons to lift the fog of war for their side and to give either side 500 manpower. They are in the corner of the command view, or in the Esc menu for an officer. **Edit unit stats** opens a list of every balance value (health, damage, damage type, range, accuracy, falloff, cost and so on), in the lobby too. Changes count at once for everyone and last until the server is closed; the Changes page lists them with the file each one belongs in, to make them permanent. Every use is announced to all players.
 
 **The ground matters.** Hills block sight and bullets and slow you down on the way up. Tall grass hides whoever is deep in it until they fire or someone comes close. Houses can be entered and give the best cover, but explosions break their walls, and a house that loses half of them loses its roof.
 

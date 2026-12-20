@@ -5,9 +5,10 @@ import { clamp, PINGS, SQUAD_KEYS, STYLE_CHOICES, TICKET_OPTIONS, WEAPON_KEYS, w
 import { MAP_KEYS, type MapKey } from './maps.ts';
 import { BTN_ALL, type Cmd, type Ctl } from './control.ts';
 import type { Summary } from './probe.ts';
+import { FIELDS, readStat, type StatValue, type Tuning } from './tuning.ts';
 import type { Vec2, Vec3 } from './world.ts';
 
-export const PROTOCOL = 12;
+export const PROTOCOL = 13;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -24,6 +25,8 @@ export type ClientMsg =
   | { t: 'order'; ids: number[]; k: 'move' | 'amove' | 'stop' | 'retreat'; x: number; z: number; target: number; q: boolean; /** which way to face on arrival */ face?: number | null }
   | { t: 'build'; type: SquadType } | { t: 'cancel'; i: number } | { t: 'reinf'; ids: number[] } | { t: 'mark'; x: number; z: number; c: PingKind } | { t: 'strike'; x: number; z: number; dir: number }
   | { t: 'view' } | { t: 'debug'; k: DebugKey }
+  /** a cheat: change one balance value (see tuning.ts). v null: back to the config file's; with path '', all of them */
+  | { t: 'tune'; path: string; v: StatValue | null }
   /** every 5 s of a match, for the performance log: how this page is doing. gpu: ms a frame, -1 if the browser won't say */
   | { t: 'perf'; view: 'cmd' | 'field' | 'spec'; parts: Partial<Record<PerfPart, Summary>>; gpu: number; calls: number; tris: number; heapMB: number; ping: number }
   /** once per page load: milliseconds for each step, and what it runs on */
@@ -66,6 +69,7 @@ export function parseClient(raw: string): ClientMsg | null {
       case 'mark': return { t: 'mark', x: num(m.x, -1e3, 1e3), z: num(m.z, -1e3, 1e3), c: oneOf(m.c, Object.keys(PINGS) as PingKind[]) };
       case 'strike': return { t: 'strike', x: num(m.x, -1e3, 1e3), z: num(m.z, -1e3, 1e3), dir: wrapA(num(m.dir, -10, 10)) };
       case 'debug': return { t: 'debug', k: oneOf(m.k, ['ally', 'foe', 'reveal', 'freeze', 'enemy'] as const) };
+      case 'tune': { if (m.path === '' && m.v === null) return { t: 'tune', path: '', v: null }; const path = m.path as string, def = FIELDS.get(path); if (!def) return null; if (m.v === null) return { t: 'tune', path, v: null }; const v = readStat(path, m.v); return v === null ? null : { t: 'tune', path, v }; }
       case 'perf': {
         const given = m.parts as Record<string, unknown>, parts: Partial<Record<PerfPart, Summary>> = {}; if (typeof given !== 'object' || given === null) return null;
         for (const k of PERF_PARTS) { const v = given[k]; if (v === undefined) continue; if (!Array.isArray(v) || v.length !== 6) return null; parts[k] = v.map(x => num(x, 0, 1e6)) as Summary; }
@@ -82,7 +86,7 @@ export type Phase = 'lobby' | 'loading' | 'countdown' | 'playing' | 'results';
 export interface LobbyPlayer { id: number; name: string; team: Team; role: Role; color: number; ready: boolean; connected: boolean; host: boolean; inMatch: boolean }
 export interface ResultRow { name: string; team: Team; role: Role; color: number; kills: number; deaths: number }
 export interface RoomState {
-  t: 'room'; phase: Phase; you: number; map: MapKey; locked: boolean; difficulty: Difficulty; style: StyleChoice; tickets: number; sandbox: boolean; cheats: boolean;
+  t: 'room'; phase: Phase; you: number; map: MapKey; locked: boolean; difficulty: Difficulty; style: StyleChoice; tickets: number; sandbox: boolean; cheats: boolean; /** how many balance values differ from the config files */ tuned: number;
   paused: '' | 'host' | 'hostgone'; count: number; players: LobbyPlayer[];
   results: { winner: Team | null; time: number; tickets: [number, number]; rows: ResultRow[] } | null;
 }
@@ -92,6 +96,8 @@ export type ServerMsg =
   | { t: 'denied'; why: string; form: boolean }
   | { t: 'chat'; from: string; color: number; text: string; team: boolean }
   | { t: 'note'; text: string }
+  /** every balance value that differs from the config files, now */
+  | { t: 'tuning'; set: Tuning }
   | { t: 'pong'; n: number };
 
 /** things that happen at a moment; `player` / `team` limit who may hear of them */

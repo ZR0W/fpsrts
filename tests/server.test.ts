@@ -13,6 +13,7 @@ import { PerfLog } from '../server/perf.ts';
 import { parseLog } from '../server/report.ts';
 import { Room, type RoomOptions } from '../server/room.ts';
 import { startWeb } from '../server/web.ts';
+import { statNow } from '../shared/tuning.ts';
 
 let dist = ''; before(() => { dist = mkdtempSync(join(tmpdir(), 'sc-')); writeFileSync(join(dist, 'index.html'), 'page'); writeFileSync(join(dist, 'secret.env'), 'x'); }); after(() => rmSync(dist, { recursive: true, force: true }));
 const open: { stop: () => void; close: () => Promise<void> }[] = [];
@@ -132,4 +133,16 @@ test('the performance log covers a real match without naming anybody', async () 
   const perf = new PerfLog({ dir: join(dist, 'logs'), windowMs: 400 }), h = await host({ perf }), [a, b] = await join2(h); await startMatch(a, b); for (let i = 0; i < 5; i++) b.send({ t: 'perf', view: 'field', parts: { js: [9, 9, 1, 1, 1, 1] }, gpu: 1, calls: 1, tris: 1, heapMB: 1, ping: 1 });
   const n = b.snaps; await b.until(() => b.snaps > n + 25, 'snapshots'); await h.close(); await perf.close(); const raw = readFileSync(perf.file, 'utf8'), lines = parseLog(raw), w = lines.filter(l => l.k === 'window').filter(l => l.phase === 'playing').at(-1)!;
   assert.ok(!/Ann|Ben|127\.0/.test(raw)); assert.equal(lines.filter(l => l.k === 'client').length, 1); assert.deepEqual(w.net.map(p => p.role).sort(), ['commander', 'officer']); for (const p of w.net) assert.ok(p.snaps > 3 && p.bytes > p.ents && p.ents > 0); for (const k of ['tick', 'soldiers', 'view cmd', 'view field', 'encode', 'send']) assert.ok(w.parts[k]?.[0] > 0, k); assert.ok(w.parts.tick[0] > 8 && w.parts.tick[0] < 18, `${w.parts.tick[0]} ticks in 0.4 s`);
+});
+test('unit stats: only the host, only with cheats, told to everyone, and back to normal without them', async () => {
+  const h = await host(), [a, b] = await join2(h), dmg = () => statNow('weapons.rifle.dmg'), was = dmg(), set = (x: Bot) => { const m = x.log.findLast(y => y.t === 'tuning'); return m?.t === 'tuning' ? m.set : null; }, notes = (x: Bot) => x.log.flatMap(m => (m.t === 'note' ? [m.text] : []));
+  const tune = (x: Bot, path: string, v: unknown) => x.send({ t: 'tune', path, v }); assert.deepEqual(set(a), {});
+  tune(a, 'weapons.rifle.dmg', 55); await a.until(() => notes(a).some(t => /Turn on cheats/.test(t)), 'refusal without cheats'); assert.equal(dmg(), was);
+  a.send({ t: 'cfg', cheats: true }); tune(b, 'weapons.rifle.dmg', 55); await b.until(() => notes(b).some(t => /Only the host/.test(t)), 'refusal for a guest'); assert.equal(dmg(), was);
+  tune(a, 'weapons.rifle.dmg', 55); for (const x of [a, b]) { await x.until(() => set(x)?.['weapons.rifle.dmg'] === 55, 'the change'); await x.until(() => x.room!.tuned === 1 && notes(x).some(t => t.includes('Rifle, Damage: 40 → 55')), 'the announcement'); } assert.equal(dmg(), 55);
+  await startMatch(a, b); tune(a, 'units.rifle.hp', 1e9); await b.until(() => set(b)?.['units.rifle.hp'] === 10000, 'a change during the match, within limits'); const m = h.room.game!.squadsOf(1)[0].men[0]; assert.equal(m.maxhp, 10000); assert.equal(m.hp, 10000);
+  const c = new Bot(h, { token: b.token }); await c.until(() => set(c)?.['weapons.rifle.dmg'] === 55, 'the values on reconnecting');
+  tune(a, 'weapons.rifle.dmg', null); await c.until(() => set(c) && !('weapons.rifle.dmg' in set(c)!), 'one value put back'); assert.equal(dmg(), was); tune(a, '', null); await c.until(() => c.room!.tuned === 0, 'all put back'); assert.equal(m.maxhp, 100);
+  tune(a, 'weapons.rifle.dmg', 60); await c.until(() => c.room!.tuned === 1, 'a change'); a.send({ t: 'end' }); await a.until(() => a.room!.phase === 'results', 'results'); a.send({ t: 'lobby' }); await a.until(() => a.room!.phase === 'lobby', 'lobby'); assert.equal(dmg(), 60);
+  a.send({ t: 'cfg', cheats: false }); await c.until(() => c.room!.tuned === 0 && !Object.keys(set(c)!).length, 'no cheats, no changes'); assert.equal(dmg(), was); await h.close();
 });
