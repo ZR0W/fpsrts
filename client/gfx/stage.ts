@@ -1,7 +1,7 @@
 // Renderer, cameras, light, and the first-person weapon. One Stage lives as long as the page does.
 import * as THREE from 'three';
 import { clamp, lerp, WALK, WEAP, type WeaponKey } from '../../shared/defs.ts';
-import { aimDir, eyeHeight, mortarAim, type Ctl } from '../../shared/control.ts';
+import { aimDir, eyeHeight, mortarAim, throwAim, type Ctl } from '../../shared/control.ts';
 import type { World } from '../../shared/world.ts';
 import { GpuTimer } from '../perf.ts';
 import { Facing } from './facing.ts';
@@ -37,9 +37,10 @@ export class Stage {
   async warmUp() { await this.scenery.load().catch((e: Error) => console.error(`The ground texture did not load: ${e.message}`)); this.scene.fog = this.fogF; await this.renderer.compileAsync(this.scene, this.fps); this.renderer.render(this.scene, this.fps); this.scene.fog = this.fogR; await this.renderer.compileAsync(this.scene, this.rts); this.renderer.render(this.scene, this.rts); }
 
   private buildGuns() {
-    const metal = new THREE.MeshLambertMaterial({ color: 0x2a2a2a, depthTest: false }), wood = new THREE.MeshLambertMaterial({ color: 0x6b4a2b, depthTest: false }), green = new THREE.MeshLambertMaterial({ color: 0x55613f, depthTest: false });
+    const held = (color: number) => new THREE.MeshLambertMaterial({ color, depthTest: false, transparent: true }); // counted as transparent so that it is drawn after the water, not under it
+    const metal = held(0x2a2a2a), wood = held(0x6b4a2b), green = held(0x55613f);
     const make = (...parts: [number, number, number, number, number, number, THREE.Material?][]) => { const g = new THREE.Group(); parts.forEach(([w, h, d, x, y, z, m], i) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m ?? metal); b.position.set(x, y, z); b.renderOrder = 10 + i; g.add(b); }); g.visible = false; this.gun.add(g); return g; };
-    this.guns.pistol = make([0.05, 0.08, 0.22, 0, 0, -0.1], [0.045, 0.12, 0.05, 0, -0.08, -0.02, wood]); this.guns.rifle = make([0.04, 0.04, 0.9, 0, 0.01, -0.45], [0.07, 0.09, 0.55, 0, -0.03, -0.1, wood]); this.guns.smg = make([0.06, 0.08, 0.5, 0, 0, -0.25], [0.04, 0.2, 0.05, 0, -0.13, -0.25], [0.06, 0.1, 0.25, 0, -0.03, 0.08, wood]);
+    this.guns.grenade = make([0.022, 0.03, 0.022, 0, 0.055, -0.3], [0.012, 0.07, 0.016, 0.034, 0.03, -0.3], [0.04, 0.01, 0.016, 0.016, 0.07, -0.3]); { const egg = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8).scale(1, 1.3, 1), green); egg.position.set(0, 0, -0.3); egg.renderOrder = 10; this.guns.grenade.children.forEach(c => { c.renderOrder = 11; }); this.guns.grenade.add(egg); } this.guns.rifle = make([0.04, 0.04, 0.9, 0, 0.01, -0.45], [0.07, 0.09, 0.55, 0, -0.03, -0.1, wood]); this.guns.smg = make([0.06, 0.08, 0.5, 0, 0, -0.25], [0.04, 0.2, 0.05, 0, -0.13, -0.25], [0.06, 0.1, 0.25, 0, -0.03, 0.08, wood]);
     this.guns.hmg = make([0.035, 0.035, 0.45, 0, 0.01, -0.72], [0.08, 0.09, 0.45, 0, 0, -0.3], [0.09, 0.08, 0.1, -0.1, -0.02, -0.3, green]);
     const m = make([0.4, 0.03, 0.3, 0, -0.3, -0.7]), tube = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.9, 10), metal); tube.rotation.x = -1; tube.position.set(0, 0.05, -0.45); tube.renderOrder = 11; m.add(tube); this.guns.mortar = m; this.fps.add(this.gun);
     this.guns.sniper = make([0.035, 0.035, 1, 0, 0.01, -0.55], [0.07, 0.09, 0.6, 0, -0.03, -0.1, wood], [0.05, 0.05, 0.26, 0, 0.08, -0.15]);
@@ -57,14 +58,14 @@ export class Stage {
   /** the view through a player's eyes; x/z are smoothed, yaw/pitch come straight from the mouse */
   poseFps(c: Ctl, x: number, z: number, yaw: number, pitch: number, dead: boolean, dt: number, zoom: number) {
     this.recoil = Math.max(0, this.recoil - dt * 8); const speed = c.moving ? (c.drive ? 0 : WALK * 1.3) : 0; this.bob += dt * speed * 2.2; const sway = c.moving && !c.drive ? Math.sin(this.bob) : 0;
-    for (const k in this.guns) this.guns[k as WeaponKey].visible = !dead && !c.drive && k === c.wpn && !(WEAP[c.wpn].scope && c.ads > 0.8); this.aim.visible = !dead && c.wpn === 'mortar';
+    for (const k in this.guns) this.guns[k as WeaponKey].visible = !dead && !c.drive && k === c.wpn && (k !== 'grenade' || c.ammo.grenade > 0) && !(WEAP[c.wpn].scope && c.ads > 0.8); this.aim.visible = !dead && !c.drive && (c.wpn === 'mortar' || (c.wpn === 'grenade' && c.ammo.grenade > 0));
     const scoped = !dead && WEAP[c.wpn].scope ? c.ads : 0; this.fogF.near = lerp(45, 110, scoped); this.fogF.far = lerp(250, 420, scoped); const gy = this.world.ground(x, z);
     if (c.drive && c.wpn === 'cannon') { this.fps.position.set(x, gy + eyeHeight(c), z); this.fps.rotation.set(pitch + c.kick, yaw + c.look + Math.PI, 0); this.setFov(70); }
     else if (c.drive) { const lx = Math.cos(yaw), lz = -Math.sin(yaw), b = 0.2; this.fps.position.set(x + lx * 0.42 - Math.sin(yaw) * b, gy + 1.95 + Math.random() * 0.004 * Math.min(1, Math.abs(c.vel) / 8), z + lz * 0.42 - Math.cos(yaw) * b); this.fps.rotation.set(pitch, yaw + c.look + Math.PI, 0); this.setFov(85); }
     else {
       this.fps.position.set(x, gy + (dead ? 0.9 : eyeHeight(c) + sway * 0.04), z); this.fps.rotation.set(pitch + c.kick, yaw + Math.PI, dead ? 0.25 : 0); this.setFov(scoped ? lerp(85, zoomFov(zoom), c.ads) : c.wpn === 'bazooka' ? lerp(85, 50, c.set) : lerp(85, c.wpn === 'rifle' ? 45 : 60, c.ads)); const rel = c.rel > 0 ? Math.sin(Math.PI * (1 - c.rel / WEAP[c.wpn].reload)) : 0, g = this.gun;
       if (c.wpn === 'bazooka') g.position.set(0.2, -0.2 - rel * 0.2, -0.15 + this.recoil * 0.08); else if (c.wpn === 'hmg' || c.wpn === 'mortar') g.position.set(0.12, -0.32 + c.set * 0.06 - rel * 0.1, -0.15 + this.recoil * 0.05); else g.position.set(lerp(0.22, 0, c.ads), lerp(-0.22, -0.11, c.ads) - rel * 0.2 + sway * 0.012, -0.3 + this.recoil * 0.06);
-      g.rotation.x = this.recoil * 0.08 - rel * 0.6; if (this.aim.visible) { const a = mortarAim(c); this.aim.position.set(a.x, this.world.ground(a.x, a.z) + 0.35, a.z); }
+      g.rotation.x = this.recoil * 0.08 - rel * 0.6; if (this.aim.visible) { const a = c.wpn === 'grenade' ? throwAim({ ...c, x, z, yaw, pitch }, this.world) : mortarAim(c); this.aim.position.set(a.x, this.world.ground(a.x, a.z) + 0.35, a.z); }
     }
     this.fps.updateMatrixWorld();
   }

@@ -1,15 +1,15 @@
 // The match itself. Runs only on the server: no graphics, no networking, no clock and no Math.random,
 // so a match can be replayed from its seed and tested at any speed.
 import {
-  BASE_INCOME, CAP_R, clamp, COLORS, dd2, DIFFICULTY, FOLLOW_R, HMG_ARC, HMG_TURN, JOIN_RANGE, kitOf, lerp, MAX_MP, MAX_QUEUE, MOVE_SUPP, mulberry, other, PING_TIME, PINNED, POP, SPOT_RANGE,
-  RETREAT_SPEED, REINFORCE_COST, REPAIR_AFTER, REPAIR_RATE, RESPAWN, SECTOR_INCOME, sightOf, START_MP, STRIKE, STUCK, TAU, turn, TYPES, unitName, VEHICLE_COVER, vehicleOf, WEAP, wrapA,
-  AI_STYLES, type AiStyle, type StyleChoice, type Difficulty, type Rng, type SquadType, type Team, type WeaponKey,
+  BASE_INCOME, CAP_R, clamp, COLORS, dd2, DIFFICULTY, FOLLOW_R, HMG_ARC, HMG_TURN, JOIN_RANGE, kitOf, lerp, MAX_MP, MAX_QUEUE, MOVE_SUPP, mulberry, OFFICER_HP, other, PING_TIME, PINNED, POP, SPOT_RANGE,
+  RETREAT_SPEED, REINFORCE_COST, REINFORCE_TIME, REPAIR_AFTER, REPAIR_RATE, RESPAWN, SECTOR_INCOME, sightOf, START_MP, STRIKE, STUCK, SUPPLY, TAU, turn, TYPES, unitName, VEHICLE_COVER, vehicleOf, WADE, WEAP, wrapA, GRENADE,
+  AI_STYLES, type AiStyle, type StyleChoice, type Difficulty, type PingKind, type Rng, type SquadType, type Team, type WeaponKey,
 } from '../shared/defs.ts';
-import { afterShot, aimDir, BTN, eyeHeight, fullAmmo, mortarAim, newCtl, spreadOf, stepControl, type Cmd, type Ctl } from '../shared/control.ts';
+import { afterShot, aimDir, BTN, eyeHeight, mortarAim, newCtl, spreadOf, stepControl, throwAim, type Cmd, type Ctl } from '../shared/control.ts';
 import type { Probe } from '../shared/probe.ts';
 import type { GameEvent } from '../shared/protocol.ts';
 import { rayPost, World, type Vec2, type Vec3 } from '../shared/world.ts';
-import { commanderAI, type Brain } from './ai.ts';
+import { commanderAI, depth, type Brain } from './ai.ts';
 
 export type OrderKind = 'move' | 'amove' | 'attack' | 'stop' | 'retreat';
 export interface Order { k: 'idle' | OrderKind; x: number; z: number; sq: Squad | null; /** which way to face on arrival */ face: number | null }
@@ -17,7 +17,7 @@ export interface Soldier {
   id: number; team: Team; sq: Squad | null; w: WeaponKey; hp: number; maxhp: number; x: number; z: number; yaw: number; tyaw: number;
   cd: number; ammo: number; rel: number; rt: number; tgt: Soldier | null; alive: boolean; deadT: number; moving: boolean;
   /** the player whose keys move this body right now */ ctl: Player | null;
-  officer: boolean; color: number; inactive: boolean; vehicle: boolean; lastCombat: number;
+  officer: boolean; color: number; inactive: boolean; vehicle: boolean; lastCombat: number; /** near a supply truck: fires and reloads faster */ fast: boolean;
   // in a squad led by a player: stay put, or run to a place near the leader (follow) or to cover
   follow: boolean; goal: Vec2 | null; way: Vec2 | null; wayT: number; coverT: number;
 }
@@ -29,6 +29,7 @@ export interface Squad {
   /** how long the squad has been waiting for stragglers */ waitT: number;
   /** the middle of a set-up HMG's arc, and how long its crew has seen enemies only outside it */ arc: number | null; turnT: number;
   /** which way an HMG was told to face, whether it has turned to a flank since, and for how long nothing has been in sight */ hold: number | null; away: boolean; calmT: number;
+  /** told to fill up at HQ, and seconds spent on the next man */ refill: boolean; fillT: number;
 }
 export interface Player {
   id: number; name: string; team: Team; role: 'commander' | 'officer' | 'spectator'; color: number; connected: boolean;
@@ -37,12 +38,13 @@ export interface Player {
   cmds: Cmd[]; tokens: number; lastSeq: number; viewTime: number; kills: number; deaths: number;
   eye: Vec2; seen: Map<number, number>;
 }
-export interface Shell { x: number; z: number; t: number; T: number; team: Team; src: Soldier }
+export interface Shell { x: number; z: number; t: number; T: number; team: Team; src: Soldier; w: 'mortar' | 'grenade' }
 export interface GameConfig { seed: number; difficulty: Difficulty; tickets: number; sandbox: boolean; cheats?: boolean; style?: StyleChoice }
 export interface NewPlayer { id: number; name: string; team: Team; role: Player['role']; color: number }
-interface TeamState { mp: number; queue: SquadType[]; prodT: number; tickets: number; hqCd: number; aiT: number; ai: boolean; style: AiStyle; brain: Brain; bonus: number; /** seconds until an airstrike can be called */ strikeCd: number; ping: { x: number; z: number; color: number; until: number } | null; /** each officer's latest ping to the commander, by player id */ spots: Map<number, { x: number; z: number; color: number; what: string; until: number }> }
+interface TeamState { mp: number; queue: SquadType[]; prodT: number; tickets: number; hqCd: number; aiT: number; ai: boolean; style: AiStyle; brain: Brain; bonus: number; /** seconds until an airstrike can be called */ strikeCd: number; /** the commander's latest ping of each color */ pings: Partial<Record<PingKind, { x: number; z: number; until: number }>>; /** each officer's latest pings to the commander */ spots: Map<string, Spot> }
+interface Spot { id: number; x: number; z: number; c: PingKind; what: string; until: number }
 interface Strike { x: number; z: number; dir: number; t: number; n: number; team: Team }
-interface Blast { dmg: number; radius: number; speed?: number; av?: number }
+interface Blast { dmg: number; radius: number; speed?: number; av?: number; /** goes off at ground level: walls shield those behind them */ low?: boolean }
 interface Projectile { id: number; p: Vec3; d: Vec3; left: number; team: Team; src: Soldier; w: WeaponKey }
 
 const idle = (): Order => ({ k: 'idle', x: 0, z: 0, sq: null, face: null });
@@ -58,6 +60,7 @@ export class Game {
   players = new Map<number, Player>();
   over: Team | null = null; events: GameEvent[] = [];
   private vehicles: Soldier[] = [];
+  /** the supply truck, if the map has one. t: seconds until the next. post: the point it is driving to */ supply: { t: number; sq: Squad | null; post: number; think: number; manT: number } = { t: SUPPLY.first, sq: null, post: -1, think: 0, manT: 0 };
   private history: { t: number; pos: Map<number, Vec2> }[] = [];
   /** cheats: a side that sees everything, and a computer commander that does nothing */ reveal: [boolean, boolean] = [false, false]; freezeAI = false;
 
@@ -65,7 +68,7 @@ export class Game {
 
   constructor(world: World, cfg: GameConfig, players: NewPlayer[]) {
     this.world = new World(world.map); /* its own copy: walls break */ this.cfg = cfg; this.rng = mulberry(cfg.seed);
-    this.teams = BOTH.map(() => ({ mp: START_MP, queue: [], prodT: 0, tickets: cfg.tickets, hqCd: 0, aiT: 1, ai: false, style: 'balanced' as AiStyle, brain: { obj: -1, strike: false, since: 0 }, bonus: 1, strikeCd: STRIKE.first, ping: null, spots: new Map() }));
+    this.teams = BOTH.map(() => ({ mp: START_MP, queue: [], prodT: 0, tickets: cfg.tickets, hqCd: 0, aiT: 1, ai: false, style: 'balanced' as AiStyle, brain: { obj: -1, strike: false, since: 0 }, bonus: 1, strikeCd: STRIKE.first, pings: {}, spots: new Map() }));
     this.points = world.map.points.map(p => ({ x: p.x, z: p.z, name: p.name, vp: !!p.vp, own: -1, prog: 0, contested: false }));
     for (const p of players) this.addPlayer(p);
     for (const t of BOTH) {
@@ -87,11 +90,12 @@ export class Game {
   /** the x coordinate `d` metres in front of a team's HQ */
   hqX(t: Team, d: number) { return this.world.map.hq[t].x + (t ? -d : d); }
   private facing(t: Team) { return t ? -Math.PI / 2 : Math.PI / 2; }
-  cover(x: number, z: number, t: Team) { return this.world.terrainCover(x, z) ?? (this.vehicles.some(v => v.alive && v.team === t && dd2(v.x, v.z, x, z) < VEHICLE_COVER ** 2) ? 'vehicle' : null); }
+  cover(x: number, z: number, t: Team) { return this.world.wading(x, z) ? null : this.world.terrainCover(x, z) ?? (this.vehicles.some(v => v.alive && v.team === t && dd2(v.x, v.z, x, z) < VEHICLE_COVER ** 2) ? 'vehicle' : null); }
   owned(t: Team) { return this.points.filter(p => p.own === t).length; }
   private vps(t: Team) { return this.points.filter(p => p.vp && p.own === t).length; }
   income(t: Team) { return Math.round((BASE_INCOME + SECTOR_INCOME * this.owned(t)) * this.teams[t].bonus); }
-  squadsOf(t: Team) { return this.squads.filter(q => q.alive && q.team === t); }
+  /** the squads a commander has, so not the supply truck */
+  squadsOf(t: Team) { return this.squads.filter(q => q.alive && q.team === t && q.type !== 'truck'); }
   say(text: string, to: { team?: Team; player?: number }) { this.events.push({ e: 'msg', text, ...to }); }
 
   // ---------- players ----------
@@ -102,19 +106,19 @@ export class Game {
     };
     this.players.set(p.id, p);
     if (n.role === 'officer' || (this.cfg.sandbox && n.role === 'commander')) {
-      const o = this.mkSoldier(n.team, null, 'pistol', 100, 0, 0);
+      const o = this.mkSoldier(n.team, null, 'smg', OFFICER_HP, 0, 0);
       o.officer = true; o.color = n.color % COLORS.length; p.officer = o; this.placeOfficer(p);
     }
   }
   private placeOfficer(p: Player) {
     const o = p.officer!, hq = this.world.map.hq[p.team];
-    Object.assign(o, { alive: true, hp: o.maxhp, inactive: false, moving: false, deadT: 0, w: 'pistol', x: this.hqX(p.team, 2), z: hq.z + 4 + (p.id % 6) * 1.2, yaw: this.facing(p.team) });
-    p.dead = false; this.takeBody(p, o); if (!p.connected || p.commanding) o.ctl = null;
+    Object.assign(o, { alive: true, hp: o.maxhp, inactive: false, moving: false, deadT: 0, w: 'smg', x: this.hqX(p.team, 2), z: hq.z + 4 + (p.id % 6) * 1.2, yaw: this.facing(p.team) });
+    p.dead = false; this.takeBody(p, o, false, true); if (!p.connected || p.commanding) o.ctl = null;
   }
   /** point a player's controls at a soldier */
-  private takeBody(p: Player, s: Soldier, keepYaw = false) {
-    const yaw = keepYaw ? p.c.yaw : s.yaw;
-    p.c = newCtl(s.x, s.z, yaw, s.w); p.c.drive = s.vehicle; p.ent = s; s.ctl = p; s.tgt = null; p.eye = { x: s.x, z: s.z }; p.epoch++;
+  private takeBody(p: Player, s: Soldier, keepYaw = false, fresh = false) {
+    const yaw = keepYaw ? p.c.yaw : s.yaw, { ammo: { grenade }, nade } = p.c;
+    p.c = newCtl(s.x, s.z, yaw, s.w); if (!fresh) { p.c.ammo.grenade = grenade; p.c.nade = nade; } /* stepping in and out of a squad doesn't refill his pockets */ p.c.drive = s.vehicle; p.ent = s; s.ctl = p; s.tgt = null; p.eye = { x: s.x, z: s.z }; p.epoch++;
   }
   private releaseSquad(p: Player) { // the next player in the squad leads it, or it goes back to the commander
     const s = p.ent, sq = s?.sq; if (!s || !sq) return;
@@ -137,7 +141,7 @@ export class Game {
   }
   removePlayer(id: number) {
     const p = this.players.get(id); if (!p) return;
-    this.setConnected(p, false); this.players.delete(id); this.teams[p.team].spots.delete(id);
+    this.setConnected(p, false); this.players.delete(id); for (const [k, s] of this.teams[p.team].spots) if (s.id === id) this.teams[p.team].spots.delete(k);
     if (p.officer) this.soldiers = this.soldiers.filter(s => s !== p.officer);
     if (p.role === 'commander' && !this.hasCommander(p.team)) this.teams[p.team].ai = true;
   }
@@ -153,9 +157,9 @@ export class Game {
     return this.world.inHQ(x, z, other(p.team)) ? 'enemy HQ' : this.points.find(q => dd2(q.x, q.z, x, z) < CAP_R * CAP_R)?.name ?? '';
   }
   /** an officer with binoculars up points something out to the commander */
-  spot(p: Player, x: number, z: number) {
+  spot(p: Player, x: number, z: number, c: PingKind = 'red') {
     if (p.role === 'spectator' || p.commanding || p.dead || !p.ent || p.c.wpn !== 'binoc' || this.over !== null || Math.abs(x) > this.world.hx || Math.abs(z) > this.world.hz || Math.hypot(x - p.ent.x, z - p.ent.z) > SPOT_RANGE + 5) return;
-    const what = this.nameSpot(p, x, z); this.teams[p.team].spots.set(p.id, { x, z, color: p.color, what, until: this.t + PING_TIME }); this.events.push({ e: 'mark', x, z, name: p.name, color: p.color, team: p.team, spot: true, what });
+    const what = this.nameSpot(p, x, z); this.teams[p.team].spots.set(p.id + c, { id: p.id, x, z, c, what, until: this.t + PING_TIME }); this.events.push({ e: 'mark', x, z, name: p.name, c, team: p.team, spot: true, what });
     this.say(this.hasCommander(p.team) || this.cfg.sandbox ? 'Pinged for your commander' : 'The computer is commanding: it cannot see your pings', { player: p.id });
   }
 
@@ -163,7 +167,7 @@ export class Game {
     if (!p.ent || p.dead || p.ent !== p.officer) return null;
     let best: Soldier | null = null, bd = JOIN_RANGE;
     for (const s of this.soldiers) {
-      if (!s.alive || s.team !== p.team || !s.sq || s.ctl || s.sq.order.k === 'retreat') continue;
+      if (!s.alive || s.team !== p.team || !s.sq || s.ctl || s.w === 'truck' || s.sq.order.k === 'retreat') continue;
       const d = Math.hypot(s.x - p.ent.x, s.z - p.ent.z) - (s.vehicle ? 1.8 : 0); if (d < bd) { bd = d; best = s; }
     }
     return best;
@@ -181,7 +185,7 @@ export class Game {
     const yaw = s.vehicle ? wrapA(p.c.yaw + p.c.look) : p.c.yaw, name = TYPES[s.sq.type].name;
     this.releaseSquad(p);
     if (s.vehicle) { const r = vehicleOf(s.w)!.r + 0.9; o.x = s.x + Math.cos(s.yaw) * r; o.z = s.z - Math.sin(s.yaw) * r; } else { o.x = s.x - Math.sin(yaw) * 1.2; o.z = s.z - Math.cos(yaw) * 1.2; }
-    this.world.pushOut(o, 0.35); o.inactive = false; o.yaw = yaw; o.w = 'pistol';
+    this.world.pushOut(o, 0.35); o.inactive = false; o.yaw = yaw; o.w = 'smg';
     this.takeBody(p, o); this.say(`Left the ${name}`, { player: p.id });
   }
   /** sandbox only: the prototype's Tab switch, including the walk back to HQ */
@@ -197,12 +201,12 @@ export class Game {
   // ---------- creating things ----------
   private mkSoldier(team: Team, sq: Squad | null, w: WeaponKey, hp: number, x: number, z: number): Soldier {
     const yaw = this.facing(team);
-    const s: Soldier = { id: this.nextId++, team, sq, w, hp, maxhp: hp, x, z, yaw, tyaw: yaw, cd: this.rnd(0, 1), ammo: WEAP[w].mag, rel: 0, rt: this.rnd(0, 0.4), tgt: null, alive: true, deadT: 0, moving: false, ctl: null, officer: false, color: 255, inactive: false, vehicle: !!vehicleOf(w), lastCombat: -99, follow: false, goal: null, way: null, wayT: 0, coverT: 0 };
+    const s: Soldier = { id: this.nextId++, team, sq, w, hp, maxhp: hp, x, z, yaw, tyaw: yaw, cd: this.rnd(0, 1), ammo: WEAP[w].mag, rel: 0, rt: this.rnd(0, 0.4), tgt: null, alive: true, deadT: 0, moving: false, ctl: null, officer: false, color: 255, inactive: false, vehicle: !!vehicleOf(w), lastCombat: -99, fast: false, follow: false, goal: null, way: null, wayT: 0, coverT: 0 };
     this.soldiers.push(s); return s;
   }
   spawnSquad(team: Team, type: SquadType, x: number, z: number): Squad {
     const T = TYPES[type];
-    const sq: Squad = { id: this.nextId++, team, type, men: [], cx: x, cz: z, px: x, pz: z, face: this.facing(team), order: idle(), queue: [], path: [], repath: 0, setupT: 0, supp: 0, leader: null, mortarCd: 3, mtgt: null, moving: false, alive: true, post: -1, waitT: 0, arc: null, turnT: 0, hold: null, away: false, calmT: 0 };
+    const sq: Squad = { id: this.nextId++, team, type, men: [], cx: x, cz: z, px: x, pz: z, face: this.facing(team), order: idle(), queue: [], path: [], repath: 0, setupT: 0, supp: 0, leader: null, mortarCd: 3, mtgt: null, moving: false, alive: true, post: -1, waitT: 0, arc: null, turnT: 0, hold: null, away: false, calmT: 0, refill: false, fillT: 0 };
     for (let i = 0; i < T.men; i++) sq.men.push(this.mkSoldier(team, sq, i === 0 && T.heavy ? T.heavy : T.weapon, T.hp, x + this.rnd(-2, 2), z + this.rnd(-2, 2)));
     this.squads.push(sq); return sq;
   }
@@ -229,7 +233,7 @@ export class Game {
   damage(t: Soldier, dmg: number, src: Soldier | null, explosive = false, from: Vec2 = src ?? t) {
     if (!t.alive || this.over !== null) return;
     if (t.vehicle && !explosive) dmg *= TYPES[t.sq!.type].armor!;
-    if (t.sq?.order.k === 'retreat') dmg *= 0.5; else if (!explosive && this.pinned(t)) dmg *= PINNED.dmg;
+    if (t.sq?.order.k === 'retreat') dmg *= 0.5; else if (!explosive && this.pinned(t) && !this.world.wading(t.x, t.z)) dmg *= PINNED.dmg;
     t.lastCombat = this.t; t.hp -= dmg;
     if (t.ctl) this.events.push({ e: 'hurt', player: t.ctl.id, d: dmg / 60, x: from.x, z: from.z });
     const killed = t.hp <= 0;
@@ -241,6 +245,7 @@ export class Game {
     if (!s.alive) return;
     s.alive = false; s.hp = 0; s.deadT = 0; s.tgt = null; s.moving = false;
     if (s.vehicle) this.events.push({ e: 'boom', x: s.x, z: s.z, k: s.w === 'cannon' ? 2.2 : 1.6, fire: true });
+    if (s.w === 'truck') { const t = other(s.team); this.teams[t].mp = Math.min(MAX_MP, this.teams[t].mp + SUPPLY.loot); this.say(`Enemy supply truck destroyed: +${SUPPLY.loot} manpower`, { team: t }); this.say('Our supply truck has been destroyed', { team: s.team }); }
     const owner = [...this.players.values()].find(p => p.ent === s);
     if (owner) {
       owner.dead = true; owner.respawn = RESPAWN; owner.deaths++; owner.epoch++;
@@ -250,7 +255,7 @@ export class Game {
     const heavy = TYPES[sq.type].heavy;
     if (heavy && s.w === heavy) { // someone picks up the crew weapon
       const n = sq.men.find(m => m.alive && !m.ctl) ?? sq.men.find(m => m.alive);
-      if (n) { n.w = heavy; n.ammo = WEAP[heavy].mag; n.rel = 0; if (n.ctl) Object.assign(n.ctl.c, { wpn: heavy, ammo: fullAmmo(), rel: 0, set: 0, setting: false, ads: 0 }); }
+      if (n) { n.w = heavy; n.ammo = WEAP[heavy].mag; n.rel = 0; if (n.ctl) Object.assign(n.ctl.c, { wpn: heavy, ammo: { ...n.ctl.c.ammo, [heavy]: WEAP[heavy].mag }, rel: 0, set: 0, setting: false, ads: 0 }); }
     }
     if (!aliveMen(sq).length) sq.alive = false;
   }
@@ -306,7 +311,7 @@ export class Game {
     if (s.vehicle && s.moving) p *= 0.75;
     if (t.moving) p *= 0.85;
     if (s.sq && s.sq.supp > MOVE_SUPP) p *= this.stuck(s.sq) ? STUCK.aim : PINNED.aim;
-    if (t.ctl) p *= 0.7; if (this.pinned(t)) p *= PINNED.hit;
+    if (t.ctl) p *= 0.7; if (this.world.wading(t.x, t.z)) p *= WADE.hit; else if (this.pinned(t)) p *= PINNED.hit;
     const hit = this.rng() < p, off = () => (hit ? 0 : this.rnd(-1.2, 1.2));
     const fy = s.vehicle ? s.tyaw : s.yaw, reach = s.vehicle ? 1 : 0.85, back = s.vehicle ? 0.9 : 0;
     const a: Vec3 = { x: s.x + Math.sin(fy) * reach - Math.sin(s.yaw) * back, y: gs + (s.vehicle ? 2 : s.w === 'hmg' ? 1.15 : 1.27), z: s.z + Math.cos(fy) * reach - Math.cos(s.yaw) * back };
@@ -315,10 +320,10 @@ export class Game {
     if (hit) this.damage(t, w.dmg * this.rnd(0.8, 1.2), s);
     if (s.w === 'hmg') this.spray(s.team, t, t.sq, w.supp); else this.rattle(t.sq, w.supp);
   }
-  private fireShell(src: Soldier, x: number, z: number) {
-    const d = Math.hypot(x - src.x, z - src.z), T = 1.3 + d / 28;
-    this.shells.push({ x, z, t: 0, T, team: src.team, src });
-    this.events.push({ e: 'shell', src: src.id, a: { x: src.x, z: src.z }, b: { x, z }, T, apex: 6 + d * 0.35, team: src.team });
+  private fireShell(src: Soldier, x: number, z: number, T?: number) { // T: a grenade, and how long it flies
+    const d = Math.hypot(x - src.x, z - src.z), w = T ? 'grenade' : 'mortar', apex = T ? GRENADE.fall * T * T / 8 : 6 + d * 0.35; T ??= 1.3 + d / 28;
+    this.shells.push({ x, z, t: 0, T, team: src.team, src, w });
+    this.events.push({ e: 'shell', w, src: src.id, a: { x: src.x, z: src.z }, b: { x, z }, T, apex, team: src.team });
   }
   /** a rocket or tank shell: flies straight, and goes off on the first thing it meets */
   private launch(src: Soldier, a: Vec3, to: Vec3, w: WeaponKey) {
@@ -340,7 +345,7 @@ export class Game {
     for (const s of [...this.soldiers]) {
       if (!s.alive || s.inactive || s.team === team) continue;
       const d = s === direct ? 0 : Math.max(0, Math.hypot(s.x - x, s.z - z) - (s.vehicle ? 1.2 : 0)); if (d > R) continue;
-      if (w.speed && s !== direct && !this.world.los(x, z, s.x, s.z, 1, 1)) continue; // a wall shields those behind it
+      if ((w.speed || w.low) && s !== direct && !this.world.los(x, z, s.x, s.z, 1, 1)) continue; // a wall shields those behind it
       const through = s.vehicle ? w.av ?? TYPES[s.sq!.type].plate ?? 1 : 1; let dmg = w.dmg * (1 - 0.8 * d / R) * through; if (!s.vehicle) { const c = this.cover(s.x, s.z, s.team); if (c) dmg *= c === 'house' ? 0.6 : 0.75; }
       this.suppress(s.sq, Math.min(1, through)); this.damage(s, dmg, src, true, at);
     }
@@ -364,6 +369,7 @@ export class Game {
       const a = mortarAim(c), ang = this.rng() * TAU, r = this.rng() * (1 + a.r * 0.03) * (supp ? PINNED.wild : 1);
       this.fireShell(e, a.x + Math.cos(ang) * r, a.z + Math.sin(ang) * r); afterShot(c); return;
     }
+    if (c.wpn === 'grenade') { const a = throwAim(c, this.world), ang = this.rng() * TAU, r = this.rng() * (supp ? 1.5 : 0.4); this.fireShell(e, a.x + Math.cos(ang) * r, a.z + Math.sin(ang) * r, a.T); afterShot(c); return; }
     const sp = spreadOf(c, supp), gy = this.world.ground(c.x, c.z), o: Vec3 = { x: c.x, y: gy + eyeHeight(c), z: c.z }, d = aimDir(c, this.rnd(-sp, sp), this.rnd(-sp, sp), this.rnd(-sp, sp));
     if (w.speed) { // fly from the weapon to whatever the sight is on
       const n = this.world.rayWorld(o, d), from = c.drive ? { x: c.x, y: gy + 1.95, z: c.z } : { x: o.x, y: o.y - 0.1, z: o.z }; this.launch(e, from, { x: o.x + d.x * n, y: o.y + d.y * n, z: o.z + d.z * n }, c.wpn); afterShot(c); return;
@@ -372,7 +378,7 @@ export class Game {
     const when = clamp(p.viewTime, this.t - 0.4, this.t);
     for (const s of this.soldiers) {
       if (!s.alive || s.inactive || s.team === e.team) continue;
-      const q = this.past(s, when), V = vehicleOf(s.w), t = rayPost(o, d, q.x, q.z, V?.hitR ?? 0.38, V?.h ?? 1.9, this.world.ground(q.x, q.z)); if (t < 0 || t >= best) continue;
+      const q = this.past(s, when), V = vehicleOf(s.w), t = rayPost(o, d, q.x, q.z, V?.hitR ?? (this.world.wading(q.x, q.z) ? WADE.body : 0.38), V?.h ?? 1.9, this.world.ground(q.x, q.z)); if (t < 0 || t >= best) continue;
       best = t; hit = s;
     }
     const b: Vec3 = { x: o.x + d.x * best, y: o.y + d.y * best, z: o.z + d.z * best };
@@ -387,7 +393,7 @@ export class Game {
       const cmd = p.cmds.shift()!; p.tokens--; p.lastSeq = cmd.s;
       const s = p.ent; if (!s || p.dead || p.commanding || s.ctl !== p) continue;
       if (cmd.b & BTN.USE) { if (s === p.officer) this.joinSquad(p); else this.leaveSquad(p); continue; }
-      const r = stepControl(p.c, cmd, this.world, { supp: (s.sq?.supp ?? 0) > MOVE_SUPP, pin: this.stuck(s.sq), kit: kitOf(s.sq?.type, p.c.wpn) });
+      const r = stepControl(p.c, cmd, this.world, { supp: (s.sq?.supp ?? 0) > MOVE_SUPP, pin: this.stuck(s.sq), fast: s.fast, kit: kitOf(s.sq?.type, p.c.wpn) });
       s.x = p.c.x; s.z = p.c.z; s.yaw = p.c.yaw; s.moving = p.c.moving; s.w = p.c.wpn; if (s.w === 'cannon') s.tyaw = wrapA(s.yaw + p.c.tur); p.eye = { x: s.x, z: s.z };
       if (r === 'fire') this.playerFire(p); else if (r === 'setup') this.say(p.c.wpn === 'bazooka' ? 'Right-click to kneel and aim first' : `Right-click to set up the ${p.c.wpn === 'hmg' ? 'HMG' : 'mortar'}`, { player: p.id });
     }
@@ -412,7 +418,7 @@ export class Game {
           } else { halt = true; sq.face = Math.atan2(ts.px - sq.cx, ts.pz - sq.cz); }
         }
       }
-      if (o.k === 'amove') halt = sq.type === 'mortar' ? !!sq.mtgt : men.some(m => m.tgt?.alive);
+      if (o.k === 'amove' && !this.world.wading(sq.cx, sq.cz)) /* nobody stops to fight in a river */ halt = sq.type === 'mortar' ? !!sq.mtgt : men.some(m => m.tgt?.alive);
       if (this.stuck(sq)) halt = true;
       if (!halt && sq.path.length) {
         const wp = sq.path[0], dx = wp.x - sq.cx, dz = wp.z - sq.cz, d = Math.hypot(dx, dz);
@@ -454,6 +460,16 @@ export class Game {
     sq.px = men.reduce((a, m) => a + m.x, 0) / n; sq.pz = men.reduce((a, m) => a + m.z, 0) / n;
     if (sq.type === 'mortar') this.updateMortar(sq, men, dt);
     if (this.world.inHQ(sq.px, sq.pz, sq.team)) { sq.supp = 0; for (const m of men) m.hp = Math.min(m.maxhp, m.hp + 8 * dt); }
+    if (sq.refill) this.refill(sq, n, dt);
+  }
+  /** men come back one at a time while the squad stays at HQ, as long as the manpower lasts */
+  private refill(sq: Squad, n: number, dt: number) {
+    const tm = this.teams[sq.team], home = this.world.inHQ(sq.px, sq.pz, sq.team); if (n >= TYPES[sq.type].men || (!home && sq.order.k !== 'retreat')) { sq.refill = false; return; }
+    if (!home || (sq.fillT += dt) < REINFORCE_TIME) return; if (tm.mp < REINFORCE_COST) { sq.fillT = REINFORCE_TIME; return; }
+    tm.mp -= REINFORCE_COST; sq.fillT = 0; this.addMan(sq, this.hqX(sq.team, 6), this.world.map.hq[sq.team].z); if (sq.men.length >= TYPES[sq.type].men) { sq.refill = false; this.say(`${TYPES[sq.type].name} back to full strength`, { team: sq.team }); }
+  }
+  private addMan(sq: Squad, x: number, z: number) {
+    const T = TYPES[sq.type]; sq.men = aliveMen(sq); sq.men.push(this.mkSoldier(sq.team, sq, T.heavy && !sq.men.some(m => m.w === T.heavy) ? T.heavy : T.weapon, T.hp, x, z));
   }
   /** the next step towards a place: straight there if nothing is in the way, otherwise round it */
   private wayTo(m: Soldier, x: number, z: number, r: number, dt: number): Vec2 {
@@ -490,7 +506,7 @@ export class Game {
     this.world.pushOut(m, 0.35);
   }
   private updateMortar(sq: Squad, men: Soldier[], dt: number) { // crews fire at anything their team can see
-    const g = men.find(m => m.w === 'mortar'), w = WEAP.mortar, shaken = !!g && this.pinned(g); sq.mortarCd -= dt * (shaken ? PINNED.reload : 1); sq.mtgt = null;
+    const g = men.find(m => m.w === 'mortar'), w = WEAP.mortar, shaken = !!g && this.pinned(g); sq.mortarCd -= dt * (shaken ? PINNED.reload : 1) * (g?.fast ? SUPPLY.rate : 1); sq.mtgt = null;
     if (!g || g.ctl || sq.order.k === 'retreat') return;
     const inRange = (d: number) => d >= w.min! && d <= w.range; let bd = 1e9;
     for (const e of this.vis[sq.team]) { if (!e.alive || TYPES[e.sq?.type ?? 'rifle'].plate) continue; /* shells do nothing to a tank */ const d = Math.hypot(e.x - g.x, e.z - g.z); if (inRange(d) && d < bd) { bd = d; sq.mtgt = e; } }
@@ -501,10 +517,10 @@ export class Game {
     g.yaw = Math.atan2(t.x - g.x, t.z - g.z); this.fireShell(g, t.x + Math.cos(a) * r, t.z + Math.sin(a) * r); sq.mortarCd = 5.5;
   }
   private updateSoldierAI(s: Soldier, dt: number) {
-    if (!s.alive || s.inactive || (s.ctl && s.w !== 'jeepmg')) return; // a jeep's gunner keeps shooting while a player drives
-    if (s.w === 'binoc') s.w = 'pistol'; // the player holding them has dropped out
-    const w = WEAP[s.w]; s.cd -= dt;
-    if (s.rel > 0) { s.rel -= dt * (w.radius && this.pinned(s) ? PINNED.reload : 1); if (s.rel <= 0) s.ammo = w.mag; return; }
+    if (!s.alive || s.inactive || s.w === 'truck' || (s.ctl && s.w !== 'jeepmg')) return; // a jeep's gunner keeps shooting while a player drives
+    if (s.w === 'binoc' || s.w === 'grenade') s.w = 'smg'; // the player holding them has dropped out
+    const w = WEAP[s.w], fast = s.fast ? SUPPLY.rate : 1; s.cd -= dt * fast;
+    if (s.rel > 0) { s.rel -= dt * fast * (w.radius && this.pinned(s) ? PINNED.reload : 1); if (s.rel <= 0) s.ammo = w.mag; return; }
     if (s.w === 'mortar') return;
     s.rt -= dt; if (s.rt <= 0) { const since = s.rt = 0.35 + this.rng() * 0.25; s.tgt = this.findTarget(s, w.range); if (this.arcOf(s) !== null) this.turnGun(s, w.range, since); }
     const t = s.tgt; if (!t || !t.alive || t.inactive || !this.inArc(s, t.x, t.z)) { s.tgt = null; return; }
@@ -558,6 +574,30 @@ export class Game {
     const d = this.vps(0) - this.vps(1); if (d) this.teams[d > 0 ? 1 : 0].tickets -= Math.abs(d) * 0.5 * dt;
     for (const t of BOTH) if (this.teams[t].tickets <= 0 && this.over === null) { this.teams[t].tickets = 0; this.over = other(t); }
   }
+  /** The supply truck drives itself to the point its side holds furthest forward, parks just behind it, and moves up with the front. It never turns back. */
+  private updateSupply(dt: number) {
+    const t = this.world.map.supply, S = this.supply; if (t === undefined) return; const W = this.world;
+    if (!S.sq?.alive) {
+      if (S.sq) { S.sq = null; S.t = SUPPLY.again; for (const s of this.soldiers) s.fast = false; } if ((S.t -= dt) > 0) return;
+      S.sq = this.spawnSquad(t, 'truck', this.hqX(t, 9), W.map.hq[t].z); S.post = -1; S.think = 0; S.manT = 0;
+      this.say('A supply truck is on its way to the front. Keep it alive', { team: t }); this.say(`An enemy supply truck is heading for the front. Destroy it for ${SUPPLY.loot} manpower`, { team: other(t) });
+    }
+    const sq = S.sq, v = sq.men[0], near = (s: Vec2) => dd2(s.x, s.z, v.x, v.z) < SUPPLY.near ** 2;
+    if ((S.think -= dt) <= 0) { S.think = 4; this.sendTruck(t, sq, v); }
+    for (const s of this.soldiers) if (s.team === t) s.fast = s.alive && !s.inactive && s !== v && near(s);
+    const short = this.squadsOf(t).filter(q => !TYPES[q.type].vehicle && q.order.k !== 'retreat' && near({ x: q.px, z: q.pz }) && aliveMen(q).length < TYPES[q.type].men); if (!short.length) { S.manT = 0; return; }
+    if ((S.manT += dt) < SUPPLY.every) return; S.manT = 0; const gone = (q: Squad) => TYPES[q.type].men - aliveMen(q).length;
+    const r = vehicleOf('truck')!.r + 0.8; this.addMan(short.reduce((a, q) => (gone(q) > gone(a) ? q : a)), v.x - Math.sin(v.yaw) * r * 1.6, v.z - Math.cos(v.yaw) * r * 1.6); // he climbs out at the back
+  }
+  private sendTruck(t: Team, sq: Squad, v: Soldier) {
+    const S = this.supply, W = this.world, home = W.map.hq[t], gap = (p: Vec2) => Math.hypot(p.x - home.x, p.z - home.z), ours = this.points.map((p, i) => i).filter(i => this.points[i].own === t); let best = -1, bs = -Infinity;
+    for (const i of ours) { const p = this.points[i], men = this.soldiers.filter(s => s.alive && s.team === t && s.sq && s !== v && dd2(s.x, s.z, p.x, p.z) < 40 ** 2).length, s = depth(this, t, p) * 220 + (p.contested ? 40 : 0) + (p.vp ? 15 : 0) + men * 3 + (i === S.post ? 25 : 0); if (s > bs) { bs = s; best = i; } }
+    if (best < 0) { if (S.post >= 0) return; best = this.points.reduce((b, p, i) => (gap(p) < gap(this.points[b]) ? i : b), 0); } // nothing is ours yet: the nearest
+    if (best === S.post || (S.post >= 0 && depth(this, t, this.points[best]) < depth(this, t, v) - 0.03)) return; S.post = best;
+    const p = this.points[best], a0 = Math.atan2(home.x - p.x, home.z - p.z); let at: Vec2 = p;
+    look: for (const r of [13, 10, 17]) for (const a of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) { const x = p.x + Math.sin(a0 + a) * r, z = p.z + Math.cos(a0 + a) * r; if (W.clearPath(x, z, x, z, 1.8) && !W.wading(x, z)) { at = { x, z }; break look; } }
+    this.order(sq, 'move', at.x, at.z);
+  }
   /** returns the reason it was refused, or null */
   queueBuild(t: Team, type: SquadType): string | null {
     const tm = this.teams[t], T = TYPES[type];
@@ -584,12 +624,10 @@ export class Game {
     const tm = this.teams[t], type = tm.queue[i]; if (!type) return;
     tm.mp = Math.min(MAX_MP, tm.mp + TYPES[type].cost); tm.queue.splice(i, 1); if (i === 0) tm.prodT = 0;
   }
+  /** starts filling a squad up at HQ, or as soon as it gets there if it is retreating. False: it can't, or needs nobody */
   reinforce(sq: Squad) {
-    const T = TYPES[sq.type], tm = this.teams[sq.team];
-    if (!sq.alive || !this.world.inHQ(sq.px, sq.pz, sq.team) || aliveMen(sq).length >= T.men || tm.mp < REINFORCE_COST) return false;
-    tm.mp -= REINFORCE_COST; sq.men = aliveMen(sq);
-    const w = T.heavy && !sq.men.some(m => m.w === T.heavy) ? T.heavy : T.weapon;
-    sq.men.push(this.mkSoldier(sq.team, sq, w, T.hp, this.hqX(sq.team, 6), this.world.map.hq[sq.team].z)); return true;
+    if (!sq.alive || aliveMen(sq).length >= TYPES[sq.type].men || (sq.order.k !== 'retreat' && !this.world.inHQ(sq.px, sq.pz, sq.team))) return false;
+    if (!sq.refill) { sq.refill = true; sq.fillT = 0; } return true;
   }
 
   // ---------- one tick ----------
@@ -599,7 +637,7 @@ export class Game {
     this.vehicles = this.soldiers.filter(s => s.vehicle && s.alive);
     for (const p of this.players.values()) this.runPlayer(p);
     P?.lap('players');
-    for (const v of this.vehicles) if (v.alive && v.hp < v.maxhp && this.t - v.lastCombat > REPAIR_AFTER) v.hp = Math.min(v.maxhp, v.hp + REPAIR_RATE * dt);
+    for (const v of this.vehicles) if (v.alive && v.hp < v.maxhp && v.w !== 'truck' && this.t - v.lastCombat > REPAIR_AFTER) v.hp = Math.min(v.maxhp, v.hp + REPAIR_RATE * dt);
     this.visT -= dt; if (this.visT <= 0) { this.visT = 0.25; this.computeVis(); }
     P?.lap('vision');
     for (const sq of this.squads) if (sq.alive) this.updateSquad(sq, dt);
@@ -611,12 +649,12 @@ export class Game {
       else if (!o.inactive && this.world.inHQ(o.x, o.z, p.team)) o.hp = Math.min(o.maxhp, o.hp + 10 * dt);
     }
     P?.lap('soldiers');
-    this.shells = this.shells.filter(s => { if ((s.t += dt) < s.T) return true; this.explode(s, s.team, s.src, WEAP.mortar as Blast); return false; });
+    this.shells = this.shells.filter(s => { if ((s.t += dt) < s.T) return true; this.explode(s, s.team, s.src, { ...(WEAP[s.w] as Blast), low: s.w === 'grenade' }); return false; });
     this.strikes = this.strikes.filter(s => this.flyStrike(s, dt));
     this.projectiles = this.projectiles.filter(q => this.flyProjectile(q, dt));
     this.squads = this.squads.filter(q => q.alive);
     P?.lap('combat');
-    this.updatePoints(dt); this.updateEconomy(dt); P?.lap('economy');
+    this.updatePoints(dt); this.updateEconomy(dt); this.updateSupply(dt); P?.lap('economy');
     for (const t of BOTH) {
       const tm = this.teams[t]; if (!tm.ai || this.freezeAI) continue;
       if ((tm.aiT -= dt) <= 0) { tm.aiT = 1.5; commanderAI(this, t); }

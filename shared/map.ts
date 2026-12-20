@@ -15,12 +15,14 @@ export interface MapDef {
   /** tank traps [x, z] */
   hedges: number[][];
   roads: number[][][];
-  /** water you cannot cross except on a bridge or at a ford: the middle line as [x, z] points, and half the width */
+  /** water men can wade, slowly and in the open, and vehicles only cross on a bridge or at a ford: the middle line as [x, z] points, and half the width */
   rivers?: { line: number[][]; half: number }[];
   /** crossings [x0, z0, x1, z1, half width], from bank to bank. A ford is shallow water: slow going */
   bridges?: number[][]; fords?: number[][];
   /** circles of trees [x, z, radius]: hard to see into, cover for men, closed to vehicles */
   woods?: number[][];
+  /** the side that gets a supply truck now and then (see SUPPLY) */
+  supply?: 0 | 1;
   /** scenery only: ploughed fields (polygons), sand (ellipses), green country instead of dust, telephone poles along the middle */
   fields?: number[][][]; sand?: number[][]; green?: boolean; poles?: boolean;
   /** scenery only */

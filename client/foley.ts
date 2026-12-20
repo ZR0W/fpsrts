@@ -20,7 +20,7 @@ export class Foley {
       const V = vehicleOf(e.w), own = e.id === me; if (!e.alive || (!V && (!field || (!own && Math.abs(e.x - x) + Math.abs(e.z - z) > CLOSE * 1.5)))) continue;
       const px = own ? x : e.x, pz = own ? z : e.z; let T = this.tracks.get(e.id); if (!T) this.tracks.set(e.id, (T = { x: px, z: pz, walked: 0, speed: 0, seen: 0 }));
       const d = Math.hypot(px - T.x, pz - T.z), jumped = d > 3; T.x = px; T.z = pz; T.seen = this.frame; if (jumped) continue; T.speed += (d / dt - T.speed) * Math.min(1, dt * 6);
-      if (V) running.push({ id: e.id, heavy: e.w === 'cannon', x: px, z: pz, speed: T.speed });
+      if (V) running.push({ id: e.id, heavy: e.w !== 'jeepmg', x: px, z: pz, speed: T.speed });
       else if ((T.walked += d) > STRIDE) { T.walked %= STRIDE; if (own || Math.hypot(px - x, pz - z) < CLOSE) snd(this.floor(px, pz), px, pz, own); }
     }
     for (const [id, T] of this.tracks) if (T.seen !== this.frame) this.tracks.delete(id); engines(running);

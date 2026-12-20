@@ -19,7 +19,7 @@ const GEO = {
   wheel: new THREE.CylinderGeometry(0.38, 0.38, 0.3, 14).rotateZ(Math.PI / 2), ring: new THREE.RingGeometry(0.5, 0.65, 18).rotateX(-Math.PI / 2),
 };
 const MAT = {
-  skin: mat(0xd9a77c), gun: mat(0x2c2c2c), pack: mat(0x5c5438), tire: mat(0x1d1d1d), glass: mat(0xa8c4d4, { transparent: true, opacity: 0.35 }), ammo: mat(0x55613f), wreck: mat(0x2b2723), hull: [mat(0x55633a), mat(0x6e5c3b)],
+  skin: mat(0xd9a77c), gun: mat(0x2c2c2c), pack: mat(0x5c5438), tire: mat(0x1d1d1d), glass: mat(0xa8c4d4, { transparent: true, opacity: 0.35 }), ammo: mat(0x55613f), wreck: mat(0x2b2723), canvas: mat(0xb8a878), crate: mat(0x9a7444), hull: [mat(0x55633a), mat(0x6e5c3b)],
   team: TEAMS.map(t => mat(t.hex)), dark: TEAMS.map(t => mat(t.dark)), color: COLORS.map(c => mat(c)), colorRing: COLORS.map(ringMat), sel: ringMat(0x9cff8a), man: new THREE.MeshLambertMaterial({ vertexColors: true }),
 };
 
@@ -72,7 +72,7 @@ export class Units {
     let v = this.views.get(e.id); if (v) return v;
     const g = new THREE.Group(); g.rotation.order = 'YXZ'; const ring = new THREE.Mesh(GEO.ring, MAT.sel), gun = new THREE.Group(); ring.visible = false;
     v = { g, ring, w: '', gun, legs: [], band: null, packed: null, setup: null, tube: null, driver: null, turret: null, wheelL: null, hull: [], anim: 0, dead: 0, fall: e.id % 10 < 7 ? -1 : 1, seen: 0 };
-    if (e.w === 'jeepmg') this.jeep(v, e.team); else if (e.w === 'cannon') this.tank(v, e.team); else this.man(v, e);
+    if (e.w === 'truck') this.truck(v, e.team); else if (e.w === 'jeepmg') this.jeep(v, e.team); else if (e.w === 'cannon') this.tank(v, e.team); else this.man(v, e);
     this.views.set(e.id, v); return v;
   }
   private man(v: UnitView, e: Ent) {
@@ -86,8 +86,9 @@ export class Units {
     else if (w === 'mortar') v.tube = put(GEO.tube, 0, 1.25, -0.4);
     else if (w === 'bazooka') put(GEO.launcher, 0.24, 1.55, 0.15);
     else if (w === 'binoc') put(GEO.glasses, 0, 1.72, 0.2);
+    else if (w === 'grenade') { const b = put(GEO.hmg, 0.3, 1.3, 0.3); b.scale.set(0.75, 0.9, 0.1); }
     else if (w === 'sniper') { put(GEO.gun, 0.1, 1.27, 0.5).scale.z = 1.35; put(GEO.scope, 0.1, 1.35, 0.25); }
-    else { const b = put(GEO.gun, 0.1, 1.27, w === 'pistol' ? 0.5 : 0.42); b.scale.z = w === 'pistol' ? 0.35 : w === 'smg' ? 0.65 : 1; }
+    else { const b = put(GEO.gun, 0.1, 1.27, 0.42); b.scale.z = w === 'smg' ? 0.65 : 1; }
   }
   private tank(v: UnitView, t: Team) {
     const hull = MAT.hull[t], box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material, p: THREE.Object3D = v.g) => { const b = new THREE.Mesh(GEO.box, m); b.scale.set(w, h, d); b.position.set(x, y, z); p.add(b); return b; };
@@ -95,6 +96,14 @@ export class Units {
     for (const x of [-1.25, 1.25]) { box(0.5, 0.8, 4.5, x, 0.5, 0, MAT.tire); box(0.56, 0.08, 4.5, x, 0.98, 0, hull); for (let z = -1.7; z <= 1.7; z += 0.85) { const w = new THREE.Mesh(GEO.wheel, MAT.pack); w.position.set(x * 1.06, 0.45, z); w.scale.setScalar(0.85); v.g.add(w); } }
     const T = (v.turret = new THREE.Group()); T.position.set(0, 1.55, -0.1); v.g.add(T); v.hull.push(box(1.6, 0.65, 1.9, 0, 0.35, 0, hull, T), box(0.8, 0.4, 0.4, 0, 0.38, 1.05, hull, T)); box(0.5, 0.05, 0.5, 0.35, 0.7, -0.2, MAT.team[t], T);
     const gun = new THREE.Mesh(GEO.barrel, MAT.gun); gun.position.set(0, 0.4, 2.4); T.add(gun); v.w = 'cannon';
+  }
+  /** an open-nosed lorry with a canvas back, a bright stripe and crates on the tailboard, so it stands out from the fighting vehicles */
+  private truck(v: UnitView, t: Team) {
+    const hull = MAT.hull[t], box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => { const b = new THREE.Mesh(GEO.box, m); b.scale.set(w, h, d); b.position.set(x, y, z); v.g.add(b); return b; };
+    v.hull = [box(1.9, 0.25, 5.2, 0, 0.8, 0, hull), box(1.35, 0.6, 1.2, 0, 1.2, 2, hull), box(1.9, 1.15, 1.1, 0, 1.5, 0.85, hull), box(2, 0.5, 3, 0, 1.15, -1.15, hull)];
+    box(1.7, 0.45, 0.04, 0, 1.8, 1.42, MAT.glass); box(1.95, 0.08, 1.15, 0, 2.1, 0.85, hull); box(2, 1.05, 2.8, 0, 1.9, -1.15, MAT.canvas); box(1.6, 0.25, 2.8, 0, 2.5, -1.15, MAT.canvas); box(2.06, 0.22, 0.5, 0, 2.05, -1.15, MAT.team[t]); box(2.06, 1.1, 0.14, 0, 1.88, -0.2, MAT.ammo);
+    box(0.7, 0.5, 0.45, -0.45, 1.2, -2.6, MAT.crate); box(0.7, 0.5, 0.45, 0.45, 1.2, -2.6, MAT.crate); box(0.6, 0.45, 0.4, 0, 1.68, -2.6, MAT.crate);
+    for (const x of [-0.95, 0.95]) for (const z of [1.85, -0.9, -1.85]) { const w = new THREE.Mesh(GEO.wheel, MAT.tire); w.position.set(x, 0.45, z); w.scale.setScalar(1.15); v.g.add(w); } v.w = 'truck';
   }
   private jeep(v: UnitView, t: Team) {
     const hull = MAT.hull[t], put = (geo: THREE.BufferGeometry, x: number, y: number, z: number, m: THREE.Material, p: THREE.Object3D = v.g) => { const b = new THREE.Mesh(geo, m); b.position.set(x, y, z); p.add(b); return b; }, box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material, p?: THREE.Object3D) => { const b = put(GEO.box, x, y, z, m, p); b.scale.set(w, h, d); return b; };
@@ -110,7 +119,7 @@ export class Units {
   sync(ents: Iterable<Ent>, o: SyncOptions) {
     this.frame++;
     for (const e of ents) {
-      const v = this.view(e), m = v.g, tank = e.w === 'cannon', jeep = e.w === 'jeepmg' || tank; const y = this.world.ground(e.x, e.z); v.seen = this.frame;
+      const v = this.view(e), m = v.g, tank = e.w === 'cannon', truck = e.w === 'truck', jeep = e.w === 'jeepmg' || tank || truck; const y = this.world.ground(e.x, e.z); v.seen = this.frame;
       if (!jeep && v.w !== e.w) this.weapon(v, e.w);
       m.position.set(e.x, y, e.z); m.rotation.y = e.yaw; m.scale.setScalar(o.field ? 1 : jeep ? 1.25 : 1.5); m.visible = e.id !== o.hideId;
       if (e.alive) v.dead = 0; else v.dead += o.dt;
@@ -118,7 +127,7 @@ export class Units {
         for (const h of v.hull) h.material = e.alive ? MAT.hull[e.team] : MAT.wreck; { // lie along the slope; not the one we sit in, or its bonnet would fill the view
           const s = Math.sin(e.yaw) * 1.6, c = Math.cos(e.yaw) * 1.6, own = e.id === o.driveId ? 0 : 1; m.rotation.x = -Math.atan2(this.world.ground(e.x + s, e.z + c) - this.world.ground(e.x - s, e.z - c), 3.2) * own; m.rotation.z = Math.atan2(this.world.ground(e.x + c * 0.6, e.z - s * 0.6) - this.world.ground(e.x - c * 0.6, e.z + s * 0.6), 1.92) * own + (e.alive ? 0 : 0.15);
         }
-        v.turret!.visible = tank || (e.alive && e.id !== o.driveId); /* the gun would swing through the driver's view */ v.turret!.rotation.y = wrapA(e.tyaw - e.yaw); if (v.driver) v.driver.visible = e.alive && e.id !== o.driveId; if (v.wheelL && e.id === o.driveId) v.wheelL.rotation.z = -o.steer * 1.6;
+        if (v.turret) v.turret.visible = tank || (e.alive && e.id !== o.driveId); /* the gun would swing through the driver's view */ if (v.turret) v.turret.rotation.y = wrapA(e.tyaw - e.yaw); if (v.driver) v.driver.visible = e.alive && e.id !== o.driveId; if (v.wheelL && e.id === o.driveId) v.wheelL.rotation.z = -o.steer * 1.6;
       } else {
         const k = Math.min(1, v.dead / 0.35) ** 2; m.rotation.x = v.fall * Math.PI / 2 * k; m.position.y = y + 0.2 * k;
         if (e.moving && e.alive) v.anim += o.dt * 9; const a = e.moving && e.alive ? Math.sin(v.anim) * 0.55 : 0; const kneel = e.w === 'bazooka' && e.up && e.alive; v.legs[0].rotation.x = kneel ? -1.45 : a; v.legs[1].rotation.x = kneel ? 1.3 : -a; if (kneel) m.position.y = y - 0.42;
@@ -127,7 +136,7 @@ export class Units {
         if (v.tube) { v.tube.position.set(0, e.up ? 0.45 : 1.25, e.up ? 0.8 : -0.4); v.tube.rotation.x = e.up ? 0.5 : 0.2; }
       }
       const sel = e.sq > 0 && o.selected(e.sq), own = MAT.colorRing[e.color]; v.ring.visible = !o.field && e.alive && (sel || !!own);
-      if (v.ring.visible) { v.ring.material = sel ? MAT.sel : own; v.ring.position.set(e.x, y + 0.12, e.z); const nn = this.world.normal(e.x, e.z); v.ring.quaternion.setFromUnitVectors(this.up, this.n.set(nn.x, nn.y, nn.z)); v.ring.scale.setScalar(tank ? 4.6 : jeep ? 3.2 : 1.5); }
+      if (v.ring.visible) { v.ring.material = sel ? MAT.sel : own; v.ring.position.set(e.x, y + 0.12, e.z); const nn = this.world.normal(e.x, e.z); v.ring.quaternion.setFromUnitVectors(this.up, this.n.set(nn.x, nn.y, nn.z)); v.ring.scale.setScalar(tank ? 4.6 : truck ? 4.6 : jeep ? 3.2 : 1.5); }
       this.crowd.add(m); this.crowd.add(v.ring);
     }
     this.crowd.flush(); for (const [id, v] of this.views) if (v.seen !== this.frame) this.views.delete(id);
