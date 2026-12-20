@@ -2,6 +2,8 @@
 export const TAU = Math.PI * 2;
 export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+/** a direction as a compass reads it, in degrees: 0 is north (the top of the map), 90 is east */
+export const compass = (yaw: number) => (((180 - yaw * 360 / TAU) % 360) + 360) % 360;
 export const wrapA = (a: number) => { a = a % TAU; return a > Math.PI ? a - TAU : a < -Math.PI ? a + TAU : a; };
 export const turn = (a: number, b: number, m: number) => a + clamp(wrapA(b - a), -m, m);
 export const dd2 = (ax: number, az: number, bx: number, bz: number) => (ax - bx) ** 2 + (az - bz) ** 2;

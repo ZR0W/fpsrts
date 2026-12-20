@@ -78,7 +78,7 @@ export class Match {
       case 'proj': fx.projectile(e.id, e.a, e.d, e.v); if (!(f && e.src === mine)) { fx.flash(e.a.x + e.d.x * 2, e.a.y, e.a.z + e.d.z * 2, 1.4); snd(e.w, e.a.x, e.a.z); } break;
       case 'boom': if (e.id) fx.endProjectile(e.id); fx.boom(e.x, e.z, e.k); if (e.fire) fx.fire(e.x, e.z, 40, 0.8); snd('boom', e.x, e.z, false, e.k); if (f) this.field.shake(e.x, e.z); break;
       case 'strike': fx.strike(e.x, e.z, e.dir, e.T, e.team === this.team || this.view === 'spec'); setTimeout(() => { if (this.alive) snd('plane', e.x, e.z); }, Math.max(0, e.T - 3.5) * 1000); toast(e.team === this.team ? `Airstrike in ${Math.round(e.T)} seconds — watch for the red smoke` : 'ENEMY AIRSTRIKE — get away from the red smoke!'); break;
-      case 'mark': if (e.spot) toast(`${e.name} spotted ${e.what ? `${/^(enemy|house)/.test(e.what) && e.what !== 'enemy HQ' ? (/^e/.test(e.what) ? 'an ' : 'a ') : ''}${e.what}` : 'something'}`); if (!f) fx.marker(e.x, e.z, parseInt(PINGS[e.c].slice(1), 16)); else toast(`${e.name}: ${e.c} ping — follow the ${e.c} compass`); break;
+      case 'mark': if (e.spot) toast(`${e.name} spotted ${e.what ? `${/^(enemy|house)/.test(e.what) && e.what !== 'enemy HQ' ? (/^e/.test(e.what) ? 'an ' : 'a ') : ''}${e.what}` : 'something'}`); if (!f) fx.marker(e.x, e.z, parseInt(PINGS[e.c].slice(1), 16)); else toast(`${e.name}: ${e.c} ping — follow the ${e.c} marker at the top`); break;
     }
   }
   private labels() {

@@ -1,6 +1,6 @@
 // The officer's first-person view. Your own movement runs here immediately, using the same code as the server; each
 // snapshot then replaces it with the server's version plus whatever you've done since, so the two can't drift apart.
-import { CAP_R, clamp, COLORS, GRENADE, kitOf, PINGS, lerp, SPOT_RANGE, TAU, TYPES, unitName, vehicleOf, WEAP, wrapA, type PingKind, type WeaponKey } from '../shared/defs.ts';
+import { CAP_R, clamp, COLORS, compass, GRENADE, kitOf, PINGS, lerp, SPOT_RANGE, TAU, TYPES, unitName, vehicleOf, WEAP, wrapA, type PingKind, type WeaponKey } from '../shared/defs.ts';
 import { afterShot, aimDir, BTN, CMD_DT, eyeHeight, mortarAim, spreadOf, stepControl, type Cmd, type Ctl } from '../shared/control.ts';
 import type { SelfInfo } from '../shared/protocol.ts';
 import { rayPost } from '../shared/world.ts';
@@ -13,12 +13,16 @@ import { $, el, prefs, show, text, toast, typing } from './ui.ts';
 const SLOT_NAME: Partial<Record<WeaponKey, string>> = { smg: 'SMG', grenade: 'Grenades', binoc: 'Binoculars', rifle: 'Rifle' };
 const COVER: Record<string, [string, string]> = { house: ['house', 'Building'], '': ['open', 'No cover'], water: ['water', 'In water: exposed'], grass: ['grass', 'Tall grass'], wood: ['grass', 'Woods'], wall: ['wall', 'Low wall'], vehicle: ['vehicle', 'Vehicle'] };
 
+/** the heading tape: pixels for each degree, and how far from its middle a ping's marker may go */
+const TAPE = 4, TAPE_END = 200;
+
 export class Field {
   /** the body we control, or the one we just died in */ body = 0;
   c: Ctl | null = null; x = 0; z = 0; private m: Match; private me: SelfInfo | null = null; private ac = new AbortController(); private ep = -1; private seq = 0; private pending: Cmd[] = []; private unsent: number[][] = []; private acc = 0; private edges = 0; private prev = { x: 0, z: 0 }; private err = { x: 0, z: 0 };
   private yaw = 0; private pitch = 0; private look = 0; private fire = false; private aim = false; private noLock = false; private zoom: Partial<Record<WeaponKey, number>> = {}; private slots = ''; private leaving = false; private map = false; private paper: HTMLCanvasElement | null = null; private red = 0; private marker = 0; private kill = false; private rumble = 0; private hurtAt: { x: number; z: number; t: number } | null = null;
 
   constructor(m: Match) {
+    $('strip').replaceChildren(...Array.from({ length: 37 }, (_, i) => { const d = i * 15 - 90, a = (d + 360) % 360; return el('span', { class: a % 45 ? '' : 'main', css: { left: `${(d + 90) * TAPE}px` } }, a % 45 ? String(a).padStart(3, '0') : ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][a / 45]); }));
     this.m = m; const o = { signal: this.ac.signal }, gl = m.stage.renderer.domElement;
     gl.addEventListener('mousedown', e => { if (!m.isField || m.menuOpen) return; if (!this.looking) { this.lock(); return; } if (this.scoped && this.c?.wpn === 'binoc' && (e.button === 0 || e.button === 2)) { this.spot(e.button ? 'green' : 'red'); return; } if (e.button === 0) { this.fire = true; this.edges |= BTN.TRIG; } if (e.button === 2) { this.aim = true; this.edges |= BTN.SETUP; } }, o);
     addEventListener('mouseup', e => { if (e.button === 0) this.fire = false; if (e.button === 2) this.aim = false; }, o);
@@ -59,7 +63,7 @@ export class Field {
     if (this.unsent.length >= 2) { this.m.net.send({ t: 'in', rt: Math.max(0, this.m.renderT), c: this.unsent.splice(0, 30) }); }
     const fade = Math.exp(-dt * 12), u = this.acc / CMD_DT; this.err.x *= fade; this.err.z *= fade; this.x = lerp(this.prev.x, c.x, u) + this.err.x; this.z = lerp(this.prev.z, c.z, u) + this.err.z;
     const shake = this.rumble * 0.02; this.m.stage.poseFps(c, this.x, this.z, c.drive ? c.yaw : this.yaw, this.pitch + (Math.random() - 0.5) * shake, me.dead, dt, this.magnify);
-    const dot = c.drive && c.wpn === 'cannon' && !me.dead ? this.m.stage.gunDot(c) : null; show('gundot', !!dot?.ok); if (dot) { $('gundot').style.left = `${dot.x}px`; $('gundot').style.top = `${dot.y}px`; }
+    const dot = c.drive && c.wpn === 'cannon' && !me.dead ? this.m.stage.gunDot(c) : null; show('gundot', !!dot?.ok); if (dot) { $('gundot').style.left = `${dot.x}px`; $('gundot').style.top = `${dot.y}px`; } this.tape(me.dead);
   }
   private command(c: Ctl, me: SelfInfo) {
     const k = this.m.keys, idle = this.m.menuOpen || typing() || this.m.frozen, on = (code: string, b: number) => (!idle && k.has(code) ? b : 0); let b = on('KeyW', BTN.FWD) | on('KeyS', BTN.BACK) | on('KeyA', BTN.LEFT) | on('KeyD', BTN.RIGHT) | on('ShiftLeft', BTN.SPRINT) | on('ShiftRight', BTN.SPRINT) | on('Space', BTN.BRAKE) | on('KeyF', BTN.SETUP);
@@ -88,16 +92,21 @@ export class Field {
     show('hurtdir', !!this.hurtAt); if (this.hurtAt) { const a = wrapA(Math.atan2(this.hurtAt.x - this.x, this.hurtAt.z - this.z) - this.facing); $('hurtdir').style.transform = `rotate(${-a}rad)`; $('hurtdir').style.opacity = String(Math.min(1, this.hurtAt.t)); }
     this.who(); const open = this.m.keys.has('KeyM'); if (open || open !== this.map) { this.map = open; show('mapov', open); if (open) this.paperMap(c); }
   }
-  /** cover icon, weapon slots, the squad's condition, the scope, and a compass to each of the commander's pings */
+  /** cover icon, weapon slots, the squad's condition, and the scope */
   private status(c: Ctl, me: SelfInfo) {
     const alive = !me.dead, cov = COVER[me.cov] ?? COVER['']; show('cover', alive && !c.drive); $('cover').dataset.k = cov[0]; text('covname', cov[1]);
     const kit = alive && !c.drive ? kitOf(me.sq?.type, c.wpn) : [], key = kit.join() + c.wpn; if (key !== this.slots) { this.slots = key; $('slots').replaceChildren(...(kit.length > 1 ? kit.map((k, i) => el('span', { class: k === c.wpn ? 'on' : '' }, `${i + 1} ${SLOT_NAME[k]}`)) : [])); }
     const sq = me.sq && !c.drive ? me.sq : null; show('squad', !!sq);
     if (sq) { text('sqstate', sq.lead ? { hold: 'Holding — they follow when you move away', follow: 'Moving up to you', fight: 'Fighting from where they are' }[sq.state] : 'Led by another officer'); $('sqhp').replaceChildren(...sq.hp.map(h => el('span', {}, el('i', { class: h > 0 ? '' : 'down', css: { height: `${h > 0 ? Math.max(12, h * 100) : 100}%`, background: h > 0 ? hpColor(h) : '' } })))); }
     const scope = alive && this.scoped && c.ads > 0.8; show('scope', scope); $('scope').dataset.k = c.wpn; if (scope) text('range', c.wpn === 'binoc' ? this.lookingAt(c)?.text ?? 'Nothing in range' : `${this.magnify.toFixed(1)}×`);
+  }
+  /** the strip along the top that shows which way you look, with a marker for each of the commander's pings. Drawn every frame, so it turns as smoothly as the view */
+  private tape(dead: boolean) {
+    show('tape', !dead); if (dead) return; const at = compass(this.facing); text('deg', `${String(Math.round(at) % 360).padStart(3, '0')}°`); $('strip').style.transform = `translateX(${-(at + 90) * TAPE}px)`; let last = NaN;
     for (const c of ['red', 'green'] as PingKind[]) {
-      const pg = this.m.slow?.pings.find(p => p.c === c), d = pg ? Math.hypot(pg.x - this.x, pg.z - this.z) : 0; show(`compass-${c}`, alive && d > 8); if (!pg) continue;
-      $(`needle-${c}`).style.transform = `rotate(${-wrapA(Math.atan2(pg.x - this.x, pg.z - this.z) - this.facing)}rad)`; $(`compass-${c}`).style.color = PINGS[c]; text(`pingd-${c}`, `${Math.round(d)} m`);
+      const pg = this.m.slow?.pings.find(p => p.c === c), dx = pg ? pg.x - this.x : 0, dz = pg ? pg.z - this.z : 0, d = Math.hypot(dx, dz); show(`compass-${c}`, d > 8); if (d <= 8) continue;
+      const off = -wrapA(Math.atan2(dx, dz) - this.facing) * 360 / TAU * TAPE, x = clamp(off, -TAPE_END, TAPE_END), e = $(`compass-${c}`); e.style.transform = `translateX(${x}px)`; e.style.color = PINGS[c];
+      e.dataset.to = off < x ? 'left' : off > x ? 'right' : 'here'; e.classList.toggle('low', Math.abs(x - last) < 50); last = x; text(`pingd-${c}`, `${Math.round(d)} m`);
     }
   }
   /** a click through the binoculars shows the commander what you are looking at */
