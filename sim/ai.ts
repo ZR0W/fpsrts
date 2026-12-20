@@ -4,7 +4,7 @@
 // Each kind of squad thinks differently:
 //   riflemen         take and hold points, in groups
 //   tanks            go where most of the riflemen are going
-//   jeeps            hunt mortars and snipers, otherwise stay near the riflemen
+//   jeeps            hunt mortars, snipers and supply trucks, otherwise stay near the riflemen
 //   support teams    (HMG, mortar, sniper, bazooka) stay put, and move up only once enough friends are in front of them
 // The personality (AiStyle) decides what gets built, how large the groups are, how much is held back, and when to run.
 import { dd2, other, REINFORCE_COST, STRIKE, TYPES, type AiStyle, type SquadType, type Team } from '../shared/defs.ts';
@@ -59,15 +59,15 @@ export function commanderAI(g: Game, t: Team) {
 /** calls an airstrike on the thickest group of enemies in sight, if it is worth the manpower */
 function bombers(g: Game, t: Team, foes: Soldier[]) {
   const tm = g.teams[t]; if (tm.strikeCd > 0 || tm.mp < STRIKE.cost + 100) return; let best: Soldier | null = null, bn = 6;
-  for (const f of foes) { let n = 0; for (const o of foes) if (dd2(f.x, f.z, o.x, o.z) < 10 ** 2) n += o.vehicle ? 3 : o.moving ? 0.6 : 1; if (n >= bn) { bn = n + 0.01; best = f; } }
+  for (const f of foes) { let n = 0; for (const o of foes) if (dd2(f.x, f.z, o.x, o.z) < 10 ** 2) n += o.w === 'truck' ? 6 : o.vehicle ? 3 : o.moving ? 0.6 : 1; if (n >= bn) { bn = n + 0.01; best = f; } }
   if (best) g.airstrike(t, best.x, best.z, g.rnd(-Math.PI, Math.PI));
 }
 /** Sends a worn-down squad home and keeps it there until it is fit again. Returns true while it is out of action. */
 function recover(g: Game, t: Team, sq: Squad, limit: number) {
   const full = TYPES[sq.type].men, men = aliveMen(sq), home = g.world.inHQ(sq.px, sq.pz, t), worn = full > 1 ? men.length <= Math.max(1, full * limit) : men[0].hp < men[0].maxhp * 0.3;
   if (!home) { if (worn) { sq.post = -1; g.order(sq, 'retreat'); } return worn; }
-  while (g.reinforce(sq)); // 30 a man
-  const now = aliveMen(sq); return now.length < full * 0.75 || now.some(m => m.hp < m.maxhp * 0.7);
+  g.reinforce(sq); // one man every few seconds, while the manpower lasts
+  const now = aliveMen(sq); return (sq.refill && g.teams[t].mp >= REINFORCE_COST) || now.length < full * 0.75 || now.some(m => m.hp < m.maxhp * 0.7);
 }
 
 function build(g: Game, t: Team, S: StyleDef, mine: Squad[], armorSeen: boolean) {
@@ -83,7 +83,7 @@ function build(g: Game, t: Team, S: StyleDef, mine: Squad[], armorSeen: boolean)
 // ---------- riflemen ----------
 function go(g: Game, sq: Squad, i: number, spread = 4) { const p = g.points[i]; sq.post = i; g.order(sq, 'amove', p.x + g.rnd(-spread, spread), p.z + g.rnd(-spread, spread)); }
 /** how far along the line from our HQ to theirs, 0 to 1 */
-function depth(g: Game, t: Team, p: Vec2) { const a = g.world.map.hq[t], b = g.world.map.hq[other(t)], dx = b.x - a.x, dz = b.z - a.z; return ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz); }
+export function depth(g: Game, t: Team, p: Vec2) { const a = g.world.map.hq[t], b = g.world.map.hq[other(t)], dx = b.x - a.x, dz = b.z - a.z; return ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz); }
 function leading(g: Game, t: Team) { let n = 0; for (const p of g.points) if (p.vp) n += p.own === t ? 1 : p.own === other(t) ? -1 : 0; return n > 0; }
 
 function choosePoint(g: Game, t: Team, S: StyleDef, from: Vec2, posted: number[], threat: boolean[], current = -1) {
@@ -92,7 +92,7 @@ function choosePoint(g: Game, t: Team, S: StyleDef, from: Vec2, posted: number[]
     let s = dist(p, from) + g.rnd(0, 12) - (p.vp ? 30 : 0) - (i === current ? 40 : 0); const n = posted[i];
     if (threat[i]) s -= 40 * S.defend; else if (p.own === t) s += 150;
     s += n === 0 ? 0 : n < S.group ? -20 : 45 * (n - S.group + 1); // join a friend who is going there, but don't all go
-    for (const e of g.vis[t]) if (e.alive && dd2(e.x, e.z, p.x, p.z) < 25 ** 2) s += S.fear * (e.vehicle ? 5 : 1);
+    for (const e of g.vis[t]) if (e.alive && dd2(e.x, e.z, p.x, p.z) < 25 ** 2) s += e.w === 'truck' ? -25 : S.fear * (e.vehicle ? 5 : 1); // a supply truck is a prize
     s += S.timid * Math.max(0, depth(g, t, p) - 0.55);
     if (s < bs) { bs = s; best = i; }
   });
@@ -130,7 +130,7 @@ function withRifles(g: Game, t: Team, sq: Squad, rifles: Squad[]) {
 }
 function hunt(g: Game, t: Team, sq: Squad, foes: { sq: Squad | null; x: number; z: number; w: string }[], rifles: Squad[]) {
   if (sq.order.k === 'attack' || fighting(sq)) return; const risky = (x: number, z: number) => foes.some(e => (e.w === 'cannon' || e.w === 'bazooka') && dd2(e.x, e.z, x, z) < 40 ** 2);
-  let prey: Squad | null = null, bd = 80; for (const e of foes) if (e.sq && (e.sq.type === 'mortar' || e.sq.type === 'sniper') && !risky(e.x, e.z)) { const d = dist(e, at(sq)); if (d < bd) { bd = d; prey = e.sq; } }
+  let prey: Squad | null = null, bd = 80; for (const e of foes) if (e.sq && (e.sq.type === 'mortar' || e.sq.type === 'sniper' || e.sq.type === 'truck') && !risky(e.x, e.z)) { const d = dist(e, at(sq)); if (d < bd) { bd = d; prey = e.sq; } }
   if (prey) { sq.post = -1; g.order(sq, 'attack', 0, 0, prey); return; }
   if (sq.order.k === 'idle') withRifles(g, t, sq, rifles);
 }
@@ -148,7 +148,7 @@ function supportTeam(g: Game, t: Team, S: StyleDef, sq: Squad, front: Squad[], m
   if (!lead) return; const l = dist(at(lead), hq) || 1, dest = { x: lead.px - (lead.px - hq.x) / l * back, z: lead.pz - (lead.pz - hq.z) / l * back }; if (dist(dest, me) < 12) return;
   const taken = mine.filter(q => q !== sq && isSupport(q.type)).map(q => (q.order.k === 'idle' ? at(q) : { x: q.order.x, z: q.order.z })); let spot = dest, bs = Infinity;
   for (let i = 0; i < 16; i++) {
-    const c = { x: dest.x + g.rnd(-7, 7), z: dest.z + g.rnd(-7, 7) }; if (!g.world.clearPath(c.x, c.z, c.x, c.z, 1)) continue;
+    const c = { x: dest.x + g.rnd(-7, 7), z: dest.z + g.rnd(-7, 7) }; if (!g.world.clearPath(c.x, c.z, c.x, c.z, 1) || g.world.wading(c.x, c.z)) continue;
     const s = dist(c, dest) + (g.world.terrainCover(c.x, c.z) ? 0 : 8) - g.world.ground(c.x, c.z) * 0.8 + taken.filter(p => dist(p, c) < 5).length * 12; if (s < bs) { bs = s; spot = c; }
   }
   g.order(sq, 'amove', spot.x, spot.z);

@@ -1,6 +1,7 @@
 // What one player is allowed to know. Anything left out here never leaves the server, so a modified client can't show it:
 // a commander gets their own side plus enemies in sight; an officer only gets what isn't hidden behind buildings.
-import { MOVE_SUPP, REPAIR_AFTER, TYPES, WEAP } from '../shared/defs.ts';
+import { MOVE_SUPP, REINFORCE_TIME, REPAIR_AFTER, TYPES, WEAP } from '../shared/defs.ts';
+import type { PingKind } from '../shared/defs.ts';
 import type { Ent, GameEvent, SelfInfo, SlowInfo, SnapHead, Snapshot, SquadInfo } from '../shared/protocol.ts';
 import { aliveMen, type Game, type Player, type Soldier, type Squad } from './game.ts';
 
@@ -50,11 +51,12 @@ function hears(g: Game, p: Player, e: GameEvent, view: SnapHead['view'], known: 
     case 'boom': return view !== 'cmd' || e.k > 1 || g.soldiers.some(s => s.team === p.team && s.alive && Math.hypot(s.x - e.x, s.z - e.z) < 60);
   }
 }
+const cov = (g: Game, vehicle: boolean, x: number, z: number, t: Squad['team']) => (vehicle ? '' : g.world.wading(x, z) ? 'water' : g.cover(x, z, t) ?? '');
 function self(g: Game, p: Player): SelfInfo {
   const s = p.ent!, sq = s.sq, near = g.nearSquadMan(p);
   return {
     ent: p.dead ? 0 : s.id, hp: p.dead ? 0 : s.hp / s.maxhp, dead: p.dead, wait: p.respawn, ep: p.epoch, seq: p.lastSeq, c: p.c, supp: !!sq && sq.supp > MOVE_SUPP, pin: g.stuck(sq),
-    cov: s.vehicle ? '' : g.cover(s.x, s.z, p.team) ?? '', hq: g.world.inHQ(s.x, s.z, p.team), rep: s.vehicle && s.hp < s.maxhp && g.t - s.lastCombat > REPAIR_AFTER,
+    cov: cov(g, s.vehicle, s.x, s.z, s.team), fast: s.fast, hq: g.world.inHQ(s.x, s.z, p.team), rep: s.vehicle && s.hp < s.maxhp && g.t - s.lastCombat > REPAIR_AFTER,
     sq: sq && !p.dead ? { type: sq.type, n: aliveMen(sq).length, lead: sq.leader === p, state: g.squadState(sq), hp: sq.men.map(m => Math.round(m.hp / m.maxhp * 100) / 100) } : null, near: near ? near.sq!.type : null,
   };
 }
@@ -66,19 +68,19 @@ function squadInfo(g: Game, q: Squad, known: Set<number>): SquadInfo {
   return {
     id: q.id, type: q.type, n: men.length, hp: men.reduce((a, m) => a + m.hp / m.maxhp, 0) / T.men, x: r1(q.px), z: r1(q.pz), o: o.k, path,
     q: q.queue.flatMap(n => (n.k === 'attack' ? at(n.sq) : [r1(n.x), r1(n.z)])), nq: q.queue.length, supp: q.supp > MOVE_SUPP && q.order.k !== 'retreat', pin: g.stuck(q), setup: !!T.heavy && q.setupT >= (WEAP[T.heavy].setup ?? 0), moving: q.moving,
-    cov: v ? '' : g.cover(q.px, q.pz, q.team) ?? '', rep: !!v && v.hp < v.maxhp && g.t - v.lastCombat > REPAIR_AFTER, lead: q.leader?.id ?? -1, hq: g.world.inHQ(q.px, q.pz, q.team),
+    cov: cov(g, !!v, q.px, q.pz, q.team), fill: q.refill && !!men.length ? Math.min(1, q.fillT / REINFORCE_TIME) : -1, fast: men.some(m => m.fast), rep: !!v && v.hp < v.maxhp && g.t - v.lastCombat > REPAIR_AFTER, lead: q.leader?.id ?? -1, hq: g.world.inHQ(q.px, q.pz, q.team),
   };
 }
 function slowInfo(g: Game, p: Player, view: SnapHead['view'], known: Set<number>): SlowInfo {
   const tm = g.teams[p.team], field = view === 'field';
   return {
     points: g.points.map(q => ({ own: q.own, prog: field ? 0 : Math.round(q.prog), con: !field && q.contested })),
-    ping: tm.ping && g.t < tm.ping.until && view !== 'spec' ? { x: r1(tm.ping.x), z: r1(tm.ping.z), color: tm.ping.color } : null, reveal: g.reveal[p.team], broken: g.world.broken,
+    pings: view === 'spec' ? [] : (Object.keys(tm.pings) as PingKind[]).flatMap(c => { const q = tm.pings[c]!; return g.t < q.until ? [{ x: r1(q.x), z: r1(q.z), c }] : []; }), reveal: g.reveal[p.team], broken: g.world.broken,
     mates: [...g.players.values()].filter(m => m.role !== 'spectator' && (m.team === p.team || view === 'spec')).map(m => ({ id: m.id, ent: m.ent && !m.dead && known.has(m.ent.id) ? m.ent.id : 0, up: !m.dead })),
     cmd: field ? null : {
       mp: Math.floor(tm.mp), inc: g.income(p.team), queue: [...tm.queue], prod: tm.queue.length ? tm.prodT / TYPES[tm.queue[0]].build : 0,
       tickets: [g.teams[0].tickets, g.teams[1].tickets], strike: Math.ceil(tm.strikeCd), squads: view === 'spec' ? [] : g.squadsOf(p.team).map(q => squadInfo(g, q, known)),
-      spots: view === 'spec' ? [] : [...tm.spots].filter(([, s]) => g.t < s.until).map(([id, s]) => ({ id, x: r1(s.x), z: r1(s.z), color: s.color, what: s.what })),
+      spots: view === 'spec' ? [] : [...tm.spots.values()].filter(s => g.t < s.until).map(s => ({ id: s.id, x: r1(s.x), z: r1(s.z), c: s.c, what: s.what })),
     },
   };
 }

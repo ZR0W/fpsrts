@@ -34,17 +34,25 @@ function segBox(ax: number, az: number, bx: number, bz: number, o: Obstacle, inf
 }
 
 // ---------- the ground, worked out once for each map ----------
-/** grass: 1 tall grass, 2 trees. deep, tanks: metres to the nearest deep water, and to the nearest water or wood (negative: inside), one value per metre */
-interface Terrain { nx: number; h: Float32Array; grass: Uint8Array; deep: Float32Array | null; tanks: Float32Array | null }
+/** grass: 1 tall grass, 2 trees. tanks: metres to the nearest place closed to vehicles, deep water or trees (negative: inside), one value per metre */
+interface Terrain { nx: number; h: Float32Array; grass: Uint8Array; tanks: Float32Array | null }
 /** distance to a line from (a, b) to (c, d) */
 const toLine = (x: number, z: number, a: number, b: number, c: number, d: number) => { const ux = c - a, uz = d - b, t = clamp(((x - a) * ux + (z - b) * uz) / (ux * ux + uz * uz || 1), 0, 1), px = x - a - ux * t, pz = z - b - uz * t; return Math.sqrt(px * px + pz * pz); };
+/** the gap between a straight walk and a straight fence: 0 if they cross */
+function apart(ax: number, az: number, bx: number, bz: number, [c, d, e, f]: number[]) {
+  const side = (px: number, pz: number, qx: number, qz: number, x: number, z: number) => (qx - px) * (z - pz) - (qz - pz) * (x - px);
+  if (side(ax, az, bx, bz, c, d) * side(ax, az, bx, bz, e, f) < 0 && side(c, d, e, f, ax, az) * side(c, d, e, f, bx, bz) < 0) return 0;
+  return Math.min(toLine(ax, az, c, d, e, f), toLine(bx, bz, c, d, e, f), toLine(c, d, ax, az, bx, bz), toLine(e, f, ax, az, bx, bz));
+}
+/** a metre of water counts as this many extra metres when men choose a route */
+const WET = 2.5;
 /** distances to water and woods are only worked out this far: nothing needs to know more */
 const FAR = 20;
 /** metres from the water's edge, at most FAR; negative in the river */
 function shoreOf(map: MapDef) {
   if (!map.rivers) return () => FAR; const hx = map.w / 2, hz = map.h / 2, n = map.w + 1, known = new Float32Array(n * (map.h + 1)).fill(FAR), segs = map.rivers.flatMap(({ line, half }) => line.slice(1).map((p, i) => [...line[i], ...p, half]));
   for (const [a, b, c, d, half] of segs) { // asked for many times on whole metres, so those are worked out first
-    const R = half + FAR; spots(map, Math.min(a, c) - R, Math.max(a, c) + R, Math.min(b, d) - R, Math.max(b, d) + R, 0, (x, z) => { const k = x + hx + (z + hz) * n; known[k] = Math.min(known[k], toLine(x, z, a, b, c, d) - half); });
+    const R = half + FAR; spots(map, Math.min(a, c) - R, Math.max(a, c) + R, Math.min(b, d) - R, Math.max(b, d) + R, 0, (x, z) => { const k = x + hx + (z + hz) * n, m = toLine(x, z, a, b, c, d) - half; if (m < known[k]) known[k] = m; });
   }
   return (x: number, z: number) => { const i = x + hx, j = z + hz; if (i % 1 === 0 && j % 1 === 0) return known[i + j * n]; let m = FAR; for (const [a, b, c, d, half] of segs) m = Math.min(m, toLine(x, z, a, b, c, d) - half); return m; };
 }
@@ -63,33 +71,35 @@ function terrainOf(map: MapDef): Terrain { // plain arithmetic only (no sin or e
   const shore = shoreOf(map);
   if (map.hills) {
     const hills = map.hills, each = (f: (x: number, z: number) => number) => { for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) h[i + j * nx] = f(i * CELL - hx, j * CELL - hz); };
-    const raw = (x: number, z: number) => { let y = noise(x / 23 + 50, z / 23 + 50) * 1.6; for (const [cx, cz, rx, rz, top] of hills) { const d = ((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2; if (d < 1) y += top * (1 - d) ** 2; } return y; };
-    const edge = (x: number, z: number) => raw(x, z) * smooth((Math.min(hx - Math.abs(x), hz - Math.abs(z)) - 2) / 18) * (map.rivers ? smooth((shore(x, z) - 2) / 16) : 1), gap = (a: number[], x: number, z: number) => Math.sqrt((a[0] - x) ** 2 + (a[1] - z) ** 2);
+    const raw = (x: number, z: number) => { let y = noise(x / 23 + 50, z / 23 + 50) * 1.6; for (let i = 0; i < hills.length; i++) { const q = hills[i], a = (x - q[0]) / q[2]; if (a >= 1 || a <= -1) continue; const b = (z - q[1]) / q[3], d = a * a + b * b; if (d < 1) y += q[4] * (1 - d) ** 2; } return y; };
+    const edge = (x: number, z: number) => raw(x, z) * smooth((Math.min(hx - Math.abs(x), hz - Math.abs(z)) - 2) / 18) * (map.rivers ? smooth((shore(x, z) - 2) / 18) : 1), gap = (a: number[], x: number, z: number) => Math.sqrt((a[0] - x) ** 2 + (a[1] - z) ** 2);
     // level places [x, z, radius, height]: flat inside the radius, blended into the slopes and into each other outside it. Houses near a point share its level
     const flat = map.hq.map(q => [q.x, q.z, q.r + 3, 0]), near = map.points.map(p => [p.x, p.z, 11, edge(p.x, p.z)]);
-    const level = [...flat, ...near, ...map.houses.map(([x, z, w, d]) => [x, z, Math.sqrt(w * w + d * d) / 2 + 1, near.find(p => gap(p, x, z) < 42)?.[3] ?? edge(x, z)])];
+    const share = (x: number, z: number) => { if (!map.rivers) return near.find(p => gap(p, x, z) < 42)?.[3] ?? edge(x, z); let sum = 1, top = edge(x, z); for (const p of near) { const k = 4 * (1 - smooth((gap(p, x, z) - 14) / 46)); sum += k; top += k * p[3]; } return top / sum * smooth((shore(x, z) + 2) / 20); }; // on a river map the levels fade into each other, and down to the bank
+    const level = [...flat, ...near, ...map.houses.map(([x, z, w, d]) => [x, z, Math.sqrt(w * w + d * d) / 2 + 1, share(x, z)])];
     each((x, z) => {
-      let top = edge(x, z), sum = 1; for (const p of level) { const u = smooth((gap(p, x, z) - p[2]) / 24); if (u < 1) { const k = Math.min(1e6, (1 - u) / (u + 1e-9)); top += p[3] * k; sum += k; } } top /= sum;
-      if (map.rivers) { const s = shore(x, z); if (s < 3) top = top * smooth(s / 3) - lerp(0.95, 1.9, smooth(within(map.fords, x, z) / 4)) * smooth((2 - s) / 5); } return top; // the river bed, shallower at a ford
+      let top = edge(x, z), sum = 1; for (let i = 0; i < level.length; i++) { const p = level[i], far = p[2] + 24, dx = p[0] - x, dz = p[1] - z; if (dx > far || dx < -far || dz > far || dz < -far) continue; const u = smooth((gap(p, x, z) - p[2]) / 24); if (u < 1) { const k = Math.min(1e6, (1 - u) / (u + 1e-9)); top += p[3] * k; sum += k; } } top /= sum;
+      if (map.rivers) { const s = shore(x, z); if (s < 3) top = top * smooth(s / 3) - lerp(0.95, 1.6, smooth(within(map.fords, x, z) / 4)) * smooth((2 - s) / 5); } return top; // the river bed, shallower at a ford
     });
   }
   const round = ([cx, cz, rx, rz]: number[], kind: number) => spots(map, cx - rx, cx + rx, cz - rz, cz + rz, 0.5, (x, z) => { if (((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2 < 1 && shore(x, z) >= 1) grass[Math.floor(x + hx) + Math.floor(z + hz) * map.w] = kind; });
   for (const g of map.grass) round(g, 1);
   for (const [cx, cz, w, d] of map.houses) spots(map, cx - w / 2 - 2, cx + w / 2 + 2, cz - d / 2 - 2, cz + d / 2 + 2, 0.5, (x, z) => { if (Math.abs(x - cx) < w / 2 + 1 && Math.abs(z - cz) < d / 2 + 1) grass[Math.floor(x + hx) + Math.floor(z + hz) * map.w] = 0; });
   for (const [x, z, r] of map.woods ?? []) round([x, z, r, r], 2);
-  let deep: Float32Array | null = null, tanks: Float32Array | null = null;
+  let tanks: Float32Array | null = null;
   if (map.rivers || map.woods) {
-    deep = new Float32Array((map.w + 1) * (map.h + 1)); tanks = new Float32Array(deep.length).fill(FAR); const near = tanks, n = map.w + 1;
+    const n = map.w + 1, near = tanks = new Float32Array(n * (map.h + 1)).fill(FAR);
     for (const [wx, wz, r] of map.woods ?? []) spots(map, wx - r - FAR, wx + r + FAR, wz - r - FAR, wz + r + FAR, 0, (x, z) => { const k = x + hx + (z + hz) * n; near[k] = Math.min(near[k], Math.sqrt((x - wx) ** 2 + (z - wz) ** 2) - r); });
-    for (let j = 0, k = 0; j <= map.h; j++) for (let i = 0; i <= map.w; i++, k++) { const x = i - hx, z = j - hz, s = shore(x, z); deep[k] = s >= FAR ? s : Math.max(s, -within(map.bridges, x, z), -within(map.fords, x, z)); tanks[k] = Math.min(tanks[k], deep[k]); }
+    for (let j = 0, k = 0; j <= map.h; j++) for (let i = 0; i <= map.w; i++, k++) { const x = i - hx, z = j - hz, s = shore(x, z); if (s < FAR) near[k] = Math.min(near[k], Math.max(s, -within(map.bridges, x, z), -within(map.fords, x, z))); }
   }
-  const t = { nx, h, grass, deep, tanks }; made.set(map, t); return t;
+  const t = { nx, h, grass, tanks }; made.set(map, t); return t;
 }
 
 export class World {
   readonly map: MapDef; readonly hx: number; readonly hz: number; readonly obs: Obstacle[] = []; readonly houses: House[] = [];
   /** which obstacles are broken, four to a hex digit */ broken = '';
   /** for the performance log */ probe: Probe | null = null; sights = 0;
+  /** the sides of the bridges, where they stand over water [x0, z0, x1, z1]: nobody climbs up or down there */ private rails: number[][] = [];
   private ter: Terrain; private bw: number; private bh: number; private buckets: Obstacle[][] = [];
   private gw: number; private gh: number; private grids = new Map<number, Uint8Array>();
   private g: Float32Array; private from: Int32Array; private stamp: Int32Array; private stampN = 0;
@@ -98,6 +108,10 @@ export class World {
     this.map = map; this.hx = map.w / 2; this.hz = map.h / 2; this.ter = terrainOf(map);
     this.bw = Math.ceil(map.w / BUCKET); this.bh = Math.ceil(map.h / BUCKET); this.gw = map.w / CELL; this.gh = map.h / CELL;
     const n = this.gw * this.gh; this.g = new Float32Array(n); this.from = new Int32Array(n); this.stamp = new Int32Array(n);
+    for (const [a, b, c, d, half] of map.bridges ?? []) {
+      const l = Math.sqrt((c - a) ** 2 + (d - b) ** 2), ux = (c - a) / l, uz = (d - b) / l;
+      for (const s of [-half, half]) { let from = -1, to = 0; for (let t = 0; t <= l; t += 0.5) if (this.land(a + ux * t - uz * s, b + uz * t + ux * s) < -0.15) { if (from < 0) from = t; to = t; } if (from >= 0) this.rails.push([a + ux * from - uz * s, b + uz * from + ux * s, a + ux * to - uz * s, b + uz * to + ux * s]); }
+    }
     for (const [x, z, w, d, h] of map.buildings) {
       if (h >= 2.5) { this.put(x - w / 2, x + w / 2, z - d / 2, z + d / 2, h, Infinity); continue; }
       const along = w >= d, len = along ? w : d, k = Math.ceil(len / 4); // low walls: short pieces that follow the ground and break one at a time
@@ -105,7 +119,7 @@ export class World {
     }
     for (const v of map.houses) this.house(v);
     for (const [x, z] of map.hedges) this.put(x - 0.55, x + 0.55, z - 0.55, z + 0.55, 1, Infinity).hedge = true;
-    this.index();
+    this.index(); this.wet(); this.grid(0.9); // ready before the first order of the match
   }
   private put(x0: number, x1: number, z0: number, z1: number, h: number, hp: number, house = -1, y = this.ground((x0 + x1) / 2, (z0 + z1) / 2)) {
     const o: Obstacle = { i: this.obs.length, x0, x1, z0, z1, y, h, low: h < 2.5, hedge: false, house, hp, max: hp, broken: false }; this.obs.push(o); return o;
@@ -160,19 +174,23 @@ export class World {
   houseAt(x: number, z: number) { for (const h of this.houses) if (x > h.x0 && x < h.x1 && z > h.z0 && z < h.z1) return h; return null; }
 
   // ---------- water and woods ----------
-  /** metres to the nearest place a body of this size cannot go: deep water, and for vehicles also trees */
+  /** metres to the nearest place a vehicle cannot go: deep water or trees. Men (`r` up to 1.15) go anywhere */
   private room(x: number, z: number, r: number) {
-    const f = r > 1.15 ? this.ter.tanks : this.ter.deep; if (!f) return FAR;
+    const f = this.ter.tanks; if (!f || r <= 1.15) return FAR;
     const n = this.map.w + 1, fx = clamp(x + this.hx, 0, this.map.w - 0.001), fz = clamp(z + this.hz, 0, this.map.h - 0.001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = i + j * n;
     return lerp(lerp(f[k], f[k + 1], u), lerp(f[k + n], f[k + n + 1], u), v);
   }
-  /** does a straight line stay `gap` metres away from water (and, for vehicles, from trees)? */
+  /** does a straight line keep `gap` metres from water and trees (vehicles), or from the sides of bridges (men)? */
   private dry(ax: number, az: number, bx: number, bz: number, gap: number) {
-    if (!this.ter.deep) return true; const l = Math.hypot(bx - ax, bz - az);
+    if (!this.ter.tanks) return true; if (gap <= 1.15) { const x0 = Math.min(ax, bx) - gap, x1 = Math.max(ax, bx) + gap, z0 = Math.min(az, bz) - gap, z1 = Math.max(az, bz) + gap; for (const r of this.rails) if (!(r[0] < x0 && r[2] < x0) && !(r[0] > x1 && r[2] > x1) && !(r[1] < z0 && r[3] < z0) && !(r[1] > z1 && r[3] > z1) && apart(ax, az, bx, bz, r) < gap) return false; return true; } const l = Math.hypot(bx - ax, bz - az);
     for (let s = 0; ;) { const k = l ? s / l : 0, free = this.room(lerp(ax, bx, k), lerp(az, bz, k), gap) - gap; if (free < 0) return false; if (s >= l) return true; s = Math.min(l, s + Math.max(0.4, free)); }
   }
-  /** standing in the shallows of a ford */
+  /** standing in water: men can wade any river, vehicles only a ford */
   wading(x: number, z: number) { return !!this.map.rivers && this.ground(x, z) < WATER - 0.05; }
+  /** how many metres longer a straight walk feels because of the water in it, which is slow and dangerous */
+  private toll(ax: number, az: number, bx: number, bz: number) {
+    if (!this.map.rivers) return 0; const W = this.wet()!, l = Math.hypot(bx - ax, bz - az), n = Math.ceil(l); let wet = 0; for (let k = 0; k < n; k++) { const u = (k + 0.5) / n; wet += W[this.cellOf(lerp(ax, bx, u), lerp(az, bz, u))]; } return n ? wet * l / n * WET : 0;
+  }
   inWood(x: number, z: number) { return this.plants(x, z) === 2; }
   onBridge(x: number, z: number) { return !!this.map.bridges && this.deck(x, z) > -1; }
   private deck(x: number, z: number) { // the height of a bridge here, or -Infinity
@@ -196,8 +214,8 @@ export class World {
   }
   /** which way the ground faces */
   normal(x: number, z: number): Vec3 { const a = this.ground(x - 1, z) - this.ground(x + 1, z), b = this.ground(x, z - 1) - this.ground(x, z + 1), l = Math.hypot(a, 2, b); return { x: a / l, y: 2 / l, z: b / l }; }
-  /** walking speed in a direction (a unit vector): slower uphill, a touch faster down, slow through water */
-  climb(x: number, z: number, dx: number, dz: number) { return this.map.hills ? clamp(1 - 0.9 * (this.ground(x + dx, z + dz) - this.ground(x, z)), 0.6, 1.1) * (this.wading(x, z) ? 0.6 : 1) : 1; }
+  /** walking speed in a direction (a unit vector): slower uphill, a touch faster down, slow through water, and slower the deeper it is */
+  climb(x: number, z: number, dx: number, dz: number) { return this.map.hills ? clamp(1 - 0.9 * (this.ground(x + dx, z + dz) - this.ground(x, z)), 0.6, 1.1) * (this.wading(x, z) ? clamp(0.75 - 0.35 * (WATER - this.ground(x, z)), 0.4, 0.6) : 1) : 1; }
   /** Can something `ha` above the ground see something `hb` above it? Infinity: hidden by a hill or a wall. Otherwise the metres that tall grass and trees add to the distance. */
   sight(ax: number, az: number, bx: number, bz: number, ha = 1.6, hb = 1.2) {
     this.sights++; const ya = this.ground(ax, az) + ha, yb = this.ground(bx, bz) + hb, d = Math.hypot(bx - ax, bz - az);
@@ -234,7 +252,10 @@ export class World {
         if (m === l) e.x -= l; else if (m === rr) e.x += rr; else if (m === u) e.z -= u; else e.z += d;
       }
     }
-    for (let k = 0; k < 2 && this.ter.deep; k++) { // back to the bank, or out from under the trees
+    if (r <= 1.15) for (const [a, b, c, d] of this.rails) { // a bridge's side keeps you on it, or off it
+      const ux = c - a, uz = d - b, l2 = ux * ux + uz * uz, t = ((e.x - a) * ux + (e.z - b) * uz) / l2; if (t < 0 || t > 1) continue; const l = Math.sqrt(l2), s = ((e.x - a) * uz - (e.z - b) * ux) / l; if (Math.abs(s) >= r) continue; const go = (s < 0 ? -r : r) - s; e.x += uz / l * go; e.z -= ux / l * go;
+    }
+    for (let k = 0; k < 2 && this.ter.tanks && r > 1.15; k++) { // back to the bank, or out from under the trees
       const s = r - this.room(e.x, e.z, r); if (s <= 0) break; const gx = this.room(e.x + 0.5, e.z, r) - this.room(e.x - 0.5, e.z, r), gz = this.room(e.x, e.z + 0.5, r) - this.room(e.x, e.z - 0.5, r), l = Math.hypot(gx, gz); if (l < 1e-6) break; e.x += gx / l * s; e.z += gz / l * s;
     }
     e.x = clamp(e.x, -this.hx + 1, this.hx - 1); e.z = clamp(e.z, -this.hz + 1, this.hz - 1);
@@ -275,9 +296,15 @@ export class World {
   private grid(gap: number) {
     let b = this.grids.get(gap); if (b) return b; b = new Uint8Array(this.gw * this.gh); this.grids.set(gap, b); const { gw, gh, hx, hz } = this;
     for (const o of this.obs) if (!o.broken) for (let j = Math.max(0, Math.floor((o.z0 - gap + hz) / CELL)); j < gh && (j + 0.5) * CELL - hz < o.z1 + gap; j++) for (let i = Math.max(0, Math.floor((o.x0 - gap + hx) / CELL)); i < gw && (i + 0.5) * CELL - hx < o.x1 + gap; i++) if ((i + 0.5) * CELL - hx > o.x0 - gap && (j + 0.5) * CELL - hz > o.z0 - gap) b[i + j * gw] = 1;
-    if (this.ter.deep) for (let j = 0, c = 0; j < gh; j++) for (let i = 0; i < gw; i++, c++) if (this.room((i + 0.5) * CELL - hx, (j + 0.5) * CELL - hz, gap) < gap) b[c] = 1;
+    if (gap <= 1.15) { for (const r of this.rails) for (let j = 0, c = 0; j < gh; j++) for (let i = 0; i < gw; i++, c++) { const x = (i + 0.5) * CELL - hx, z = (j + 0.5) * CELL - hz; if (x > Math.min(r[0], r[2]) - 2 && x < Math.max(r[0], r[2]) + 2 && toLine(x, z, r[0], r[1], r[2], r[3]) < 1.01) b[c] = 1; } }
+    else if (this.ter.tanks) for (let j = 0, c = 0; j < gh; j++) for (let i = 0; i < gw; i++, c++) if (this.room((i + 0.5) * CELL - hx, (j + 0.5) * CELL - hz, gap) < gap) b[c] = 1;
     if (gap > 1) for (const H of this.houses) if (this.roofUp(H)) for (let j = Math.floor((H.z0 + hz) / CELL); j * CELL - hz < H.z1; j++) for (let i = Math.floor((H.x0 + hx) / CELL); i * CELL - hx < H.x1; i++) b[i + j * gw] = 1; // no parking in the parlour
     return b;
+  }
+  /** which cells of the path grid are under water */
+  private wetCells: Uint8Array | null = null;
+  private wet() {
+    if (!this.map.rivers) return null; if (!this.wetCells) { this.wetCells = new Uint8Array(this.gw * this.gh); for (let c = 0; c < this.wetCells.length; c++) { const p = this.cellPt(c); if (this.wading(p.x, p.z)) this.wetCells[c] = 1; } } return this.wetCells;
   }
   /** the nearest free cell, if possible one that can be reached from the point without crossing a wall */
   private freeNear(x: number, z: number, blk: Uint8Array, r: number) {
@@ -298,8 +325,8 @@ export class World {
   }
   private search(sx: number, sz: number, tx: number, tz: number, r: number): Vec2[] {
     const line = r < 1 ? 0.8 : r + 0.05, blk = this.grid(r < 1 ? 0.9 : r + 0.1);
-    if (this.clearPath(sx, sz, tx, tz, line)) return [{ x: tx, z: tz }];
-    const { gw, gh, g: gS, from, stamp } = this;
+    if (this.clearPath(sx, sz, tx, tz, line) && !this.toll(sx, sz, tx, tz)) return [{ x: tx, z: tz }];
+    const { gw, gh, g: gS, from, stamp } = this, wet = this.wet();
     const s = this.freeNear(sx, sz, blk, r), t = this.freeNear(tx, tz, blk, r), N = ++this.stampN;
     const heap: [number, number][] = [];
     const push = (f: number, c: number) => { heap.push([f, c]); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
@@ -319,15 +346,17 @@ export class World {
         if (!di && !dj) continue; const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= gw || j >= gh) continue;
         const nc = i + j * gw; if (blk[nc]) continue;
         if (di && dj && (blk[ci + di + cj * gw] || blk[ci + (cj + dj) * gw])) continue;
-        const g = gS[c] + (di && dj ? 2.83 : 2);
+        const g = gS[c] + (di && dj ? 2.83 : 2) * (wet?.[nc] ? 1 + WET : 1);
         if (stamp[nc] !== N || g < gS[nc] - 0.001) { // the margin matters: gS is rounded, and without it equal routes are queued over and over
           stamp[nc] = N; gS[nc] = g; from[nc] = c; push(g + h(nc), nc); }
       }
     }
     const end = found ? t : near, ep = this.cellPt(end), pts: Vec2[] = []; for (let c = end; c !== -1; c = from[c]) pts.push(this.cellPt(c));
-    pts.reverse(); if (this.clearPath(ep.x, ep.z, tx, tz, line)) pts.push({ x: tx, z: tz });
-    const out: Vec2[] = []; let cur: Vec2 = { x: sx, z: sz }, i = 0;
-    while (i < pts.length) { let j = pts.length - 1; while (j > i && !this.clearPath(cur.x, cur.z, pts[j].x, pts[j].z, line)) j--; out.push(pts[j]); cur = pts[j]; i = j + 1; }
+    pts.reverse(); const cost = pts.map(p => gS[this.cellOf(p.x, p.z)]); if (this.clearPath(ep.x, ep.z, tx, tz, line)) { pts.push({ x: tx, z: tz }); cost.push(gS[end] + Math.hypot(tx - ep.x, tz - ep.z) + this.toll(ep.x, ep.z, tx, tz)); }
+    const out: Vec2[] = []; let cur: Vec2 = { x: sx, z: sz }, i = 0, spent = 0;
+    // cut corners wherever the way is clear, but never through more water than the route itself
+    const short = (p: Vec2, way: number) => { if (!this.clearPath(cur.x, cur.z, p.x, p.z, line)) return false; const t = this.toll(cur.x, cur.z, p.x, p.z); return !t || t + Math.hypot(p.x - cur.x, p.z - cur.z) < way + 3; };
+    while (i < pts.length) { let j = pts.length - 1; while (j > i && !short(pts[j], cost[j] - spent)) j--; out.push(pts[j]); cur = pts[j]; spent = cost[j]; i = j + 1; }
     return out;
   }
 }

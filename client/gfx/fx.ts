@@ -1,7 +1,7 @@
 // Short-lived effects: tracers, muzzle flashes, dust, shells, explosions, fires, rockets, order markers.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { lerp, STRIKE, TAU, type Team } from '../../shared/defs.ts';
+import { lerp, STRIKE, SUPPLY, TAU, type Team } from '../../shared/defs.ts';
 import type { Vec2, Vec3, World } from '../../shared/world.ts';
 import { canvasTexture } from './scenery.ts';
 
@@ -90,6 +90,12 @@ export class Fx {
   private strip(m: THREE.Mesh, x: number, z: number, dir: number) {
     const p = m.geometry.attributes.position, sx = Math.sin(dir), cx = Math.cos(dir); let i = 0;
     for (let a = 0; a <= 16; a++) for (let b = 0; b <= 4; b++) { const f = (a / 16 - 0.5) * STRIKE.len, s = (b / 4 - 0.5) * STRIKE.wid, px = x + sx * f + cx * s, pz = z + cx * f - sx * s; p.setXYZ(i++, px, this.y(px, pz) + 0.3, pz); } p.needsUpdate = true;
+  }
+  private ring: THREE.LineLoop | null = null;
+  /** the circle a supply truck helps in, lying on the ground */
+  aura(at: { x: number; z: number; team: Team } | undefined) {
+    const N = 72; if (!this.ring) { this.ring = new THREE.LineLoop(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3)), new THREE.LineBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.8, toneMapped: false })); this.ring.frustumCulled = false; this.scene.add(this.ring); }
+    this.ring.visible = !!at; if (!at) return; const p = this.ring.geometry.attributes.position; for (let i = 0; i < N; i++) { const a = i / N * TAU, x = at.x + Math.sin(a) * SUPPLY.near, z = at.z + Math.cos(a) * SUPPLY.near; p.setXYZ(i, x, this.y(x, z) + 0.4, z); } p.needsUpdate = true;
   }
   private arrow: THREE.Mesh;
   /** where an airstrike would land, while the commander aims it, with an arrow the way the planes will fly */

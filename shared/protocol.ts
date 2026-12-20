@@ -1,13 +1,13 @@
 // Everything that crosses the network. Clients send small JSON messages, which parseClient() checks field by field;
 // nothing a client sends is trusted or passed on unchecked. The server answers with JSON, plus a compact binary
 // snapshot of the battlefield 20 times a second.
-import { clamp, SQUAD_KEYS, STYLE_CHOICES, TICKET_OPTIONS, WEAPON_KEYS, wrapA, type Difficulty, type StyleChoice, type SquadType, type Team, type WeaponKey } from './defs.ts';
+import { clamp, PINGS, SQUAD_KEYS, STYLE_CHOICES, TICKET_OPTIONS, WEAPON_KEYS, wrapA, type Difficulty, type PingKind, type StyleChoice, type SquadType, type Team, type WeaponKey } from './defs.ts';
 import { MAP_KEYS, type MapKey } from './maps.ts';
 import { BTN_ALL, type Cmd, type Ctl } from './control.ts';
 import type { Summary } from './probe.ts';
 import type { Vec2, Vec3 } from './world.ts';
 
-export const PROTOCOL = 11;
+export const PROTOCOL = 12;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -22,7 +22,7 @@ export type ClientMsg =
   | { t: 'chat'; text: string } | { t: 'loaded' } | { t: 'ping'; n: number } | { t: 'leave' }
   | { t: 'in'; rt: number; c: Cmd[] }
   | { t: 'order'; ids: number[]; k: 'move' | 'amove' | 'stop' | 'retreat'; x: number; z: number; target: number; q: boolean; /** which way to face on arrival */ face?: number | null }
-  | { t: 'build'; type: SquadType } | { t: 'cancel'; i: number } | { t: 'reinf'; ids: number[] } | { t: 'mark'; x: number; z: number } | { t: 'strike'; x: number; z: number; dir: number }
+  | { t: 'build'; type: SquadType } | { t: 'cancel'; i: number } | { t: 'reinf'; ids: number[] } | { t: 'mark'; x: number; z: number; c: PingKind } | { t: 'strike'; x: number; z: number; dir: number }
   | { t: 'view' } | { t: 'debug'; k: DebugKey }
   /** every 5 s of a match, for the performance log: how this page is doing. gpu: ms a frame, -1 if the browser won't say */
   | { t: 'perf'; view: 'cmd' | 'field' | 'spec'; parts: Partial<Record<PerfPart, Summary>>; gpu: number; calls: number; tris: number; heapMB: number; ping: number }
@@ -63,7 +63,7 @@ export function parseClient(raw: string): ClientMsg | null {
       case 'build': return { t: 'build', type: oneOf(m.type, SQUAD_KEYS) };
       case 'cancel': return { t: 'cancel', i: int(m.i, 0, 4) };
       case 'reinf': return { t: 'reinf', ids: ids(m.ids) };
-      case 'mark': return { t: 'mark', x: num(m.x, -1e3, 1e3), z: num(m.z, -1e3, 1e3) };
+      case 'mark': return { t: 'mark', x: num(m.x, -1e3, 1e3), z: num(m.z, -1e3, 1e3), c: oneOf(m.c, Object.keys(PINGS) as PingKind[]) };
       case 'strike': return { t: 'strike', x: num(m.x, -1e3, 1e3), z: num(m.z, -1e3, 1e3), dir: wrapA(num(m.dir, -10, 10)) };
       case 'debug': return { t: 'debug', k: oneOf(m.k, ['ally', 'foe', 'reveal', 'freeze', 'enemy'] as const) };
       case 'perf': {
@@ -97,7 +97,7 @@ export type ServerMsg =
 /** things that happen at a moment; `player` / `team` limit who may hear of them */
 export type GameEvent =
   | { e: 'shot'; src: number; a: Vec3; b: Vec3; team: Team; big: boolean; hit: boolean; dust: boolean }
-  | { e: 'shell'; src: number; a: Vec2; b: Vec2; T: number; apex: number; team: Team }
+  | { e: 'shell'; w: 'mortar' | 'grenade'; src: number; a: Vec2; b: Vec2; T: number; apex: number; team: Team }
   | { e: 'proj'; id: number; src: number; a: Vec3; d: Vec3; v: number; team: Team; w: WeaponKey }
   | { e: 'boom'; x: number; z: number; k: number; fire: boolean; /** the projectile that ends here */ id?: number }
   /** an airstrike was called: bombs fall in T seconds, flying towards `dir` */
@@ -106,24 +106,25 @@ export type GameEvent =
   | { e: 'hurt'; player: number; d: number; x: number; z: number }
   | { e: 'hit'; player: number; kill: boolean }
   /** `spot`: an officer pointing something out to the commander, rather than the commander to the officers */
-  | { e: 'mark'; x: number; z: number; name: string; color: number; team: Team; spot: boolean; /** what was spotted, or '' for open ground */ what: string };
+  | { e: 'mark'; x: number; z: number; name: string; c: PingKind; team: Team; spot: boolean; /** what was spotted, or '' for open ground */ what: string };
 
 export interface SquadInfo {
   id: number; type: SquadType; n: number; hp: number; x: number; z: number; o: string; path: number[]; q: number[]; nq: number;
   supp: boolean; pin: boolean; setup: boolean; moving: boolean; cov: string; rep: boolean; lead: number; hq: boolean;
+  /** getting men back at HQ: how far along the next one is (0 to 1), or -1 */ fill: number; /** near a supply truck */ fast: boolean;
 }
 export interface SelfInfo {
-  ent: number; hp: number; dead: boolean; wait: number; ep: number; seq: number; c: Ctl; supp: boolean; pin: boolean; cov: string; hq: boolean; rep: boolean;
+  ent: number; hp: number; dead: boolean; wait: number; ep: number; seq: number; c: Ctl; supp: boolean; pin: boolean; cov: string; hq: boolean; rep: boolean; /** near a supply truck */ fast: boolean;
   sq: { type: SquadType; n: number; lead: boolean; state: 'hold' | 'follow' | 'fight'; hp: number[] } | null; near: SquadType | null;
 }
 /** refreshed a few times a second rather than in every snapshot */
 export interface SlowInfo {
   points: { own: -1 | Team; prog: number; con: boolean }[];
-  /** the commander's latest ping, while it lasts */ ping: { x: number; z: number; color: number } | null;
+  /** the commander's latest ping of each color, while it lasts */ pings: { x: number; z: number; c: PingKind }[];
   /** a cheat: fog of war switched off */ reveal: boolean;
   /** which walls are gone (World.broken) */ broken: string;
   mates: { id: number; ent: number; up: boolean }[];
-  cmd: { mp: number; inc: number; queue: SquadType[]; prod: number; tickets: [number, number]; /** seconds until the next airstrike */ strike: number; squads: SquadInfo[]; /** what officers have pointed out through binoculars; id: which player */ spots: { id: number; x: number; z: number; color: number; what: string }[] } | null;
+  cmd: { mp: number; inc: number; queue: SquadType[]; prod: number; tickets: [number, number]; /** seconds until the next airstrike */ strike: number; squads: SquadInfo[]; /** what officers have pointed out through binoculars; id: which player */ spots: { id: number; x: number; z: number; c: PingKind; what: string }[] } | null;
 }
 export interface SnapHead { T: number; view: 'cmd' | 'field' | 'spec'; team: Team; me: SelfInfo | null; slow?: SlowInfo; ev: GameEvent[] }
 export interface Ent {

@@ -1,5 +1,5 @@
 // The commander's top-down view: selecting squads, giving orders, building, the minimap. Also used by spectators, without the orders.
-import { clamp, COLORS, DIFFICULTY, POP, SQUAD_KEYS, STRIKE, TAU, TEAMS, TYPES, WEAP, type SquadType, type Team } from '../shared/defs.ts';
+import { clamp, DIFFICULTY, PINGS, POP, SQUAD_KEYS, STRIKE, TAU, TEAMS, TYPES, WEAP, type SquadType, type Team } from '../shared/defs.ts';
 import type { Ent, SquadInfo } from '../shared/protocol.ts';
 import type { World } from '../shared/world.ts';
 import type { Match } from './match.ts';
@@ -7,7 +7,7 @@ import { $, el, show, text } from './ui.ts';
 
 const WP: Record<string, [number, number, number]> = { move: [0.6, 1, 0.55], amove: [1, 0.62, 0.3], attack: [1, 0.35, 0.3], retreat: [1, 0.9, 0.35] };
 export const hpColor = (f: number) => (f > 0.6 ? '#7fd16b' : f > 0.3 ? '#e8c14a' : '#e8604a');
-const COVER: Record<string, string> = { house: 'In a building', grass: 'Tall grass cover', wood: 'Cover of the woods', wall: 'Wall cover', vehicle: 'Vehicle cover' };
+const COVER: Record<string, string> = { house: 'In a building', grass: 'Tall grass cover', wood: 'Cover of the woods', wall: 'Wall cover', vehicle: 'Vehicle cover', water: 'In water: exposed' };
 
 export function drawMap(g: CanvasRenderingContext2D, world: World, ground: HTMLCanvasElement, over: HTMLCanvasElement | null, fog: HTMLCanvasElement | null = null) {
   const W = g.canvas.width, H = g.canvas.height, sx = W / world.map.w, sz = H / world.map.h; g.drawImage(ground, 0, 0, W, H); if (over) g.drawImage(over, 0, 0, W, H);
@@ -18,7 +18,7 @@ export function drawMap(g: CanvasRenderingContext2D, world: World, ground: HTMLC
 }
 
 export class Command {
-  sel = new Set<number>(); private m: Match; private pending: 'move' | 'amove' | 'mark' | 'strike' | null = null; /** The airstrike being aimed: click the spot, point the mouse, click again; or press, drag and let go. `held`: the button is still down; `turned`: a direction was dragged */ private drop: { x: number; z: number; dir: number; held: boolean; turned: boolean } | null = null; /** an HMG being placed: press at the spot, drag for the direction, let go to send it */ private place: { x: number; z: number; face: number | null; q: boolean } | null = null; private paper: HTMLCanvasElement | null = null; private chained = false; private drag: { x0: number; y0: number; x: number; y: number; add: boolean; pan: boolean } | null = null; private mouse = { x: 0, y: 0, in: false };
+  sel = new Set<number>(); private m: Match; private pending: 'move' | 'amove' | 'green' | 'red' | 'strike' | null = null; /** The airstrike being aimed: click the spot, point the mouse, click again; or press, drag and let go. `held`: the button is still down; `turned`: a direction was dragged */ private drop: { x: number; z: number; dir: number; held: boolean; turned: boolean } | null = null; /** an HMG being placed: press at the spot, drag for the direction, let go to send it */ private place: { x: number; z: number; face: number | null; q: boolean } | null = null; private paper: HTMLCanvasElement | null = null; private chained = false; private drag: { x0: number; y0: number; x: number; y: number; add: boolean; pan: boolean } | null = null; private mouse = { x: 0, y: 0, in: false };
   private ac = new AbortController(); private cards = new Map<number, HTMLElement>(); private queueKey = '';
 
   constructor(m: Match) {
@@ -44,17 +44,17 @@ export class Command {
   }
   private aimAt(k: 'move' | 'amove', px: number, py: number, queued: boolean, attack: boolean) { const foe = attack ? this.manAt(px, py, e => e.team !== this.m.team) : null, g = this.m.stage.groundAt(px, py); if (foe) this.send(k, foe.x, foe.z, foe.sq, queued); else if (g) this.send(k, g.x, g.z, 0, queued); }
   cmd(c: string) {
-    if (!this.canOrder) return; if (c === 'mark' || c === 'strike') { if (c === 'mark' || this.ready) this.setPending(c); return; } if (!this.sel.size) return;
+    if (!this.canOrder) return; if (c === 'red' || c === 'green' || c === 'strike') { if (c !== 'strike' || this.ready) this.setPending(c); return; } if (!this.sel.size) return;
     if (c === 'move' || c === 'amove') this.setPending(c); else if (c === 'stop' || c === 'retreat') this.send(c); else if (c === 'reinf') this.m.net.send({ t: 'reinf', ids: [...this.sel] });
   }
   private get ready() { const c = this.m.slow?.cmd; return !!c && c.strike <= 0 && c.mp >= STRIKE.cost; }
-  private setPending(p: Command['pending']) { this.pending = p; this.chained = false; this.drop = null; if (p !== 'strike') this.m.stage.fx.aimStrike(null); show('hint', !!p); if (p) text('hint', p === 'strike' ? `Airstrike: click where it should hit, then point the mouse where the planes should fly and click again · ${STRIKE.cost} MP · Esc cancels` : p === 'mark' ? 'Ping: click where to attack. Your officers get a compass pointing there · Esc cancels' : `${p === 'amove' ? 'Attack-move: click a spot or an enemy' : 'Move: click a spot'} · hold Shift to queue waypoints · Esc cancels`); }
+  private setPending(p: Command['pending']) { this.pending = p; this.chained = false; this.drop = null; if (p !== 'strike') this.m.stage.fx.aimStrike(null); show('hint', !!p); if (p) text('hint', p === 'strike' ? `Airstrike: click where it should hit, then point the mouse where the planes should fly and click again · ${STRIKE.cost} MP · Esc cancels` : p === 'red' || p === 'green' ? `${p === 'red' ? 'Red' : 'Green'} ping: click a spot. Your officers get a ${p} compass pointing there · Esc cancels` : `${p === 'amove' ? 'Attack-move: click a spot or an enemy' : 'Move: click a spot'} · hold Shift to queue waypoints · Esc cancels`); }
   /** the fan of the HMG being placed, once there is a direction */
   get plan() { const p = this.place; return p && p.face !== null && this.canOrder ? { x: p.x, z: p.z, tyaw: p.face, team: this.m.team } : null; }
   cancel() { if (this.place) { this.place = null; return true; } if (this.pending || this.sel.size) { this.setPending(null); this.sel.clear(); return true; } return false; }
   shiftUp() { if (this.chained) this.setPending(null); }
   key(code: string) {
-    const map: Record<string, string> = { KeyM: 'move', KeyA: 'amove', KeyS: 'stop', KeyR: 'retreat', KeyF: 'reinf', KeyG: 'mark', KeyH: 'strike' }; if (map[code]) this.cmd(map[code]);
+    const map: Record<string, string> = { KeyM: 'move', KeyA: 'amove', KeyS: 'stop', KeyR: 'retreat', KeyF: 'reinf', KeyG: 'green', KeyT: 'red', KeyH: 'strike' }; if (map[code]) this.cmd(map[code]);
     const n = code.startsWith('Digit') ? Number(code[5]) - 1 : -1; if (n >= 0 && n < SQUAD_KEYS.length && this.canOrder) this.m.net.send({ t: 'build', type: SQUAD_KEYS[n] }); if (code === 'Space') { const q = this.squads().find(s => this.sel.has(s.id)); if (q) this.centre(q); }
   }
 
@@ -66,7 +66,7 @@ export class Command {
     if (e.button === 2) { this.setPending(null); this.place = null; const g = this.m.stage.groundAt(x, y);
       if (g && this.canOrder && this.squads().some(q => q.type === 'hmg' && this.sel.has(q.id)) && !this.manAt(x, y, s => s.team !== this.m.team)) this.place = { x: g.x, z: g.z, face: null, q: e.shiftKey }; else this.aimAt('move', x, y, e.shiftKey, true); return; } if (e.button !== 0) return;
     if (this.pending === 'strike') { if (this.drop) { this.bomb(); return; } const g = this.m.stage.groundAt(x, y); if (g) this.drop = { x: g.x, z: g.z, dir: this.bearing(g), held: true, turned: false }; return; }
-    if (this.pending === 'mark') { const g = this.m.stage.groundAt(x, y); if (g && this.canOrder) this.m.net.send({ t: 'mark', ...g }); this.setPending(null); return; }
+    if (this.pending === 'red' || this.pending === 'green') { const g = this.m.stage.groundAt(x, y); if (g && this.canOrder) this.m.net.send({ t: 'mark', ...g, c: this.pending }); this.setPending(null); return; }
     if (this.pending) { this.aimAt(this.pending, x, y, e.shiftKey, this.pending === 'amove'); if (e.shiftKey) this.chained = true; else this.setPending(null); return; } this.drag = { x0: x, y0: y, x, y, add: e.shiftKey, pan: false };
   }
   private bomb() { const d = this.drop!; if (this.canOrder) this.m.net.send({ t: 'strike', x: d.x, z: d.z, dir: d.dir }); this.setPending(null); }
@@ -98,7 +98,7 @@ export class Command {
     const c = this.m.slow?.cmd; if (!c) return; const sq = c.squads, t = this.m.team, spec = this.m.view === 'spec'; for (const id of this.sel) { const q = sq.find(s => s.id === id); if (!q || q.lead >= 0) this.sel.delete(id); }
     show('ecoMp', !spec); show('ecoPop', !spec); text('mp', String(c.mp)); text('inc', `+${c.inc}/min`); text('pop', `${sq.length + c.queue.length} / ${POP}`); text('sec', `${this.m.slow!.points.filter(p => p.own === t).length} / ${this.m.world.map.points.length}`);
     for (const i of [0, 1] as Team[]) { const side = (i ? 1 - t : t) as Team, n = c.tickets[side]; text(`tk${i}`, String(Math.ceil(n))); text(`tn${i}`, spec ? TEAMS[side].name : i ? 'ENEMY' : 'YOU'); $(`tb${i}`).style.width = `${n / this.m.room.tickets * 100}%`; $(`tb${i}`).style.background = TEAMS[side].css; }
-    $('build').querySelectorAll('button').forEach(b => { b.disabled = c.mp < TYPES[b.dataset.b as SquadType].cost; }); const any = this.sel.size > 0; $('cmds').querySelectorAll('button').forEach(b => { b.disabled = b.dataset.c === 'strike' ? !this.ready : b.dataset.c !== 'mark' && (!any || (b.dataset.c === 'reinf' && !sq.some(q => this.sel.has(q.id) && q.hq && q.n < TYPES[q.type].men))); });
+    $('build').querySelectorAll('button').forEach(b => { b.disabled = c.mp < TYPES[b.dataset.b as SquadType].cost; }); const any = this.sel.size > 0; $('cmds').querySelectorAll('button').forEach(b => { b.disabled = b.dataset.c === 'strike' ? !this.ready : b.dataset.c !== 'red' && b.dataset.c !== 'green' && (!any || (b.dataset.c === 'reinf' && !sq.some(q => this.sel.has(q.id) && (q.hq || q.o === 'retreat') && q.fill < 0 && q.n < TYPES[q.type].men))); });
     const key = c.queue.join(); if (key !== this.queueKey) { this.queueKey = key; $('queue').replaceChildren(...(c.queue.length ? c.queue.map((q, i) => el('div', { class: 'q', title: 'Click to cancel (refund)', data: { i: String(i) } }, TYPES[q].short, el('i'))) : [el('span', { class: 'dim' }, 'Queue empty — 1 to 7 builds')])); } const bar = $('queue').querySelector('i'); if (bar) bar.style.width = `${c.prod * 100}%`;
     text('strikecd', c.strike > 0 ? `${c.strike} s` : `${STRIKE.cost} MP · H`); this.hudCards(sq, spec); this.minimap();
   }
@@ -107,15 +107,16 @@ export class Command {
     for (const q of sq) {
       let e = this.cards.get(q.id); if (!e) { e = el('div', { class: 'card', data: { id: String(q.id) } }, el('div', { class: 'n' }), el('div', { class: 'hb' }, el('i')), el('div', { class: 'st' })); this.cards.set(q.id, e); $('cards').append(e); }
       const T = TYPES[q.type], lead = this.m.player(q.lead), [n, hb, st] = [...e.children] as HTMLElement[], b = hb.firstChild as HTMLElement; e.classList.toggle('sel', this.sel.has(q.id)); e.classList.toggle('led', q.lead >= 0); n.textContent = `${T.name} ${q.n}/${T.men}`; b.style.width = `${q.hp * 100}%`; b.style.background = hpColor(q.hp); st.classList.toggle('sup', q.supp);
-      st.textContent = [q.lead >= 0 ? `Led by ${lead?.name ?? 'an officer'}` : q.o === 'retreat' ? 'Retreating' : q.moving ? 'Moving' : q.o === 'attack' ? 'Attacking' : '', q.pin ? 'Pinned' : q.supp && 'Suppressed', q.rep && 'Repairing', COVER[q.cov], T.heavy && WEAP[T.heavy].setup && !q.moving && (q.setup ? 'Set up' : 'Setting up…'), q.nq && `+${q.nq} queued`].filter(Boolean).join(' · ');
+      st.textContent = [q.lead >= 0 ? `Led by ${lead?.name ?? 'an officer'}` : q.o === 'retreat' ? 'Retreating' : q.moving ? 'Moving' : q.o === 'attack' ? 'Attacking' : '', q.pin ? 'Pinned' : q.supp && 'Suppressed', q.fill >= 0 && (q.hq ? `Reinforcing ${Math.round(q.fill * 100)}%` : 'Will reinforce at HQ'), q.rep && 'Repairing', q.fast && 'Supplied', COVER[q.cov], T.heavy && WEAP[T.heavy].setup && !q.moving && (q.setup ? 'Set up' : 'Setting up…'), q.nq && `+${q.nq} queued`].filter(Boolean).join(' · ');
     }
     show('nosquads', !sq.length); text('nosquads', spec ? `Spectating · computer difficulty: ${DIFFICULTY[this.m.room.difficulty].name}` : 'No squads in the field. Build one at HQ →');
   }
   private minimap() {
     const g = $<HTMLCanvasElement>('mini').getContext('2d')!, m = this.m, { X, Z } = drawMap(g, m.world, (this.paper ??= m.stage.scenery.paper()), m.stage.scenery.territory, m.stage.scenery.fogOn ? m.stage.scenery.fog : null); m.world.map.points.forEach((p, i) => { const own = m.slow!.points[i].own; g.fillStyle = own < 0 ? '#eee' : TEAMS[own].css; g.beginPath(); g.arc(X(p.x), Z(p.z), p.vp ? 5 : 4, 0, TAU); g.fill(); g.strokeStyle = p.vp ? '#ffd24a' : '#222'; g.lineWidth = 1.5; g.stroke(); });
     for (const e of m.ents) if (e.alive) { g.fillStyle = e.officer || e.player ? '#ffd24a' : this.sel.has(e.sq) ? '#9cff8a' : TEAMS[e.team].css; g.fillRect(X(e.x) - 1.5, Z(e.z) - 1.5, 3, 3); }
-    const pg = m.slow!.ping; if (pg) { g.strokeStyle = COLORS[pg.color]; g.lineWidth = 2; for (const r of [3, 7]) { g.beginPath(); g.arc(X(pg.x), Z(pg.z), r, 0, TAU); g.stroke(); } }
-    for (const p of m.slow!.cmd?.spots ?? []) { const x = X(p.x), z = Z(p.z); g.fillStyle = COLORS[p.color]; g.strokeStyle = '#000'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, z); g.lineTo(x - 5, z - 9); g.lineTo(x + 5, z - 9); g.closePath(); g.stroke(); g.fill(); }
+    for (const e of m.ents) if (e.alive && e.w === 'truck') { g.strokeStyle = '#000'; g.fillStyle = '#ffd24a'; g.lineWidth = 1.5; g.fillRect(X(e.x) - 4, Z(e.z) - 3, 8, 6); g.strokeRect(X(e.x) - 4, Z(e.z) - 3, 8, 6); }
+    for (const pg of m.slow!.pings) { g.strokeStyle = PINGS[pg.c]; g.lineWidth = 2; for (const r of [3, 7]) { g.beginPath(); g.arc(X(pg.x), Z(pg.z), r, 0, TAU); g.stroke(); } }
+    for (const p of m.slow!.cmd?.spots ?? []) { const x = X(p.x), z = Z(p.z); g.fillStyle = PINGS[p.c]; g.strokeStyle = '#000'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, z); g.lineTo(x - 5, z - 9); g.lineTo(x + 5, z - 9); g.closePath(); g.stroke(); g.fill(); }
     const c = [[0, 0], [innerWidth, 0], [innerWidth, innerHeight], [0, innerHeight]].map(([x, y]) => m.stage.groundAt(x, y)); if (c.every(Boolean)) { g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 1; g.beginPath(); for (const p of c) g.lineTo(X(p!.x), Z(p!.z)); g.closePath(); g.stroke(); }
   }
 }

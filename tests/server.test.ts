@@ -93,9 +93,9 @@ test('a match: the officer walks, the commander gives orders, and neither can do
 });
 test('an officer pings what the binoculars see, for the commander only', async () => {
   const h = await host(), [a, b] = await join2(h); await startMatch(a, b); const me = [...h.room.game!.players.values()].find(p => p.id === b.me.id)!, g = h.room.game!, x = me.ent!.x + 100, marks = (q: typeof a) => q.snap!.head.slow?.cmd?.spots ?? [];
-  b.send({ t: 'mark', x, z: 5 }); const n = b.snaps; await b.until(() => b.snaps > n + 8, 'time to arrive'); assert.equal(g.teams[0].spots.size, 0, 'not without binoculars');
-  me.c.wpn = 'binoc'; b.send({ t: 'mark', x: me.ent!.x + 300, z: 5 }); b.send({ t: 'mark', x, z: 5 }); const s = await a.until(() => marks(a)[0], 'ping'); assert.equal(s.id, b.me.id); assert.ok(Math.abs(s.x - x) < 0.1); assert.equal(g.teams[0].ping, null, 'the commander\'s own ping is left alone');
-  assert.equal(b.snap!.head.slow?.cmd ?? null, null); g.teams[0].spots.get(b.me.id)!.until = g.t; await a.until(() => a.snap!.head.slow && !marks(a).length, 'ping fades'); await h.close();
+  b.send({ t: 'mark', x, z: 5, c: 'red' }); const n = b.snaps; await b.until(() => b.snaps > n + 8, 'time to arrive'); assert.equal(g.teams[0].spots.size, 0, 'not without binoculars');
+  me.c.wpn = 'binoc'; b.send({ t: 'mark', x: me.ent!.x + 300, z: 5, c: 'red' }); b.send({ t: 'mark', x, z: 5, c: 'red' }); const s = await a.until(() => marks(a)[0], 'ping'); assert.equal(s.id, b.me.id); assert.ok(Math.abs(s.x - x) < 0.1); assert.deepEqual(g.teams[0].pings, {}, 'the commander\'s own ping is left alone');
+  assert.equal(b.snap!.head.slow?.cmd ?? null, null); g.teams[0].spots.get(b.me.id + 'red')!.until = g.t; await a.until(() => a.snap!.head.slow && !marks(a).length, 'ping fades'); await h.close();
 });
 test('refreshing mid-match gets your place back; the squad carries on; a second tab takes over cleanly', async () => {
   const h = await host(), [a, b] = await join2(h); await startMatch(a, b); const id = b.me.id, token = b.token;
