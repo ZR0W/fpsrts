@@ -61,7 +61,18 @@ class Crowd {
   flush() { for (const k of this.kinds) for (const b of k.of.values()) b.flush(); }
 }
 
-interface UnitView { g: THREE.Group; ring: THREE.Mesh; w: WeaponKey | ''; gun: THREE.Group; legs: THREE.Mesh[]; band: THREE.Mesh | null; packed: THREE.Object3D | null; setup: THREE.Object3D | null; tube: THREE.Mesh | null; driver: THREE.Group | null; turret: THREE.Group | null; wheelL: THREE.Mesh | null; hull: THREE.Mesh[]; anim: number; dead: number; fall: number; seen: number; /** height of the feet, and how fast they drop */ y: number; vy: number }
+/** How a man holds himself, as one step from standing. tilt: leaning forward (radians); lift, back: how far the whole of him moves up and back (metres);
+ *  leg, split: both legs swung back, and one more than the other; gunF, gunU: his weapon moved forward and up, staying level whatever the tilt */
+const POSE = {
+  stand: { tilt: 0, lift: 0, back: 0, leg: 0, split: 0, gunF: 0, gunU: 0 },
+  /** the crew of a gun that is set up, and men with no room to lie down */ kneel: { tilt: 0.3, lift: -0.42, back: 0.15, leg: -0.25, split: 1.35, gunF: 0.15, gunU: -0.42 },
+  /** suppressed: flat on his belly, weapon in front */ prone: { tilt: 1.5, lift: 0.1, back: 0.9, leg: 0, split: 0, gunF: 0.6, gunU: -0.98 },
+  /** pinned: curled up on his knees, face to the ground, weapon on the ground before him */ cower: { tilt: 1.2, lift: -0.08, back: 1, leg: -2.55, split: 0.1, gunF: 0.35, gunU: -1.21 },
+};
+type Pose = typeof POSE.stand;
+const POSE_KEYS = Object.keys(POSE.stand) as (keyof Pose)[];
+
+interface UnitView { /** changes smoothly towards the one he should have */ pose: Pose; g: THREE.Group; ring: THREE.Mesh; w: WeaponKey | ''; gun: THREE.Group; legs: THREE.Mesh[]; band: THREE.Mesh | null; packed: THREE.Object3D | null; setup: THREE.Object3D | null; tube: THREE.Mesh | null; driver: THREE.Group | null; turret: THREE.Group | null; wheelL: THREE.Mesh | null; hull: THREE.Mesh[]; anim: number; dead: number; fall: number; seen: number; /** height of the feet, and how fast they drop */ y: number; vy: number }
 export interface SyncOptions { field: boolean; hideId: number; driveId: number; steer: number; selected: (squad: number) => boolean; dt: number }
 
 export class Units {
@@ -71,7 +82,7 @@ export class Units {
   private view(e: Ent) {
     let v = this.views.get(e.id); if (v) return v;
     const g = new THREE.Group(); g.rotation.order = 'YXZ'; const ring = new THREE.Mesh(GEO.ring, MAT.sel), gun = new THREE.Group(); ring.visible = false;
-    v = { g, ring, w: '', gun, legs: [], band: null, packed: null, setup: null, tube: null, driver: null, turret: null, wheelL: null, hull: [], anim: 0, dead: 0, fall: e.id % 10 < 7 ? -1 : 1, seen: 0, y: 0, vy: 0 };
+    v = { pose: { ...POSE.stand }, g, ring, w: '', gun, legs: [], band: null, packed: null, setup: null, tube: null, driver: null, turret: null, wheelL: null, hull: [], anim: 0, dead: 0, fall: e.id % 10 < 7 ? -1 : 1, seen: 0, y: 0, vy: 0 };
     if (e.w === 'truck') this.truck(v, e.team); else if (e.w === 'jeepmg') this.jeep(v, e.team); else if (e.w === 'cannon') this.tank(v, e.team); else this.man(v, e);
     this.views.set(e.id, v); return v;
   }
@@ -116,6 +127,24 @@ export class Units {
     box(0.48, 0.7, 0.3, 0, 0.75, -0.42, MAT.team[t], T); put(GEO.head, 0, 1.28, -0.42, MAT.skin, T); put(GEO.helm, 0, 1.32, -0.42, MAT.dark[t], T); v.w = 'jeepmg';
   }
 
+  private poseOf(e: Ent): Pose {
+    if (!e.supp) return POSE.stand; const p = e.pin && !e.moving ? POSE.cower : POSE.prone; if (p === POSE.cower && !e.up) return p; const dx = Math.sin(e.yaw) * 0.9, dz = Math.cos(e.yaw) * 0.9, W = this.world;
+    return e.up || W.towerAt(e.x, e.z) || W.wading(e.x, e.z) || !W.clearPath(e.x - dx, e.z - dz, e.x + dx, e.z + dz, 0.1) ? POSE.kneel : p;
+  }
+  /** suppressed men crawl and pinned ones cower */
+  private stance(v: UnitView, e: Ent, y: number, dt: number) {
+    const P = v.pose, m = v.g; if (e.alive) { const to = this.poseOf(e), k = 1 - Math.exp(-9 * dt); for (const i of POSE_KEYS) P[i] += (to[i] - P[i]) * k; } if (e.moving && e.alive) v.anim += dt * (P.tilt > 0.8 ? 5.5 : 9);
+    const flat = Math.min(1, Math.max(0, (P.tilt - 0.5) / 0.9)) * Math.max(0, 1 + P.leg), step = e.moving && e.alive ? Math.sin(v.anim) : 0, shake = e.alive && P.leg < -1.5 ? Math.sin(performance.now() * 0.045 + e.id) * 0.012 : 0;
+    const fall = Math.min(1, v.dead / 0.35) ** 2, fx = Math.sin(e.yaw), fz = Math.cos(e.yaw), low = P.tilt > 0.6, slope = flat > 0 ? Math.atan2(this.world.ground(e.x + fx * 0.9, e.z + fz * 0.9) - this.world.ground(e.x - fx * 0.9, e.z - fz * 0.9), 1.8) * flat : 0;
+    const tilt = (P.tilt - slope + shake) * (1 - fall) + (low ? 1 : v.fall) * Math.PI / 2 * fall, back = P.back - flat * step * 0.07, lift = P.lift * (1 - fall) + 0.2 * fall - (slope ? Math.sin(slope) * back : 0); m.rotation.x = tilt; m.rotation.z = flat * step * 0.09;
+    const size = m.scale.x; m.position.set(e.x - fx * back * size, y + lift * size, e.z - fz * back * size);
+    const kneel = e.w === 'bazooka' && e.up && e.alive && !e.supp, walk = step * 0.55 * (1 - flat); if (kneel) m.position.y = y - 0.42;
+    v.legs.forEach((leg, i) => { const s = i ? 1 : -1, alive = 1 - fall; leg.rotation.x = kneel ? (i ? 1.3 : -1.45) : ((P.leg + s * P.split) * alive - s * walk); leg.rotation.z = flat * (s * 0.16 + step * 0.26); });
+    // the weapon stays level: take the tilt back out, and put it where the pose wants it. One that is set up doesn't move at all
+    if (kneel || P.tilt < 0.01) { v.gun.rotation.x = 0; v.gun.position.set(0, 0, 0); return; }
+    const up = e.up && !!(v.setup ?? v.tube), F = (up ? 0 : P.gunF) + back, U = (up ? 0 : P.gunU) - lift, c = Math.cos(tilt), s = Math.sin(tilt), on = 1 - fall; v.gun.rotation.x = -tilt * on; v.gun.position.set(0, (F * s + U * c) * on, (F * c - U * s) * on);
+  }
+
   sync(ents: Iterable<Ent>, o: SyncOptions) {
     this.frame++;
     for (const e of ents) {
@@ -129,8 +158,7 @@ export class Units {
         }
         if (v.turret) v.turret.visible = tank || (e.alive && e.id !== o.driveId); /* the gun would swing through the driver's view */ if (v.turret) v.turret.rotation.y = wrapA(e.tyaw - e.yaw); if (v.driver) v.driver.visible = e.alive && e.id !== o.driveId; if (v.wheelL && e.id === o.driveId) v.wheelL.rotation.z = -o.steer * 1.6;
       } else {
-        const k = Math.min(1, v.dead / 0.35) ** 2; m.rotation.x = v.fall * Math.PI / 2 * k; m.position.y = y + 0.2 * k;
-        if (e.moving && e.alive) v.anim += o.dt * 9; const a = e.moving && e.alive ? Math.sin(v.anim) * 0.55 : 0; const kneel = e.w === 'bazooka' && e.up && e.alive; v.legs[0].rotation.x = kneel ? -1.45 : a; v.legs[1].rotation.x = kneel ? 1.3 : -a; if (kneel) m.position.y = y - 0.42;
+        this.stance(v, e, y, o.dt);
         v.band!.visible = !!MAT.color[e.color]; if (v.band!.visible) v.band!.material = MAT.color[e.color];
         if (v.setup) { v.setup.visible = e.up; v.packed!.visible = !e.up; }
         if (v.tube) { v.tube.position.set(0, e.up ? 0.45 : 1.25, e.up ? 0.8 : -0.4); v.tube.rotation.x = e.up ? 0.5 : 0.2; }

@@ -16,7 +16,7 @@ export type OrderKind = 'move' | 'amove' | 'attack' | 'stop' | 'retreat';
 export interface Order { k: 'idle' | OrderKind; x: number; z: number; sq: Squad | null; /** which way to face on arrival */ face: number | null }
 export interface Soldier {
   id: number; team: Team; sq: Squad | null; w: WeaponKey; hp: number; maxhp: number; x: number; z: number; yaw: number; tyaw: number;
-  cd: number; ammo: number; rel: number; rt: number; tgt: Soldier | null; alive: boolean; deadT: number; moving: boolean;
+  cd: number; ammo: number; /** what a player left in his other weapons */ mags: Record<WeaponKey, number> | null; rel: number; rt: number; tgt: Soldier | null; alive: boolean; deadT: number; moving: boolean;
   /** the player whose keys move this body right now */ ctl: Player | null;
   officer: boolean; color: number; inactive: boolean; vehicle: boolean; lastCombat: number; /** near a supply truck: fires and reloads faster */ fast: boolean;
   // in a squad led by a player: stay put, or run to a place near the leader (follow) or to cover
@@ -123,20 +123,29 @@ export class Game {
   }
   private placeOfficer(p: Player) {
     const o = p.officer!, hq = this.world.map.hq[p.team];
-    Object.assign(o, { alive: true, hp: o.maxhp, inactive: false, moving: false, deadT: 0, w: 'smg', x: this.hqX(p.team, 2), z: hq.z + 4 + (p.id % 6) * 1.2, yaw: this.facing(p.team) });
+    Object.assign(o, { alive: true, hp: o.maxhp, inactive: false, moving: false, deadT: 0, w: 'smg', ammo: WEAP.smg.mag, mags: null, rel: 0, cd: 0, x: this.hqX(p.team, 2), z: hq.z + 4 + (p.id % 6) * 1.2, yaw: this.facing(p.team) });
     p.dead = false; this.takeBody(p, o, false, true); if (!p.connected || p.commanding) o.ctl = null;
   }
-  /** point a player's controls at a soldier */
+  /** Point a player's controls at a soldier. He takes over what the man was doing: rounds left, a reload under way, a gun that is set up. handBack() is the other half */
   private takeBody(p: Player, s: Soldier, keepYaw = false, fresh = false) {
     const yaw = keepYaw ? p.c.yaw : s.yaw, { ammo: { grenade, smoke }, nade, smk } = p.c;
-    p.c = newCtl(s.x, s.z, yaw, s.w); if (!fresh) { Object.assign(p.c.ammo, { grenade, smoke }); p.c.nade = nade; p.c.smk = smk; } /* stepping in and out of a squad doesn't refill his pockets */ p.c.drive = s.vehicle; p.ent = s; s.ctl = p; s.tgt = null; p.eye = { x: s.x, z: s.z }; p.epoch++;
+    const c = (p.c = newCtl(s.x, s.z, yaw, s.w)), w = WEAP[s.w], sq = s.sq; if (s.mags) Object.assign(c.ammo, s.mags); c.ammo[s.w] = s.ammo; c.rel = s.rel; c.cd = Math.max(0, s.cd); if (s.w === 'cannon') c.tur = c.look = wrapA(s.tyaw - s.yaw);
+    if (s.w === 'mortar' && sq) c.rel = clamp(sq.mortarCd - (w.crewGap! - w.reload), 0, w.reload); // a crew counts the time between shells instead
+    if (w.setup && sq) { c.set = clamp(sq.setupT / w.setup, 0, 1); c.setting = c.set > 0 && c.set < 1; c.setTo = c.set > 0; c.setDir = s.w === 'hmg' && sq.arc !== null ? sq.arc : c.set > 0 ? s.yaw : yaw; }
+    if (!fresh) { Object.assign(p.c.ammo, { grenade, smoke }); p.c.nade = nade; p.c.smk = smk; } /* stepping in and out of a squad doesn't refill his pockets */ p.c.drive = s.vehicle; p.ent = s; s.ctl = p; s.tgt = null; p.eye = { x: s.x, z: s.z }; p.epoch++;
+  }
+  /** a player lets go of a soldier, who carries on from there */
+  private handBack(p: Player, s: Soldier) {
+    const c = p.c, sq = s.sq, w = WEAP[s.w]; s.moving = false; if (s.ctl !== p) return; s.ctl = null; if (s.w === 'jeepmg') return; /* its gunner fires by himself, and counts his own rounds */ s.mags = { ...c.ammo }; s.ammo = c.ammo[s.w]; s.rel = c.rel; s.cd = c.cd; if (!sq) return;
+    if (s.w === 'mortar') sq.mortarCd = c.rel > 0 ? c.rel + w.crewGap! - w.reload : 0;
+    if (w.setup) { sq.setupT = c.set * w.setup; sq.arc = s.w === 'hmg' && c.set >= 1 ? c.setDir : null; if (c.set > 0) sq.face = c.setDir; }
   }
   private releaseSquad(p: Player) { // the next player in the squad leads it, or it goes back to the commander
     const s = p.ent, sq = s?.sq; if (!s || !sq) return;
-    s.ctl = null; s.moving = false;
+    this.handBack(p, s);
     if (sq.leader !== p) return; this.settle(sq);
     sq.leader = sq.men.find(m => m.alive && m.ctl)?.ctl ?? null;
-    if (!sq.leader) { sq.order = idle(); sq.queue = []; sq.path = []; sq.cx = s.x; sq.cz = s.z; }
+    if (!sq.leader) { sq.order = idle(); sq.queue = []; sq.path = []; const back = s.w === TYPES[sq.type].heavy ? 0.5 : 0; /* so that he already stands in his place, see updateSquad() */ sq.cx = s.x - Math.sin(sq.face) * back; sq.cz = s.z - Math.cos(sq.face) * back; }
   }
   /** everyone stays where they are until the leader has gone well ahead */
   private settle(sq: Squad) { for (const m of sq.men) { m.follow = false; m.goal = m.way = null; m.coverT = 1.5; } }
@@ -145,7 +154,7 @@ export class Game {
     if (p.connected === on) return;
     p.connected = on; p.cmds = []; p.tokens = 0; p.lastSeq = 0; p.epoch++;
     const s = p.ent; if (!s || p.dead || p.commanding) return;
-    if (!on) { if (s.sq) this.releaseSquad(p); else { s.ctl = null; s.moving = false; } return; }
+    if (!on) { if (s.sq) this.releaseSquad(p); else this.handBack(p, s); return; }
     if (s.ctl) { p.officer!.inactive = false; this.placeOfficer(p); return; } // somebody else took that body meanwhile
     this.takeBody(p, s);
     if (s.sq && !s.sq.leader) { s.sq.leader = p; this.settle(s.sq); s.sq.order = idle(); s.sq.path = []; s.sq.queue = []; }
@@ -189,7 +198,7 @@ export class Game {
   joinSquad(p: Player) {
     const near = this.nearSquadMan(p); if (!near) return;
     const sq = near.sq!, heavy = TYPES[sq.type].heavy, s = (heavy && sq.men.find(m => m.alive && !m.ctl && m.w === heavy)) || near, o = p.officer!;
-    o.inactive = true; o.ctl = null; o.tgt = null; o.moving = false;
+    this.handBack(p, o); o.inactive = true; o.tgt = null;
     if (!sq.leader) { sq.leader = p; this.settle(sq); sq.order = idle(); sq.path = []; sq.queue = []; }
     this.takeBody(p, s, !s.vehicle);
     this.say(s.w === 'jeepmg' ? 'Driving the Jeep — your gunner fires on his own' : s.vehicle ? 'Driving the Tank — the gun follows where you look' : sq.leader === p ? `You lead the ${TYPES[sq.type].name}` : `Joined ${sq.leader.name}'s ${TYPES[sq.type].name}`, { player: p.id });
@@ -199,7 +208,7 @@ export class Game {
     const yaw = s.vehicle ? wrapA(p.c.yaw + p.c.look) : p.c.yaw, name = TYPES[s.sq.type].name;
     this.releaseSquad(p);
     if (s.vehicle) { const r = vehicleOf(s.w)!.r + 0.9; o.x = s.x + Math.cos(s.yaw) * r; o.z = s.z - Math.sin(s.yaw) * r; } else { o.x = s.x - Math.sin(yaw) * 1.2; o.z = s.z - Math.cos(yaw) * 1.2; }
-    this.world.pushOut(o, 0.35); o.inactive = false; o.yaw = yaw; o.w = 'smg';
+    this.world.pushOut(o, 0.35); o.inactive = false; o.yaw = yaw; if (o.w !== 'smg') { o.w = 'smg'; o.ammo = o.mags?.smg ?? WEAP.smg.mag; o.rel = 0; }
     this.takeBody(p, o); this.say(`Left the ${name}`, { player: p.id });
   }
   /** sandbox only: the prototype's Tab switch, including the walk back to HQ */
@@ -209,13 +218,13 @@ export class Game {
     if (p.commanding) { p.commanding = false; this.takeBody(p, p.officer); return; }
     if (!this.world.inHQ(p.ent!.x, p.ent!.z, p.team)) { this.say('Return to the HQ zone to take command', { player: p.id }); return; }
     if (p.ent !== p.officer) this.leaveSquad(p);
-    p.officer.ctl = null; p.officer.moving = false; p.commanding = true; p.epoch++;
+    this.handBack(p, p.officer); p.commanding = true; p.epoch++;
   }
 
   // ---------- creating things ----------
   private mkSoldier(team: Team, sq: Squad | null, w: WeaponKey, hp: number, x: number, z: number): Soldier {
     const yaw = this.facing(team);
-    const s: Soldier = { id: this.nextId++, team, sq, w, hp, maxhp: hp, x, z, yaw, tyaw: yaw, cd: this.rnd(0, 1), ammo: WEAP[w].mag, rel: 0, rt: this.rnd(0, 0.4), tgt: null, alive: true, deadT: 0, moving: false, ctl: null, officer: false, color: 255, inactive: false, vehicle: !!vehicleOf(w), lastCombat: -99, fast: false, follow: false, goal: null, way: null, wayT: 0, coverT: 0 };
+    const s: Soldier = { id: this.nextId++, team, sq, w, hp, maxhp: hp, x, z, yaw, tyaw: yaw, cd: this.rnd(0, 1), ammo: WEAP[w].mag, mags: null, rel: 0, rt: this.rnd(0, 0.4), tgt: null, alive: true, deadT: 0, moving: false, ctl: null, officer: false, color: 255, inactive: false, vehicle: !!vehicleOf(w), lastCombat: -99, fast: false, follow: false, goal: null, way: null, wayT: 0, coverT: 0 };
     this.soldiers.push(s); return s;
   }
   spawnSquad(team: Team, type: SquadType, x: number, z: number, men = TYPES[type].men): Squad {
@@ -486,9 +495,10 @@ export class Game {
       if (sq.arc !== null && !lead) sq.face = sq.arc; // the crew stays lined up behind the gun
     }
     // each man walks to his place in the formation
+    const stuck = this.stuck(sq);
     const fx = Math.sin(sq.face), fz = Math.cos(sq.face), n = men.length; let k = 0;
     for (let i = 0; i < n; i++) {
-      const m = men[i]; if (m.ctl) continue;
+      const m = men[i]; if (m.ctl) continue; if (stuck) { m.moving = false; continue; } // pinned: down where he is
       if (lead?.ent) { this.besideLeader(m, lead.ent, k++, n - 1, spd, dt); continue; }
       let lat: number, back: number;
       if (m.w === T.heavy) { lat = 0; back = -0.5; }
@@ -567,7 +577,7 @@ export class Game {
   }
   private updateSoldierAI(s: Soldier, dt: number) {
     if (!s.alive || s.inactive || s.w === 'truck' || (s.ctl && s.w !== 'jeepmg')) return; // a jeep's gunner keeps shooting while a player drives
-    if (s.w === 'binoc' || s.w === 'grenade' || s.w === 'smoke') s.w = 'smg'; // the player holding them has dropped out
+    if (s.w === 'binoc' || s.w === 'grenade' || s.w === 'smoke') { s.w = 'smg'; s.ammo = s.mags?.smg ?? WEAP.smg.mag; } // the player holding them has dropped out
     const w = WEAP[s.w], fast = s.fast ? SUPPLY.rate : 1; s.cd -= dt * fast;
     if (s.rel > 0) { s.rel -= dt * fast * (w.radius && this.pinned(s) ? PINNED.reload : 1); if (s.rel <= 0) s.ammo = w.mag; return; }
     if (s.w === 'mortar') return;
