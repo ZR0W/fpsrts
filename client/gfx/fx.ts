@@ -1,13 +1,13 @@
 // Short-lived effects: tracers, muzzle flashes, dust, shells, explosions, fires, rockets, order markers.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { lerp, STRIKE, SUPPLY, TAU, type Team } from '../../shared/defs.ts';
+import { FIRE, lerp, STRIKE, SUPPLY, TAU, TEAMS, type Team } from '../../shared/defs.ts';
 import type { Vec2, Vec3, World } from '../../shared/world.ts';
 import { canvasTexture } from './scenery.ts';
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const blob = (size: number, stops: [number, string][], spots = [[0.5, 0.5, 0.5]]) => { const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d')!; for (const [x, y, r] of spots) { const gr = g.createRadialGradient(x * size, y * size, 0, x * size, y * size, r * size); for (const [o, s] of stops) gr.addColorStop(o, s); g.fillStyle = gr; g.fillRect(0, 0, size, size); } return canvasTexture(c); };
-const TRACERS = 500, WP = 2400, STREAKS = 160, PUFFS = 14, SMOKE = 1600, DEBRIS = 400, CRATERS = 40, FLASHES = 48, DUSTS = 70;
+const TRACERS = 500, WP = 2400, STREAKS = 160, PUFFS = 14, SMOKE = 1600, DEBRIS = 400, CRATERS = 40, FLASHES = 48, DUSTS = 70, PLUME = 10, ZONES = 32, ROUND = 40;
 interface Timed { /** nothing, if tick() draws it as puffs or debris */ m: THREE.Object3D | null; life: number; max: number; tick: (u: number, dt: number) => void; free?: () => void }
 interface Fire { x: number; z: number; life: number; k: number; t: number }
 
@@ -34,7 +34,7 @@ class Puffs {
     this.geo.instanceCount = n; for (const a of [this.at, this.size, this.tint]) { a.clearUpdateRanges(); if (n) { a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } }
   }
 }
-const WHITE = new THREE.Color(0xffffff), FLAME = new THREE.Color(0xffa040), SOOT = new THREE.Color(0x2c2825), SIGNAL = new THREE.Color(0xd8352a), PLASTER = new THREE.Color(0xb5a68c), BLOOD = new THREE.Color(0x5a2a22), EARTH = new THREE.Color(0xb8a27a), BLAST = [0x2f2b28, 0x45403a, 0x6a6258].map(c => new THREE.Color(c)), BITS = [0x3a332c, 0x8a7c62].map(c => new THREE.Color(c));
+const WHITE = new THREE.Color(0xffffff), FLAME = new THREE.Color(0xffa040), SOOT = new THREE.Color(0x2c2825), SIGNAL = new THREE.Color(0xd8352a), MARKED = TEAMS.map(t => new THREE.Color(t.smoke)), VALID = new THREE.Color(0x7dffb0), DANGER = new THREE.Color(0xff4a3a), PLASTER = new THREE.Color(0xb5a68c), BLOOD = new THREE.Color(0x5a2a22), EARTH = new THREE.Color(0xb8a27a), BLAST = [0x2f2b28, 0x45403a, 0x6a6258].map(c => new THREE.Color(c)), BITS = [0x3a332c, 0x8a7c62].map(c => new THREE.Color(c));
 
 export class Fx {
   private scene: THREE.Scene; private world: World; private streaks: { a: Vec3; d: Vec3; len: number; at: number; team: Team }[] = []; private streakMesh: THREE.InstancedMesh; private box: THREE.Mesh; private timed: Timed[] = []; private fires: Fire[] = []; private shells: { a: Vec2; b: Vec2; t: number; T: number; apex: number; own: boolean; m: THREE.Mesh }[] = [];
@@ -45,11 +45,11 @@ export class Fx {
   private smokeTex = blob(64, [[0, 'rgba(255,255,255,.55)'], [1, 'rgba(255,255,255,0)']], [[0.4, 0.4, 0.35], [0.6, 0.35, 0.33], [0.5, 0.6, 0.35], [0.35, 0.58, 0.3], [0.65, 0.6, 0.3]]);
   private ball = new THREE.SphereGeometry(1, 10, 8); private shellGeo = new THREE.SphereGeometry(0.18, 6, 4); private shellMat = new THREE.MeshLambertMaterial({ color: 0x2c2c2c });
   private markGeo = new THREE.RingGeometry(0.6, 1, 20).rotateX(-Math.PI / 2);
-  /** everything soft is drawn by one of these: light, dust, smoke, and the red smoke that shows through the commander's fog */
+  /** everything soft is drawn by one of these: light, dust, smoke, and the signal smoke that shows through the commander's fog */
   private glow: Puffs; private haze: Puffs; private smoke: Puffs; private signal: Puffs; private mixed = false; private fieldView = false;
   private bits: THREE.InstancedMesh; private bit = new THREE.Object3D(); private craters: THREE.InstancedMesh; private ci = 0;
   constructor(scene: THREE.Scene, world: World) {
-    this.scene = scene; this.world = world; this.smoke = new Puffs(scene, SMOKE, this.smokeTex); this.haze = new Puffs(scene, DUSTS, this.puffTex); this.glow = new Puffs(scene, FLASHES + 100, this.flashTex, { blending: THREE.AdditiveBlending }); this.signal = new Puffs(scene, 64, this.smokeTex, {}, 2);
+    this.scene = scene; this.world = world; this.smoke = new Puffs(scene, SMOKE, this.smokeTex); this.haze = new Puffs(scene, DUSTS, this.puffTex); this.glow = new Puffs(scene, FLASHES + 100, this.flashTex, { blending: THREE.AdditiveBlending }); this.signal = new Puffs(scene, 320, this.smokeTex, {}, 2);
     this.bits = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 0.1, 0.12), new THREE.MeshLambertMaterial(), DEBRIS); this.bits.setColorAt(0, WHITE); this.bits.count = 0;
     { // a crater: a dark hole and a pale rim, as one shape
       const part = (g: THREE.BufferGeometry, color: number, a: number) => { const c = new THREE.Color(color), n = g.attributes.position.count; g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b, a]).flat(), 4)); return g.rotateX(-Math.PI / 2); };
@@ -67,7 +67,7 @@ export class Fx {
     for (const [x, z] of world.map.fires) this.fire(x, z, Infinity, 1.2);
   }
   clear() { // between matches: keep the map's own fires
-    for (const t of this.timed) this.drop(t); this.timed = []; for (const s of this.shells) this.scene.remove(s.m); this.shells = []; this.tracers = []; this.streaks = []; this.box.visible = this.arrow.visible = false; for (const id of [...this.projs.keys()]) this.endProjectile(id); this.craters.count = this.ci = 0; for (const p of [...this.flashes, ...this.dusts]) p.life = 0; for (const f of this.fires) if (f.life !== Infinity) f.life = 0;
+    for (const t of this.timed) this.drop(t); this.timed = []; for (const s of this.shells) this.scene.remove(s.m); this.shells = []; this.tracers = []; this.streaks = []; this.plumes.clear(); this.zones([], false); this.box.visible = this.arrow.visible = false; for (const id of [...this.projs.keys()]) this.endProjectile(id); this.craters.count = this.ci = 0; for (const p of [...this.flashes, ...this.dusts]) p.life = 0; for (const f of this.fires) if (f.life !== Infinity) f.life = 0;
   }
   private drop(t: Timed) { if (t.m) this.scene.remove(t.m); t.free?.(); }
   private add(m: THREE.Object3D | null, life: number, tick: Timed['tick'], free?: () => void) { if (m) this.scene.add(m); this.timed.push({ m, life, max: life, tick, free }); }
@@ -97,17 +97,36 @@ export class Fx {
     const N = 72; if (!this.ring) { this.ring = new THREE.LineLoop(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3)), new THREE.LineBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.8, toneMapped: false })); this.ring.frustumCulled = false; this.scene.add(this.ring); }
     this.ring.visible = !!at; if (!at) return; const p = this.ring.geometry.attributes.position; for (let i = 0; i < N; i++) { const a = i / N * TAU, x = at.x + Math.sin(a) * SUPPLY.near, z = at.z + Math.cos(a) * SUPPLY.near; p.setXYZ(i, x, this.y(x, z) + 0.4, z); } p.needsUpdate = true;
   }
+  private plumes = new Map<number, { x: number; z: number; y: number; t: number; left: number; color: THREE.Color }>();
+  /** smoke canisters: the ones the server says are burning now */
+  canisters(list: { id: number; x: number; z: number; team: Team; left: number }[]) {
+    for (const s of list) { const p = this.plumes.get(s.id); if (p) p.left = s.left; else this.plumes.set(s.id, { x: s.x, z: s.z, y: this.y(s.x, s.z), t: 0, left: s.left, color: MARKED[s.team] }); }
+    for (const id of this.plumes.keys()) if (!list.some(s => s.id === id)) this.plumes.delete(id);
+  }
+  private zone: THREE.Mesh | null = null; private zoneKey = '';
+  /** The circles an airstrike may be aimed in, lying on the ground, all in one draw. `fill`: also shade them, while aiming. Worked out again only when something changed */
+  zones(list: { x: number; z: number }[], fill: boolean) {
+    const key = list.map(p => `${p.x},${p.z}`).join() + fill + FIRE.radius; if (key === this.zoneKey) return; this.zoneKey = key; const n = Math.min(ZONES, list.length), RINGS = 5; if (!n && !this.zone) return;
+    if (!this.zone) {
+      const g = new THREE.BufferGeometry(), at: number[] = []; for (const [k, s] of [['position', 3], ['color', 4]] as const) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(ZONES * RINGS * ROUND * s), s));
+      for (let z = 0; z < ZONES; z++) for (let r = 0; r < RINGS - 1; r++) if (r !== 2) for (let i = 0; i < ROUND; i++) { const a = (z * RINGS + r) * ROUND, b = a + ROUND, j = (i + 1) % ROUND; at.push(a + i, b + i, b + j, a + i, b + j, a + j); } g.setIndex(at);
+      this.zone = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false })); this.zone.frustumCulled = false; this.zone.renderOrder = 2; this.scene.add(this.zone);
+    }
+    const { position: p, color: c } = this.zone.geometry.attributes, R = FIRE.radius, r = [0, R / 2, R - 0.7, R - 0.7, R]; let i = 0; // the last two rings make the line, the others the shading
+    for (const o of list.slice(0, n)) for (let k = 0; k < RINGS; k++) for (let a = 0; a < ROUND; a++) { const x = o.x + Math.sin(a / ROUND * TAU) * r[k], z = o.z + Math.cos(a / ROUND * TAU) * r[k]; p.setXYZ(i, x, this.y(x, z) + 0.3, z); c.setXYZW(i++, VALID.r, VALID.g, VALID.b, k > 2 ? 0.85 : fill ? 0.2 : 0); }
+    p.needsUpdate = c.needsUpdate = true; this.zone.geometry.setDrawRange(0, n * (RINGS - 2) * ROUND * 6);
+  }
   private arrow: THREE.Mesh;
-  /** where an airstrike would land, while the commander aims it, with an arrow the way the planes will fly */
-  aimStrike(at: { x: number; z: number; dir: number } | null) {
-    this.box.visible = this.arrow.visible = !!at; if (!at) return; this.strip(this.box, at.x, at.z, at.dir); const p = this.arrow.geometry.attributes.position, sx = Math.sin(at.dir), cx = Math.cos(at.dir);
+  /** where an airstrike would land, while the commander aims it: green on a confirmed target, red and without an arrow elsewhere; with an arrow the way the planes will fly */
+  aimStrike(at: { x: number; z: number; dir: number } | null, ok = true) {
+    this.box.visible = !!at; this.arrow.visible = !!at && ok; for (const m of [this.box, this.arrow]) (m.material as THREE.MeshBasicMaterial).color.copy(ok ? VALID : DANGER); if (!at) return; this.strip(this.box, at.x, at.z, at.dir); const p = this.arrow.geometry.attributes.position, sx = Math.sin(at.dir), cx = Math.cos(at.dir);
     [[STRIKE.len / 2 + 11, 0], [STRIKE.len / 2 + 1, 7], [STRIKE.len / 2 + 1, -7]].forEach(([f, s], i) => { const x = at.x + sx * f + cx * s, z = at.z + cx * f - sx * s; p.setXYZ(i, x, this.y(x, z) + 0.4, z); }); p.needsUpdate = true;
   }
   /** a called airstrike: red smoke, the marked strip for those who called it, then the aircraft */
   strike(x: number, z: number, dir: number, T: number, own: boolean) {
     const y = this.y(x, z);
     for (let i = 0; i < 14; i++) this.add(null, T + 1.5, u => { const a = (u * (T + 1.5) * 0.45 + i / 14) % 1, w = 1.2 + a * 4.5; this.signal.add(x + a * 2.2 + Math.sin(i * 9) * 0.5, y + 0.4 + a * 7, z + Math.cos(i * 7) * 0.5 + a, w, w, SIGNAL, 0.85 * (1 - a) * Math.min(1, a * 6)); });
-    if (own) { const g = this.box.geometry.clone(), mt = (this.box.material as THREE.MeshBasicMaterial).clone(), m = new THREE.Mesh(g, mt); m.frustumCulled = false; m.renderOrder = 2; this.strip(m, x, z, dir); this.add(m, T + 1, u => { mt.depthTest = this.fieldView; mt.opacity = 0.2 + 0.15 * Math.sin(u * T * 8); }, () => { g.dispose(); mt.dispose(); }); }
+    if (own) { const g = this.box.geometry.clone(), mt = (this.box.material as THREE.MeshBasicMaterial).clone(), m = new THREE.Mesh(g, mt); mt.color.copy(DANGER); m.frustumCulled = false; m.renderOrder = 2; this.strip(m, x, z, dir); this.add(m, T + 1, u => { mt.depthTest = this.fieldView; mt.opacity = 0.2 + 0.15 * Math.sin(u * T * 8); }, () => { g.dispose(); mt.dispose(); }); }
     const plane = new THREE.Group(), steel = new THREE.MeshLambertMaterial({ color: 0x59635a }), part = (w: number, h: number, d: number, px: number, py: number, pz: number) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), steel); b.position.set(px, py, pz); b.castShadow = true; plane.add(b); };
     part(1.3, 1.4, 9, 0, 0, 0); part(13, 0.25, 2.2, 0, 0, 1); part(4.6, 0.2, 1.2, 0, 0.3, -4); part(0.2, 1.7, 1.2, 0, 1, -4); part(0.9, 0.7, 1.8, 0, 0.9, 0.8); plane.rotation.y = dir; plane.visible = false;
     const life = T + 5; this.add(plane, life, u => { const t = u * life - T, s = t * 75; plane.visible = t > -4; plane.position.set(x + Math.sin(dir) * s, y + 30 + Math.max(0, t) * 5, z + Math.cos(dir) * s); }, () => { for (const c of plane.children) (c as THREE.Mesh).geometry.dispose(); steel.dispose(); });
@@ -116,8 +135,8 @@ export class Fx {
   crumble(x: number, z: number) {
     const y = this.y(x, z); for (let i = 0; i < 4; i++) this.cloud(x, y + rnd(0.4, 2.2), z, rnd(-1, 1), 0, rnd(-1, 1), 1.6, 4, PLASTER, 0.7, rnd(1.2, 2.4));
   }
-  boom(x: number, z: number, k: number) {
-    const y = this.y(x, z), fm = new THREE.MeshBasicMaterial({ color: 0xff9a3a, transparent: true, depthWrite: false }), ball = new THREE.Mesh(this.ball, fm); ball.position.set(x, y + 0.5, z); this.add(ball, 0.45, u => { ball.scale.setScalar((1 + u * 4) * k); fm.opacity = 1 - u; }, () => fm.dispose());
+  boom(x: number, z: number, k: number, y = this.y(x, z)) {
+    const fm = new THREE.MeshBasicMaterial({ color: 0xff9a3a, transparent: true, depthWrite: false }), ball = new THREE.Mesh(this.ball, fm); ball.position.set(x, y + 0.5, z); this.add(ball, 0.45, u => { ball.scale.setScalar((1 + u * 4) * k); fm.opacity = 1 - u; }, () => fm.dispose());
     this.flash(x, y + 1.5 * k, z, 7 * k, 0.18); this.flash(x + rnd(-1, 1), y + 2.5 * k, z + rnd(-1, 1), 5 * k, 0.12);
     for (let i = 0; i < 7; i++) { const sz = k * rnd(2, 3.4); this.cloud(x + rnd(-1, 1) * k, y + rnd(0.5, 1.5), z + rnd(-1, 1) * k, 0, rnd(1, 2.4), 0, sz * 0.8, sz * 2.2, BLAST[i % 3], 0.8, rnd(2.2, 3.6)); }
     for (let i = 0; i < 10; i++) {
@@ -140,7 +159,7 @@ export class Fx {
     this.wpGeo.setDrawRange(0, n * 2); this.dotGeo.setDrawRange(0, d); for (const g of [this.wpGeo, this.dotGeo]) { g.attributes.position.needsUpdate = true; g.attributes.color.needsUpdate = true; }
   }
   update(dt: number, field: boolean) {
-    this.fieldView = field; for (const p of [this.glow, this.haze, this.smoke, this.signal]) p.start(); this.mixed = false; this.bits.count = 0; this.wp.visible = this.dots.visible = !field; let n = 0; const p = this.lineGeo.attributes.position.array as Float32Array, c = this.lineGeo.attributes.color.array as Float32Array;
+    this.fieldView = field; for (const p of [this.glow, this.haze, this.smoke, this.signal]) p.start(); this.mixed = false; this.bits.count = 0; this.wp.visible = this.dots.visible = !field; if (this.zone) this.zone.visible = !field; let n = 0; const p = this.lineGeo.attributes.position.array as Float32Array, c = this.lineGeo.attributes.color.array as Float32Array;
     this.tracers = this.tracers.filter(t => { if ((t.life -= dt) <= 0) return false; p.set([t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z], n * 6); const k = t.team ? [1, 0.45, 0.2] : [1, 0.82, 0.4]; c.set([...k, ...k], n * 6); n++; return true; }); this.lineGeo.setDrawRange(0, n * 2); this.lineGeo.attributes.position.needsUpdate = this.lineGeo.attributes.color.needsUpdate = true;
     const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), F = new THREE.Vector3(0, 0, 1), D = new THREE.Vector3(), size = field ? 1 : 3, hue = [new THREE.Color(1, 0.8, 0.3), new THREE.Color(1, 0.4, 0.15)]; let k = 0; // seen from high up they are drawn thicker
     this.streaks = this.streaks.filter(s => { if ((s.at += 190 * dt) > s.len + 5) return false; const tail = Math.max(0, s.at - 5), head = Math.min(s.len, s.at), mid = (tail + head) / 2; if (head <= tail) return true; M.compose(new THREE.Vector3(s.a.x + s.d.x * mid, s.a.y + s.d.y * mid, s.a.z + s.d.z * mid), Q.setFromUnitVectors(F, D.set(s.d.x, s.d.y, s.d.z)), new THREE.Vector3(size, size, head - tail)); this.streakMesh.setMatrixAt(k, M); this.streakMesh.setColorAt(k++, hue[s.team]); return true; });
@@ -155,6 +174,10 @@ export class Fx {
       const die = Math.min(1, f.life / 8), k = f.k * die, y = this.y(f.x, f.z); this.glow.add(f.x, y + 0.9 * f.k, f.z, (2.2 + Math.sin(f.t * 17) * 0.3 + Math.sin(f.t * 7) * 0.3) * k, (2.8 + Math.sin(f.t * 13) * 0.5) * k, FLAME, 1);
       for (let i = 0; i < PUFFS; i++) { const a = (f.t + i * 7 / PUFFS) % 7, u = a / 7, w = (1.4 + a * 1.5) * f.k; this.smoke.add(f.x + a * 1.1 + Math.sin(f.t * 0.7 + i) * 0.4, y + 1.2 + a * 2.4 * f.k, f.z + a * 0.4, w, w, SOOT, 0.62 * (1 - u) * Math.min(1, a * 1.5) * die); } return true;
     });
+    for (const p of this.plumes.values()) {
+      p.t += dt; p.left -= dt; const k = Math.min(1, p.t / 1.5) * Math.min(1, Math.max(0, p.left / 4)); if (k <= 0) continue;
+      for (let i = 0; i < PLUME; i++) { const a = (p.t * 0.16 + i / PLUME) % 1, w = 1.3 + a * 5; this.signal.add(p.x + a * 3 + Math.sin(i * 9) * 0.5, p.y + 0.4 + a * 11, p.z + a + Math.cos(i * 7) * 0.5, w, w, p.color, 0.9 * (1 - a) * Math.min(1, a * 6) * k); }
+    }
     this.glow.done(); this.haze.done(); this.smoke.done(this.mixed); this.signal.done(); this.bits.visible = this.bits.count > 0; this.bits.instanceMatrix.needsUpdate = this.bits.instanceColor!.needsUpdate = this.bits.visible;
   }
 }

@@ -1,6 +1,6 @@
 // Which screen is showing: join form, lobby, loading, match, results. Everything follows the server's room state.
 import { CHEAT_MP, COLORS, TEAMS } from '../shared/defs.ts';
-import { MAPS, type MapKey } from '../shared/maps.ts';
+import { mapOf } from '../shared/maps.ts';
 import type { DebugKey, RoomState, ServerMsg } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
 import { audioInit, audioState } from './audio.ts';
@@ -8,10 +8,13 @@ import { Stage } from './gfx/stage.ts';
 import { Lobby } from './lobby.ts';
 import { Match } from './match.ts';
 import { Net } from './net.ts';
+import { applyTuning } from '../shared/tuning.ts';
+import { Tuner } from './tune.ts';
 import { $, el, prefs, savePrefs, show, text, toast } from './ui.ts';
 
-const began = performance.now(); let world: World | null = null, mapKey: MapKey | null = null, worldMs = 0;
+const began = performance.now(); let world: World | null = null, mapKey = '', worldMs = 0; const keyOf = (r: RoomState) => (r.map === 'generated' ? `seed ${r.seed}` : r.map);
 const CHEATS: [DebugKey, string][] = [['reveal', 'Fog of war on / off'], ['ally', `+${CHEAT_MP} manpower: my side`], ['foe', `+${CHEAT_MP} manpower: enemy`]];
+const TUNE = 'Edit unit stats…';
 let stage: Stage | null = null, match: Match | null = null, room: RoomState | null = null, loading = false, online = false, countTimer = 0;
 // the host link carries its key after the '#', which browsers never send over the network
 const hash = new URLSearchParams(location.hash.slice(1)), hostKey = hash.get('host') ?? '';
@@ -23,11 +26,12 @@ const net = new Net({ message: onMessage, snapshot: b => match?.snapshot(b), sta
   const was = online; online = s === 'online'; if (online && !was) { match?.reconnected(); show('lost', false); }
   if (s === 'ended') { endMatch(); room = null; show('lost', false); text('endwhy', why ?? ''); screen('ended'); } else if (s === 'connecting') { if (room) show('lost', true); else screen('connecting'); }
 } });
-const lobby = new Lobby(net);
+const tuner = new Tuner(net), lobby = new Lobby(net, () => tuner.open());
 
 function onMessage(m: ServerMsg) {
   if (m.t === 'room') { room = m; follow(m); }
   else if (m.t === 'denied') { if (!m.form) { text('endwhy', m.why); screen('ended'); return; } endMatch(); room = null; show('lost', false); screen('join'); text('joinerr', m.why); $<HTMLInputElement>('name').value ||= prefs.name; $('name').focus(); }
+  else if (m.t === 'tuning') { applyTuning(m.set); tuner.refresh(); match?.command.prices(); }
   else if (m.t === 'note') toast(m.text); else if (m.t === 'chat') chat(m.from, m.color, m.text, m.team);
 }
 function chat(from: string, color: number, t: string, team: boolean) {
@@ -36,6 +40,7 @@ function chat(from: string, color: number, t: string, team: boolean) {
 }
 function follow(r: RoomState) {
   const me = r.players.find(p => p.id === r.you)!; document.title = r.phase === 'playing' && me.inMatch ? 'Squad Command — in battle' : 'Squad Command';
+  tuner.allow(me.host && (r.cheats || r.sandbox) && r.phase !== 'results');
   if (r.phase === 'lobby' || !me.inMatch && r.phase !== 'results') { endMatch(); lobby.render(r); screen('lobby'); show('count', false); return; }
   if (r.phase === 'results') { endMatch(); show('count', false); if (r.results) results(r); screen('results'); return; }
   if (match) { match.room = r; match.cheats(); } else void load();
@@ -47,13 +52,13 @@ function follow(r: RoomState) {
 async function load() {
   if (loading) return; loading = true; screen('loading'); text('loadwho', 'Building the battlefield…'); await new Promise(ok => setTimeout(ok, 30)); // let the message appear first
   try {
-    if (room && room.map !== mapKey) { // another map: start again on a fresh canvas
+    if (room && keyOf(room) !== mapKey) { // another map: start again on a fresh canvas
       if (stage) { const old = $('gl'); stage.dispose(); stage = null; old.replaceWith(old.cloneNode()); }
-      const t0 = performance.now(); mapKey = room.map; world = new World(MAPS[room.map]); worldMs = performance.now() - t0;
+      const t0 = performance.now(); mapKey = keyOf(room); world = new World(mapOf(room.map, room.seed)); worldMs = performance.now() - t0;
     }
     if (!stage) { const t0 = performance.now(); stage = new Stage($<HTMLCanvasElement>('gl'), world!); stage.setQuality(prefs.low); const t1 = performance.now(); await stage.warmUp(); loadInfo(stage, t1 - t0, performance.now() - t1); } }
   catch (e) { loading = false; stage = null; text('loadwho', `This browser could not start 3D graphics (${(e as Error).message}). Turn on hardware acceleration and reload.`); return; }
-  loading = false; const r = room; if (!r || r.phase === 'lobby' || r.phase === 'results') return; if (r.map !== mapKey) return void load(); show('gl', true); match = new Match(net, stage, world!, r); match.onMenu = setMenu; net.send({ t: 'loaded' }); follow(r);
+  loading = false; const r = room; if (!r || r.phase === 'lobby' || r.phase === 'results') return; if (keyOf(r) !== mapKey) return void load(); show('gl', true); match = new Match(net, stage, world!, r); match.onMenu = setMenu; net.send({ t: 'loaded' }); follow(r);
 }
 /** for the server's performance log: what had to be fetched and built, and on what */
 function loadInfo(s: Stage, scene: number, warm: number) {
@@ -72,13 +77,13 @@ function results(r: RoomState) {
 /** `grab`: take the mouse again in the field view. Not after Esc: browsers let go of it on that very key, which would open the menu again */
 function setMenu(open: boolean, grab = true) { if (!match) return; match.menuOpen = open; match.keys.clear(); show('menu', open); if (open) match.field.unlock(); else { (document.activeElement as HTMLElement | null)?.blur(); if (grab && match.isField) match.field.lock(); } }
 function menuButtons(r: RoomState) {
-  const host = r.players.find(p => p.id === r.you)!.host; $('menuacts').replaceChildren(el('button', { class: 'big', on: { click: () => setMenu(false) } }, 'Back to the game'), ...(host && (r.sandbox || r.cheats) ? [el('div', { class: 'cheats' }, el('span', { class: 'lbl' }, 'CHEATS'), ...CHEATS.map(([k, n]) => el('button', { on: { click: () => net.send({ t: 'debug', k }) } }, n)))] : []), ...(host ? [el('button', { on: { click: () => { net.send({ t: 'pause', on: r.paused !== 'host' }); } } }, r.paused === 'host' ? 'Unpause for everyone' : 'Pause for everyone'), confirm('End the match', () => net.send({ t: 'end' }))] : []), confirm('Leave the room', () => net.leave()));
+  const host = r.players.find(p => p.id === r.you)!.host; $('menuacts').replaceChildren(el('button', { class: 'big', on: { click: () => setMenu(false) } }, 'Back to the game'), ...(host && (r.sandbox || r.cheats) ? [el('div', { class: 'cheats' }, el('span', { class: 'lbl' }, 'CHEATS'), ...CHEATS.map(([k, n]) => el('button', { on: { click: () => net.send({ t: 'debug', k }) } }, n)), el('button', { on: { click: () => tuner.open() } }, TUNE))] : []), ...(host ? [el('button', { on: { click: () => { net.send({ t: 'pause', on: r.paused !== 'host' }); } } }, r.paused === 'host' ? 'Unpause for everyone' : 'Pause for everyone'), confirm('End the match', () => net.send({ t: 'end' }))] : []), confirm('Leave the room', () => net.leave()));
 }
 function confirm(label: string, act: () => void) { const b = el('button', { on: { click: () => { if (b.classList.contains('sure')) act(); else { b.classList.add('sure'); b.textContent = `${label}? Click again`; setTimeout(() => { b.classList.remove('sure'); b.textContent = label; }, 3000); } } } }, label); return b; }
-$('cheatrow').replaceChildren(...CHEATS.map(([k, n]) => el('button', { data: { d: k } }, n)));
+$('cheatrow').replaceChildren(...CHEATS.map(([k, n]) => el('button', { data: { d: k } }, n)), el('button', { data: { tune: '' }, on: { click: () => tuner.open() } }, TUNE));
 const bind = (id: string, get: () => number, set: (v: number) => void) => { const i = $<HTMLInputElement>(id); i.value = String(get()); i.addEventListener('input', () => { set(Number(i.value)); savePrefs(); }); };
 bind('sens', () => prefs.sens, v => { prefs.sens = v; }); bind('vol', () => prefs.volume, v => { prefs.volume = v; }); const low = $<HTMLInputElement>('low'); low.checked = prefs.low; low.addEventListener('change', () => { prefs.low = low.checked; savePrefs(); stage?.setQuality(prefs.low); });
-$('debug').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (b) { b.blur(); net.send({ t: 'debug', k: b.dataset.d as DebugKey }); } });
+$('debug').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.d) { b.blur(); net.send({ t: 'debug', k: b.dataset.d as DebugKey }); } });
 $('joinform').addEventListener('submit', e => { e.preventDefault(); const name = $<HTMLInputElement>('name').value.trim(); if (!name) { text('joinerr', 'Enter a name.'); return; } prefs.name = name; savePrefs(); text('joinerr', ''); net.join(name, hostKey); });
 const bar = $('chatbar').querySelector('input')!, shut = () => { bar.value = ''; bar.blur(); show('chatbar', false); };
 bar.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { const t = bar.value.trim(); if (t) net.send({ t: 'chat', text: t }); shut(); } else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); shut(); } }); bar.addEventListener('blur', () => show('chatbar', false));

@@ -61,7 +61,7 @@ class Crowd {
   flush() { for (const k of this.kinds) for (const b of k.of.values()) b.flush(); }
 }
 
-interface UnitView { g: THREE.Group; ring: THREE.Mesh; w: WeaponKey | ''; gun: THREE.Group; legs: THREE.Mesh[]; band: THREE.Mesh | null; packed: THREE.Object3D | null; setup: THREE.Object3D | null; tube: THREE.Mesh | null; driver: THREE.Group | null; turret: THREE.Group | null; wheelL: THREE.Mesh | null; hull: THREE.Mesh[]; anim: number; dead: number; fall: number; seen: number }
+interface UnitView { g: THREE.Group; ring: THREE.Mesh; w: WeaponKey | ''; gun: THREE.Group; legs: THREE.Mesh[]; band: THREE.Mesh | null; packed: THREE.Object3D | null; setup: THREE.Object3D | null; tube: THREE.Mesh | null; driver: THREE.Group | null; turret: THREE.Group | null; wheelL: THREE.Mesh | null; hull: THREE.Mesh[]; anim: number; dead: number; fall: number; seen: number; /** height of the feet, and how fast they drop */ y: number; vy: number }
 export interface SyncOptions { field: boolean; hideId: number; driveId: number; steer: number; selected: (squad: number) => boolean; dt: number }
 
 export class Units {
@@ -71,7 +71,7 @@ export class Units {
   private view(e: Ent) {
     let v = this.views.get(e.id); if (v) return v;
     const g = new THREE.Group(); g.rotation.order = 'YXZ'; const ring = new THREE.Mesh(GEO.ring, MAT.sel), gun = new THREE.Group(); ring.visible = false;
-    v = { g, ring, w: '', gun, legs: [], band: null, packed: null, setup: null, tube: null, driver: null, turret: null, wheelL: null, hull: [], anim: 0, dead: 0, fall: e.id % 10 < 7 ? -1 : 1, seen: 0 };
+    v = { g, ring, w: '', gun, legs: [], band: null, packed: null, setup: null, tube: null, driver: null, turret: null, wheelL: null, hull: [], anim: 0, dead: 0, fall: e.id % 10 < 7 ? -1 : 1, seen: 0, y: 0, vy: 0 };
     if (e.w === 'truck') this.truck(v, e.team); else if (e.w === 'jeepmg') this.jeep(v, e.team); else if (e.w === 'cannon') this.tank(v, e.team); else this.man(v, e);
     this.views.set(e.id, v); return v;
   }
@@ -86,7 +86,7 @@ export class Units {
     else if (w === 'mortar') v.tube = put(GEO.tube, 0, 1.25, -0.4);
     else if (w === 'bazooka') put(GEO.launcher, 0.24, 1.55, 0.15);
     else if (w === 'binoc') put(GEO.glasses, 0, 1.72, 0.2);
-    else if (w === 'grenade') { const b = put(GEO.hmg, 0.3, 1.3, 0.3); b.scale.set(0.75, 0.9, 0.1); }
+    else if (w === 'grenade' || w === 'smoke') { const b = put(GEO.hmg, 0.3, 1.3, 0.3); b.scale.set(0.75, 0.9, 0.1); }
     else if (w === 'sniper') { put(GEO.gun, 0.1, 1.27, 0.5).scale.z = 1.35; put(GEO.scope, 0.1, 1.35, 0.25); }
     else { const b = put(GEO.gun, 0.1, 1.27, 0.42); b.scale.z = w === 'smg' ? 0.65 : 1; }
   }
@@ -119,7 +119,7 @@ export class Units {
   sync(ents: Iterable<Ent>, o: SyncOptions) {
     this.frame++;
     for (const e of ents) {
-      const v = this.view(e), m = v.g, tank = e.w === 'cannon', truck = e.w === 'truck', jeep = e.w === 'jeepmg' || tank || truck; const y = this.world.ground(e.x, e.z); v.seen = this.frame;
+      const v = this.view(e), m = v.g, tank = e.w === 'cannon', truck = e.w === 'truck', jeep = e.w === 'jeepmg' || tank || truck; const floor = this.world.stand(e.x, e.z); if (e.alive || v.y <= floor) { v.y = floor; v.vy = 0; } else { v.vy += 18 * o.dt; v.y = Math.max(floor, v.y - v.vy * o.dt); } /* off a tower */ const y = v.y; v.seen = this.frame;
       if (!jeep && v.w !== e.w) this.weapon(v, e.w);
       m.position.set(e.x, y, e.z); m.rotation.y = e.yaw; m.scale.setScalar(o.field ? 1 : jeep ? 1.25 : 1.5); m.visible = e.id !== o.hideId;
       if (e.alive) v.dead = 0; else v.dead += o.dt;

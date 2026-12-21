@@ -16,11 +16,23 @@ The host picks the computer's difficulty (how much income it gets) and personali
 
 Roles are fixed once a match starts. **Debug sandbox** in the lobby keeps the old Tab switch between command and field views, plus buttons to freeze the enemy AI and spawn an enemy squad.
 
-**Allow cheats** in the lobby gives the host buttons to lift the fog of war for their side and to give either side 500 manpower. They are in the corner of the command view, or in the Esc menu for an officer. Every use is announced to all players.
+**Allow cheats** in the lobby gives the host buttons to lift the fog of war for their side and to give either side 500 manpower. They are in the corner of the command view, or in the Esc menu for an officer. **Edit unit stats** opens a list of every balance value (health, damage, damage type, range, accuracy, falloff, cost and so on), in the lobby too. Changes count at once for everyone and last until the server is closed; the Changes page lists them with the file each one belongs in, to make them permanent. Every use is announced to all players.
 
 **The ground matters.** Hills block sight and bullets and slow you down on the way up. Tall grass hides whoever is deep in it until they fire or someone comes close. Houses can be entered and give the best cover, but explosions break their walls, and a house that loses half of them loses its roof.
 
-**Airstrike** (commander, H): press where it should hit, drag for the direction, let go. It costs 200 manpower, bombs a 40 by 11 m strip after 6 seconds, marks it with red smoke that nearby enemies also see, and takes 75 seconds to be ready again. It does not hurt your own side. The computer commander uses it too.
+**Maps.** The host picks one in the lobby: *Crossroads* (hills and farms, equal sides), *Berta's Log* (a river village) or *Generated*. A generated map comes from a seed that the host types or re-rolls, and the same seed always gives the same map. A seed that makes a map with, say, a point no tank can reach is skipped for the next good one, and the host is told.
+
+**Axis strongpoints** stand on generated maps, and a dump on Berta's Log. The commander's map shows one once somebody has seen it, or an officer has pinged it through the binoculars.
+
+- A *mortar emplacement* shells whatever the Axis can see. Kill its crew and it is finished.
+- A *lookout tower* carries two sniper teams that see and shoot over walls. They can be shot off it, and explosives bring it down. Nobody can climb it.
+- A *fuel and ammo dump* blows up when it is hit hard enough, along with everybody and every wall near it, on both sides.
+
+On generated maps the Allies get a supply truck to make up for them.
+
+**Fire from above needs someone on the ground.** The commander can call an airstrike only within 25 m of a target an officer has confirmed. An officer confirms one by throwing a smoke canister (key 3: two carried, a new one every 30 seconds) or by pinging it through the binoculars (key 4). Either counts for 45 seconds, and shows on the commander's map as a green circle with a countdown. The colored smoke, violet for the Allies and yellow for the Axis, is visible to the enemy too. The commander's own pings confirm nothing. On a side where nobody plays an officer, enemies its squads have watched for 4 seconds count as confirmed. The computer commander follows the same rule, so it also needs its human officers to mark targets.
+
+**Airstrike** (commander, H): press where it should hit, inside a green circle, drag for the direction, let go. It costs 200 manpower, bombs a 40 by 11 m strip after 6 seconds, marks it with red smoke that nearby enemies also see, and takes 75 seconds to be ready again. It does not hurt your own side. The computer commander uses it too.
 
 If someone drops out, their place is held for two minutes and refreshing the page returns them to it. The match pauses for the host, and the computer covers for a missing commander after 20 seconds.
 

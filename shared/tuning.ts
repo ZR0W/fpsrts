@@ -1,0 +1,93 @@
+// Which balance values the host can change while playing (a cheat), what each one means, and its limits. The values
+// themselves are in config/. Every number there must be listed here or skipped on purpose: starting the game checks it.
+import { clamp, DAMAGE_KINDS } from './defs.ts';
+import { COMBAT, COVER, ECONOMY, FIRE, GRENADE, HMG, HQ_GUN, PINNED, REPAIR, SIGHT, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, WADE } from './config/rules.ts';
+import { DUMP, MORTAR_PIT, TOWER } from './config/setpieces.ts';
+import { OFFICER, PLAYER, TYPES } from './config/units.ts';
+import { WEAP } from './config/weapons.ts';
+
+export type StatValue = number | boolean | string;
+/** the values that differ from the config files, by path: { 'weapons.rifle.dmg': 55 } */
+export type Tuning = Record<string, StatValue>;
+export interface Field { path: string; label: string; def: StatValue; lo: number; hi: number; whole: boolean; /** the choices, for a value that isn't a number */ pick?: Record<string, string> }
+
+/** name, lowest, highest, and whether it has to be a whole number */
+type Spec = [label: string, lo: number, hi: number, whole?: true];
+const share = (label: string, hi = 5): Spec => [label, 0, hi];
+const UNIT: Record<string, Spec> = {
+  cost: ['Cost (manpower)', 0, 1500, true], build: ['Build time (s)', 0.5, 120], men: ['Men', 1, 10, true], hp: ['Health (each)', 1, 10000], speed: ['Speed (m/s)', 0.5, 20],
+  'takes.bullet': share('Bullet damage taken (×)'), 'takes.explosion': share('Explosion damage taken (×)'), 'takes.piercing': share('Armor-piercing damage taken (×)'),
+  'drive.max': ['Player: top speed (m/s)', 0.5, 30], 'drive.rev': ['Player: reverse speed (m/s)', 0.5, 20], 'drive.acc': ['Player: acceleration', 0.5, 30], 'drive.turn': ['Player: turning (rad/s)', 0.1, 6], 'drive.aiTurn': ['Computer: turning (rad/s)', 0.1, 6],
+  'drive.hitR': ['Hitbox: radius (m)', 0.2, 4], 'drive.h': ['Hitbox: height (m)', 0.5, 6],
+};
+const WEAPON: Record<string, Spec> = {
+  dmg: ['Damage', 0, 5000], range: ['Range the computer opens fire at (m)', 1, 200], min: ['Minimum range (m)', 0, 100], acc: ['Computer: chance to hit up close', 0, 1], accFar: ['Computer: share of that left at full range', 0, 1],
+  miss: ['Computer: scatter (m)', 0, 30], missPer: ['Computer: extra scatter per metre', 0, 1], fallFrom: ['Full damage up to (m)', 0, 500], fallTo: ['Damage stops dropping at (m)', 0, 500], fallMin: ['Share of damage left there', 0, 1],
+  radius: ['Blast radius (m)', 0.5, 30], edge: ['Share of damage at the edge of the blast', 0, 1], av: ['Damage to vehicles (×)', 0, 20], rof: ['Shots a second', 0.05, 20], crewGap: ['Computer: seconds between shots', 0.2, 60], mag: ['Shots before reloading', 1, 500, true], reload: ['Reload time (s)', 0.1, 30],
+  supp: ['Suppression from each shot', 0, 5], setup: ['Set-up time (s)', 0.1, 20], speed: ['Flight speed (m/s)', 5, 200], spread: ['Player: spread (rad)', 0, 0.3], adsSpread: ['Player: share of spread when aiming', 0, 1], kick: ['Player: recoil (rad)', 0, 0.3], 'scope.0': ['Lowest zoom (×)', 1, 20], 'scope.1': ['Highest zoom (×)', 1, 20],
+};
+const TAKES = { 'takes.bullet': UNIT['takes.bullet'], 'takes.explosion': UNIT['takes.explosion'], 'takes.piercing': UNIT['takes.piercing'] };
+const BLAST = { radius: WEAPON.radius, edge: WEAPON.edge, av: WEAPON.av };
+const RULES: Record<string, [title: string, values: object, specs: Record<string, Spec>]> = {
+  officer: ['Officer', OFFICER, { hp: ['Health', 1, 10000], heal: ['Healing at HQ (health/s)', 0, 1000], respawn: ['Seconds until a new one arrives', 0.5, 120], 'takes.bullet': UNIT['takes.bullet'], 'takes.explosion': UNIT['takes.explosion'], 'takes.piercing': UNIT['takes.piercing'] }],
+  player: ['Any player on foot', PLAYER, { speed: ['Walking speed (m/s)', 0.5, 20], sprint: ['Sprinting (×)', 1, 5], aimSpeed: ['Speed while aiming (×)', 0.05, 2], moveSpread: ['Spread while moving (×)', 0, 10], suppSpread: ['Spread while suppressed (×)', 0, 10], hit: ['How often the computer hits you (×)', 0, 3] }],
+  grenade: ['Throwing grenades', GRENADE, { again: ['Seconds until the next one', 0.5, 120], speed: ['Throwing speed (m/s)', 4, 40], fall: ['Gravity', 2, 40], lift: ['Thrown above the sight by (rad)', -0.5, 1] }],
+  smoke: ['Smoke canisters', SMOKE, { again: ['Seconds until the next one', 0.5, 300], last: ['Smokes and marks a target for (s)', 1, 600] }],
+  combat: ['Hitting and damage', COMBAT, { vary: ['Computer: damage varies by (±)', 0, 1], atVehicle: ['Computer: accuracy against vehicles (×)', 0, 5], atMoving: ['Computer: accuracy against moving men (×)', 0, 5], fromMovingVehicle: ['Computer: accuracy from a moving vehicle (×)', 0, 5], retreatDmg: share('Damage taken while retreating (×)'), wallDmg: ['Blast damage to walls (×)', 0, 20] }],
+  cover: ['Cover', COVER, { hit: ['Bullets hit men in cover (×)', 0, 2], blast: ['Blast damage to men in cover (×)', 0, 2], houseHit: ['Bullets hit men in buildings (×)', 0, 2], houseBlast: ['Blast damage to men in buildings (×)', 0, 2], vehicle: ['A vehicle gives cover within (m)', 0, 20] }],
+  pinned: ['Suppressed squads', PINNED, { at: ['Suppressed above', 0.1, 20], fade: ['Suppression lost each second', 0, 5], hit: ['Bullets hit them (×)', 0, 2], dmg: ['Bullet damage to them (×)', 0, 2], aim: ['Their own accuracy (×)', 0, 2], move: ['Squad speed (×)', 0, 2], walk: ['Player speed (×)', 0, 2], reload: ['Bazooka and mortar reload speed (×)', 0.05, 3], wild: ['Bazooka and mortar scatter (×)', 0, 10] }],
+  stuck: ['Pinned squads (heavy MG only)', STUCK, { at: ['Pinned above', 0.1, 20], most: ['Suppression goes no higher than', 0.1, 40], aim: ['Their own accuracy (×)', 0, 2], crawl: ['Player speed (×)', 0, 2], near: ['Each round suppresses squads within (m)', 0, 50] }],
+  hmg: ['Heavy MG crews', HMG, { arc: ['Arc to either side (rad)', 0.05, 3.14], wait: ['Seconds before they turn', 0, 30], pack: ['Seconds to pack up', 0, 30], calm: ['Quiet seconds before they turn back', 0, 120] }],
+  wade: ['In water', WADE, { hit: ['Bullets hit them (×)', 0, 5], body: ['Width to a player’s bullets (m)', 0.1, 3] }],
+  sight: ['Sight', SIGHT, { man: ['Men and vehicles see (m)', 5, 300], sniper: ['Snipers see (m)', 5, 300] }],
+  squad: ['Squads', SQUAD, { retreat: ['Retreating speed (×)', 0.5, 5], reinforceCost: ['Reinforcing: manpower a man', 0, 500, true], reinforceTime: ['Reinforcing: seconds a man', 0.1, 60], heal: ['Healing at HQ (health/s)', 0, 1000] }],
+  repair: ['Vehicle repair', REPAIR, { after: ['Starts after quiet seconds', 0, 120], rate: ['Health a second', 0, 1000] }],
+  hqGun: ['HQ guns', HQ_GUN, { dmg: ['Damage', 0, 5000], acc: ['Chance to hit', 0, 1], gap: ['Seconds between shots', 0.05, 30], reach: ['Reach beyond the HQ zone (m)', 0, 100] }],
+  economy: ['Manpower and sectors', ECONOMY, { start: ['At the start of a match', 0, 5000, true], most: ['Most a side can save', 100, 10000, true], base: ['Income a minute', 0, 5000], sector: ['Extra a minute for each sector', 0, 1000], cap: ['Squads a side', 1, 24, true], capture: ['Capture speed (points/s)', 0.5, 100] }],
+  supply: ['Supply truck', SUPPLY, { first: ['First one after (s)', 0, 1800], again: ['Next one after a loss (s)', 1, 1800], near: ['Reach (m)', 1, 100], rate: ['Fire rate nearby (×)', 0.1, 5], every: ['Seconds for each free man', 0.5, 300], loot: ['Manpower for destroying it', 0, 5000, true] }],
+  strike: ['Airstrike', STRIKE, { ...BLAST, cost: ['Cost (manpower)', 0, 1500, true], cd: ['Seconds between airstrikes', 0, 600], first: ['First one after (s)', 0, 1800], delay: ['Warning (s)', 0.5, 60], len: ['Length of the strip (m)', 5, 150], wid: ['Width of the strip (m)', 1, 60], bombs: ['Bombs', 1, 40, true], gap: ['Seconds between bombs', 0.02, 3], dmg: ['Damage of each bomb', 0, 5000] }],
+  fire: ['Confirmed targets', FIRE, { radius: ['An airstrike must be aimed within (m)', 1, 200], aiSpot: ['Without officers: seconds a squad must watch an enemy', 0, 60] }],
+  mortarPit: ['Mortar emplacement', MORTAR_PIT, { crew: ['Men (from the next match)', 1, 8, true] }],
+  tower: ['Lookout tower', TOWER, { height: ['Height of the platform (m)', 3, 15], teams: ['Sniper teams on it (from the next match)', 0, 4, true], hp: ['Health', 1, 10000], ...TAKES }],
+  dump: ['Fuel and ammo dump', DUMP, { hp: ['Health', 1, 10000], ...TAKES, ...BLAST, dmg: ['Damage when it blows up', 0, 5000] }],
+};
+export const ruleTitle = (k: string) => RULES[k][0];
+
+/** values nobody can change: they would do nothing, or the map is built around them */
+const SKIP = (path: string, def: StatValue) => /\.drive\.r$|^units\.truck\.(cost|build|men)$|^units\.(jeep|tank)\.men$|^weapons\.truck\.|^weapons\.binoc\.(?!scope)|^weapons\.grenade\.(range|reload)$|^weapons\.smoke\.(kind|dmg|range|reload|supp)$/.test(path) || (/^weapons\..*\.(acc|spread)$/.test(path) && def === 0);
+
+interface Slot extends Field { obj: Record<string, unknown>; key: string }
+const SLOTS = new Map<string, Slot>();
+function walk(obj: Record<string, unknown>, path: string, rest: string, specs: Record<string, Spec>) {
+  for (const [key, v] of Object.entries(obj)) {
+    const p = `${path}.${key}`, r = rest ? `${rest}.${key}` : key; if (typeof v === 'object' && v !== null) { walk(v as Record<string, unknown>, p, r, specs); continue; }
+    if (key === 'kind') { if (!SKIP(p, v as string)) SLOTS.set(p, { obj, key, path: p, label: 'Damage type', def: v as string, lo: 0, hi: 0, whole: false, pick: DAMAGE_KINDS }); continue; }
+    if (key === 'auto') { if (!SKIP(p, true) && 'fallMin' in obj) SLOTS.set(p, { obj, key, path: p, label: 'Player: fully automatic', def: v as boolean, lo: 0, hi: 0, whole: false }); continue; }
+    if (typeof v !== 'number' || SKIP(p, v)) continue; const s = specs[r]; if (!s) throw new Error(`${p} is missing from shared/tuning.ts`);
+    if (v < s[1] || v > s[2] || (s[3] && !Number.isInteger(v))) throw new Error(`${p}: ${v} is outside its limits in shared/tuning.ts`);
+    SLOTS.set(p, { obj, key, path: p, label: s[0], def: v, lo: s[1], hi: s[2], whole: !!s[3] });
+  }
+}
+for (const [k, v] of Object.entries(TYPES)) walk(v as unknown as Record<string, unknown>, `units.${k}`, '', UNIT);
+for (const [k, v] of Object.entries(WEAP)) if (k !== 'truck' && k !== 'binoc') walk(v as unknown as Record<string, unknown>, `weapons.${k}`, '', WEAPON);
+walk(WEAP.binoc.scope as unknown as Record<string, unknown>, 'weapons.binoc.scope', 'scope', WEAPON);
+for (const [k, [, v, specs]] of Object.entries(RULES)) walk(v as Record<string, unknown>, k, '', specs);
+
+export const FIELDS: ReadonlyMap<string, Field> = SLOTS;
+export const statNow = (path: string) => { const s = SLOTS.get(path)!; return s.obj[s.key] as StatValue; };
+/** makes a value sent by the host safe to use; null: no such value, or not of the right kind */
+export function readStat(path: unknown, v: unknown): StatValue | null {
+  const s = typeof path === 'string' ? SLOTS.get(path) : undefined; if (!s || typeof v !== typeof s.def) return null;
+  if (s.pick) return Object.hasOwn(s.pick, v as string) ? (v as string) : null; if (typeof v !== 'number') return v as boolean;
+  return Number.isFinite(v) ? clamp(s.whole ? Math.round(v) : v, s.lo, s.hi) : null;
+}
+/** puts everything back as the config files have it, then makes these changes */
+export function applyTuning(t: Tuning) { for (const s of SLOTS.values()) { const v = Object.hasOwn(t, s.path) ? readStat(s.path, t[s.path]) : null; s.obj[s.key] = v ?? s.def; } }
+export const showStat = (f: Field, v: StatValue) => (f.pick ? f.pick[v as string] : typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v));
+/** what a value belongs to: "Rifle", "Tank", "Cover" */
+export function ownerOf(path: string) { const [a, b] = path.split('.'); return a === 'units' ? TYPES[b as keyof typeof TYPES].name : a === 'weapons' ? WEAP[b as keyof typeof WEAP].name : RULES[a][0]; }
+/** where a value is written down, for making a change last */
+export function sourceOf(path: string) {
+  const [a, ...r] = path.split('.'), file = a === 'weapons' ? 'weapons.ts' : a === 'units' || a === 'officer' || a === 'player' ? 'units.ts' : a === 'mortarPit' || a === 'tower' || a === 'dump' ? 'setpieces.ts' : 'rules.ts', name = a === 'units' ? 'TYPES' : a === 'weapons' ? 'WEAP' : { hqGun: 'HQ_GUN', mortarPit: 'MORTAR_PIT' }[a] ?? a.toUpperCase();
+  return `shared/config/${file}: ${name}.${r.join('.')}`;
+}

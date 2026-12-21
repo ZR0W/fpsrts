@@ -1,7 +1,7 @@
 // The real map and what is new on it: hills, tall grass, houses that break, airstrikes and cheats.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { START_MP, STRIKE, TYPES, WEAP } from '../shared/defs.ts';
+import { ECONOMY, STRIKE, TYPES, WEAP } from '../shared/defs.ts';
 import { CROSSROADS } from '../shared/map.ts';
 import { parseClient } from '../shared/protocol.ts';
 import { LINTEL, World } from '../shared/world.ts';
@@ -64,9 +64,9 @@ test('walls stop bullets, windows do not, and shells open the way', () => {
 test('an airstrike costs manpower, warns, lands after the delay along the strip, and has to be reloaded', () => {
   const g = empty([CMD, FOE]); g.teams[0].mp = 500; assert.match(g.airstrike(0, 0, 0, 0)!, /not ready/); g.teams[0].strikeCd = 0; assert.match(g.airstrike(0, 160, 0, 0)!, /enemy HQ/); g.teams[0].mp = 10; assert.match(g.airstrike(0, 0, 0, 0)!, /manpower/); g.teams[0].mp = 500;
   const along = g.spawnSquad(1, 'rifle', -95, -45), aside = g.spawnSquad(1, 'rifle', -65, -60), ours = g.spawnSquad(0, 'rifle', -95, -66); for (const q of [along, aside, ours]) for (const m of q.men) m.rel = 1e9; g.events = [];
-  assert.equal(g.airstrike(0, -95, -55, 0), null); assert.ok(g.teams[0].mp < 500 - STRIKE.cost + 1); assert.match(g.airstrike(0, -95, -55, 0)!, /not ready/); g.computeVis(); assert.ok(viewFor(g, g.players.get(3)!, false).head.ev.some(e => e.e === 'strike'), 'the enemy under it is warned');
+  g.dropSmoke(0, -95, -55); g.events = []; assert.equal(g.airstrike(0, -95, -55, 0), null); assert.ok(g.teams[0].mp < 500 - STRIKE.cost + 1); assert.match(g.airstrike(0, -95, -55, 0)!, /not ready/); g.computeVis(); assert.ok(viewFor(g, g.players.get(3)!, false).head.ev.some(e => e.e === 'strike'), 'the enemy under it is warned');
   run(g, STRIKE.delay - 0.5); assert.equal(aliveMen(along).length, 5); run(g, 3); assert.ok(aliveMen(along).length <= 1, `${aliveMen(along).length} left`); assert.equal(aliveMen(aside).length, 5); assert.equal(aliveMen(ours).length, 5, 'no friendly fire'); assert.equal(g.strikes.length, 0);
-  run(g, STRIKE.cd); g.teams[0].mp = 500; assert.equal(g.airstrike(0, 0, 0, 1), null);
+  run(g, STRIKE.cd); g.teams[0].mp = 500; g.dropSmoke(0, 0, 0); assert.equal(g.airstrike(0, 0, 0, 1), null);
   assert.deepEqual(parseClient('{"t":"strike","x":1,"z":2,"dir":0.5}'), { t: 'strike', x: 1, z: 2, dir: 0.5 }); assert.equal(parseClient('{"t":"strike","x":1,"z":2}'), null);
 });
 test('a sniper kills a man with one hit, and a tank shell reaches further than a mortar', () => {
@@ -74,7 +74,7 @@ test('a sniper kills a man with one hit, and a tank shell reaches further than a
 });
 test('lifting the fog helps one side only', () => {
   const g = empty([CMD, FOE]), theirs = g.spawnSquad(1, 'rifle', 60, 50), ours = g.spawnSquad(0, 'rifle', -60, 50); g.reveal[0] = true; g.computeVis(); assert.ok(g.vis[0].has(theirs.men[0])); assert.ok(!g.vis[1].has(ours.men[0]));
-  assert.equal(viewFor(g, g.players.get(1)!, true).head.slow!.reveal, true); assert.equal(viewFor(g, g.players.get(3)!, true).head.slow!.reveal, false); assert.equal(g.teams[0].mp < START_MP + 5, true);
+  assert.equal(viewFor(g, g.players.get(1)!, true).head.slow!.reveal, true); assert.equal(viewFor(g, g.players.get(3)!, true).head.slow!.reveal, false); assert.equal(g.teams[0].mp < ECONOMY.start + 5, true);
 });
 test('AI against AI on the real map plays to a finish, quickly enough to run in real time', t => {
   const g = new Game(world, { seed: 5, difficulty: 'normal', tickets: 300, sandbox: false }, [OFF]); let n = 0, worst = 0, strikes = 0, caps = 0; const own = g.points.map(p => p.own), t0 = performance.now();

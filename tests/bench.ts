@@ -1,7 +1,7 @@
 // How fast one game window draws, in the same scenes every time, and whether units still look the same.
 //   npm run bench -- before                    measure, and save pictures of every unit
 //   npm run bench -- after --against before    the same, then compare the two
-//   add --map bertas for another map than Crossroads
+//   add --map bertas for another map than Crossroads, or --map generated --seed 12
 //   add --screen to keep to the screen's refresh rate, as players see it (no pictures)
 // Results go to tests/shots/bench/. Close other programs first: they share the graphics chip.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -42,14 +42,14 @@ const DIFF = `async ([a, b]) => { const px = async u => { const i = new Image();
 
 try {
   const p = await (await b.newContext({ viewport: { width: 1440, height: 860 } })).newPage(); p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  await p.goto(`http://127.0.0.1:${web.port}/#host=${room.hostKey}`); await p.waitForSelector('#join:not([hidden])'); await p.fill('#name', 'Bench'); await p.click('#joinform button'); await p.waitForSelector('#lobby:not([hidden])'); const map = args.includes('--map') ? args[args.indexOf('--map') + 1] : 'crossroads'; await p.selectOption('select:has(option[value=bertas])', map); await until(p, `__sc.room.map === '${map}'`); await p.click('#go button:text("Debug sandbox"):not([disabled])');
+  await p.goto(`http://127.0.0.1:${web.port}/#host=${room.hostKey}`); await p.waitForSelector('#join:not([hidden])'); await p.fill('#name', 'Bench'); await p.click('#joinform button'); await p.waitForSelector('#lobby:not([hidden])'); const map = args.includes('--map') ? args[args.indexOf('--map') + 1] : 'crossroads'; await p.selectOption('select:has(option[value=bertas])', map); await until(p, `__sc.room.map === '${map}'`); if (args.includes('--seed')) { const seed = args[args.indexOf('--seed') + 1]; await p.evaluate(`__sc.net.send({ t: 'cfg', seed: ${Number(seed)} })`); await until(p, `__sc.room.seed === ${Number(seed)}`); } await p.click('#go button:text("Debug sandbox"):not([disabled])');
   await until(p, '__sc.room?.phase === "playing" && __sc.match?.view === "cmd"');
   const g = room.game!, me = [...g.players.values()][0], all: Result[] = []; g.freezeAI = true; const look = (x: number, z: number, h: number) => p.evaluate(`Object.assign(__sc.match.stage.cam, { x: ${x}, z: ${z}, h: ${h} })`);
   await look(-130, 0, 75); await sleep(1000); all.push(await measure(p, 'commander, quiet', 4000));
   // twelve squads a side, the most there can be, who cannot die, so that every run has the same number of men
   const army: SquadType[] = ['rifle', 'rifle', 'rifle', 'rifle', 'rifle', 'hmg', 'hmg', 'mortar', 'sniper', 'bazooka', 'jeep', 'tank'], tough = () => { for (const s of g.soldiers) if (s.alive) s.hp = s.maxhp = 1e7; };
   for (const t of [0, 1] as Team[]) army.forEach((k, i) => { const q = g.spawnSquad(t, k, (t ? -108 : -146) + (i % 2) * 5, -33 + i * 6); if (i < 3) g.order(q, 'amove', t ? -112 : -140, -20 + i * 14); }); tough();
-  const strike = async () => { g.teams[0].strikeCd = 0; g.teams[0].mp = 1000; const why = g.airstrike(0, -108, 0, 0); if (why) throw new Error(why); while (g.strikes.length && g.strikes[0].t > 0.3) { tough(); await sleep(15); } };
+  const strike = async () => { g.teams[0].strikeCd = 0; g.teams[0].mp = 1000; g.dropSmoke(0, -108, 0); const why = g.airstrike(0, -108, 0, 0); if (why) throw new Error(why); while (g.strikes.length && g.strikes[0].t > 0.3) { tough(); await sleep(15); } };
   await until(p, '__sc.match.ents.length > 70'); await sleep(2500); all.push(await measure(p, 'commander, 24 squads fighting', 8000)); await strike(); all.push(await measure(p, 'commander, airstrike', 4000)); const men = g.soldiers.filter(s => s.alive && !s.inactive).length;
   await p.keyboard.press('Tab'); await until(p, '__sc.match.view === "field"'); me.ent!.hp = me.ent!.maxhp = 1e9; me.ent!.x = me.c.x = -156; me.ent!.z = me.c.z = 0; await until(p, 'Math.abs(__sc.match.field.x + 156) < 0.5'); await sleep(2500); all.push(await measure(p, 'officer, 24 squads fighting', 8000)); await strike(); all.push(await measure(p, 'officer, airstrike', 4000));
   const chip = await p.evaluate('__sc.match.stage.chip()') as string, pics = screen ? [] : await p.evaluate(GALLERY) as string[]; pics.forEach((u, i) => writeFileSync(join(out, `${label}-${i}.png`), Buffer.from(u.split(',')[1], 'base64'))); writeFileSync(join(out, `${label}.json`), JSON.stringify(all, null, 1));

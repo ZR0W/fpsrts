@@ -1,0 +1,41 @@
+// The rules of combat and the economy: cover, suppression, healing, manpower, the airstrike and the supply truck.
+// What each number means, and its limits: shared/tuning.ts.
+
+/** how often the computer's shots hit, next to the weapon's own accuracy; `vary`: every hit does up to this much more or less damage */
+export const COMBAT = { vary: 0.2, atVehicle: 1.25, atMoving: 0.85, fromMovingVehicle: 0.75, retreatDmg: 0.5, wallDmg: 1.5 };
+/** in cover, the computer's shots hit this much less often and blasts do this much less harm. `vehicle`: metres from a friendly vehicle that count as cover */
+export const COVER = { hit: 0.6, blast: 0.75, houseHit: 0.45, houseBlast: 0.6, vehicle: 4 };
+/** Suppressed (the meter is above `at`; it sinks by `fade` a second) men hug the ground: the computer's bullets hit them this much less often, and any bullet does this much less harm. Blasts ignore it.
+ *  `aim`: how often their own shots still hit, so that a machine gun holds off a squad it no longer kills. `move`, `walk`: pace of
+ *  a squad, and of a player. Bazooka and mortar crews reload at `reload` times the speed and scatter `wild` times as wide */
+export const PINNED = { at: 1, fade: 0.4, hit: 0.6, dmg: 0.4, aim: 0.2, move: 0.8, walk: 0.7, reload: 0.5, wild: 2.5 };
+/** Sustained HMG fire goes further and pins a squad: above `at` it cannot advance (retreat still works), its shots hit `aim` as often, and a player only crawls.
+ *  Nothing but an HMG raises the meter past `at`; `most` is where it ends, high enough to last through a reload. Each HMG round shakes every enemy squad within `near` metres of where it lands */
+export const STUCK = { at: 2.5, most: 4.5, aim: 0.02, crawl: 0.35, near: 8 };
+/** A set-up HMG fires only `arc` radians to either side of where it was laid. A computer crew with enemies only outside that waits `wait` seconds, then
+ *  spends `pack` seconds packing up before it sets up again facing them. After `calm` quiet seconds it turns back to the way it was told to face */
+export const HMG = { arc: 0.42, wait: 1, pack: 1.4, calm: 5 };
+/** an officer's grenades. `again`: seconds until a thrown one is replaced; `speed`, `fall`, `lift`: how it flies, and how far above the sight it is thrown (radians) */
+export const GRENADE = { again: 12, speed: 18, fall: 12, lift: 0.22 };
+/** An officer's smoke canisters, thrown like a grenade. Where one lands it marks a confirmed target. `again`: seconds until a thrown one is replaced; `last`: seconds it smokes */
+export const SMOKE = { again: 30, last: 45 };
+/** Fire from above needs someone on the ground: it may only be aimed within `radius` metres of a confirmed target, which is an officer's smoke or an officer's ping.
+ *  A side without human officers confirms with its squads instead, once they have watched an enemy for `aiSpot` seconds */
+export const FIRE = { radius: 25, aiSpot: 4 };
+/** men in water are hit this much more often, have no cover and cannot duck; `body`: how wide they are for a player's bullets, against 0.38 m on land */
+export const WADE = { hit: 1.5, body: 0.6 };
+/** metres at which a man, or a sniper, uncovers the map for his side */
+export const SIGHT = { man: 45, sniper: 70 };
+/** `retreat`: how much faster than usual a retreating squad runs, however hard it is being shot at */
+export const SQUAD = { retreat: 1.5, reinforceCost: 30, /** seconds at HQ for each man */ reinforceTime: 4, /** health a second at HQ */ heal: 8 };
+/** vehicles mend themselves at `rate` health a second, `after` seconds without fighting */
+export const REPAIR = { after: 8, rate: 14 };
+/** the guns that protect each HQ */
+export const HQ_GUN = { dmg: 28, acc: 0.75, gap: 0.45, reach: 6 };
+/** manpower: at the start, the most a side can save up, a minute for nothing, a minute for each sector. `cap`: squads a side. `capture`: points a second towards 100 for one squad */
+export const ECONOMY = { start: 400, most: 1500, base: 225, sector: 28, cap: 12, capture: 7 };
+/** The supply truck of the side named in the map. The first comes after `first` seconds, the next `again` seconds after one is lost. Friends within `near` metres fire and reload
+ *  `rate` times as fast, and every `every` seconds one of their squads gets a man back for nothing. Whoever destroys it gains `loot` manpower */
+export const SUPPLY = { first: 120, again: 150, near: 25, rate: 1.35, every: 10, loot: 300 };
+/** the commander's airstrike: bombs along a strip `len` by `wid` metres, `delay` seconds after the call */
+export const STRIKE = { kind: 'piercing' as const, cost: 200, cd: 75, first: 60, delay: 6, len: 40, wid: 11, bombs: 12, gap: 0.11, dmg: 170, radius: 7.5, edge: 0.2, av: 2.4 };
