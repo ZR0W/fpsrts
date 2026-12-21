@@ -15,7 +15,9 @@ export interface Vec3 { x: number; y: number; z: number }
 /** distance along a ray to an upright cylinder standing at height `base` (a man, a vehicle, a flagpole), or -1 */
 export function rayPost(o: Vec3, d: Vec3, x: number, z: number, r: number, h: number, base = 0) {
   const fx = o.x - x, fz = o.z - z, A = d.x * d.x + d.z * d.z, B = 2 * (fx * d.x + fz * d.z), disc = B * B - 4 * A * (fx * fx + fz * fz - r * r); if (disc < 0 || A < 1e-9) return -1;
-  const t = (-B - Math.sqrt(disc)) / (2 * A), y = o.y + d.y * t - base; return t < 0 || y < 0 || y > h ? -1 : t;
+  const t = (-B - Math.sqrt(disc)) / (2 * A), y = o.y + d.y * t - base;
+  if (y > h && d.y < 0) { const top = (base + h - o.y) / d.y; return top >= 0 && top <= (-B + Math.sqrt(disc)) / (2 * A) ? top : -1; } // comes down on it from above
+  return t < 0 || y < 0 || y > h ? -1 : t;
 }
 const CELL = 2, BUCKET = 10, REACH = 2;
 export const DOOR = 2.2, WALL = 0.3, /** a window opens from SILL up to LINTEL, and is WIDE times as wide as the solid wall beside it */ SILL = 0.9, LINTEL = 2.4, WIDE = 2, GRASS_H = 1.5, /** height of the water's surface */ WATER = -0.6, TREE_H = 7;
@@ -252,11 +254,16 @@ export class World {
     for (let k = 1; k < n; k++) { const u = k / n, x = lerp(ax, bx, u), z = lerp(az, bz, u), over = lerp(ya, yb, u) - this.ground(x, z); if (over < 0) return Infinity; if (over < TREE_H) { const p = this.plants(x, z); if (p === 2 || (p === 1 && over < GRASS_H)) thick++; } }
     return thick ? thick * d / n * GRASS : 0;
   }
+  /** Does a low wall, a row of sandbags or a window sill cut the line between two heights above the ground? sight() leaves those out: only someone crouching, or a thing on the ground, has to ask */
+  lowWall(ax: number, az: number, bx: number, bz: number, ha: number, hb: number) {
+    const o = { x: ax, y: this.stand(ax, az) + ha, z: az }, d = { x: bx - ax, y: this.stand(bx, bz) + hb - o.y, z: bz - az };
+    return this.along(ax, az, bx, bz, b => { if (!b.low) return false; const t = this.rayBlock(o, d, b.x0, b.x1, b.y - 1, b.y + b.h, b.z0, b.z1); return t >= 0 && t < 1; });
+  }
   los(ax: number, az: number, bx: number, bz: number, ha?: number, hb?: number) { return this.sight(ax, az, bx, bz, ha, hb) < Infinity; }
-  /** how far a standing man sees a standing man in one direction, before a hill, a wall or tall grass stops him (for drawing the fog) */
-  reach(x: number, z: number, dx: number, dz: number, range: number) {
-    const eye = this.stand(x, z) + 1.6; let wall = range, rise = -Infinity, grass = 0;
-    this.along(x, z, x + dx * range, z + dz * range, o => { if (!o.low) { const t = segBox(x, z, x + dx * range, z + dz * range, o, 0); if (t >= 0 && o.y + o.h > eye) wall = Math.min(wall, t * range); } return false; });
+  /** how far a man sees a standing man in one direction, before a hill, a wall or tall grass stops him (for drawing the fog). `up`: his eyes; below 1.6 he crouches, and low walls stop him too */
+  reach(x: number, z: number, dx: number, dz: number, range: number, up = 1.6) {
+    const eye = this.stand(x, z) + up; let wall = range, rise = -Infinity, grass = 0;
+    this.along(x, z, x + dx * range, z + dz * range, o => { if (!o.low || up < 1.6) { const t = segBox(x, z, x + dx * range, z + dz * range, o, 0); if (t >= 0 && o.y + o.h > eye) wall = Math.min(wall, t * range); } return false; });
     for (let s = CELL; s < wall; s += CELL) {
       const px = x + dx * s, pz = z + dz * s, g = this.ground(px, pz); if ((g + 1.2 - eye) / s < rise) return s - CELL; rise = Math.max(rise, (g - eye) / s);
       if (this.inGrass(px, pz)) grass += CELL * GRASS; if (s + grass > range) return s;

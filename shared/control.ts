@@ -1,9 +1,11 @@
 // One player's body: walking, aiming, reloading, setting up, driving. The server runs this for real; the client runs the
 // very same code ahead of time so your own movement feels instant, then replays it on top of each server correction.
-import { GRENADE, SMOKE, isThrown, SUPPLY, HMG, PINNED, STUCK, clamp, lerp, PLAYER, turn, vehicleOf, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
+import { CROUCH, GRENADE, SATCHEL, SMOKE, isThrown, SUPPLY, HMG, PINNED, STUCK, clamp, lerp, PLAYER, turn, vehicleOf, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
 import type { Vec3, World } from './world.ts';
 
 export const CMD_DT = 1 / 60;
+/** seconds that getting down or up takes: the view moves, and the gun waits, so nobody shoots from a height he is not at yet */
+export const DUCK = 0.2;
 export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, TRIG: 64, ADS: 128, SETUP: 256, RELOAD: 512, SWITCH: 1024, USE: 2048, BRAKE: 4096, DRIVE: 8192, SLOT1: 16384, SLOT2: 32768, SLOT3: 65536, SLOT4: 131072, /** pressed once: down, or up again */ CROUCH: 262144, SLOT5: 524288 } as const;
 export const BTN_ALL = 1048575;
 /** s: sequence number, b: buttons, y: yaw (or the look offset while driving), p: pitch */
@@ -28,34 +30,46 @@ export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean
   const dt = CMD_DT, b = cmd.b, on = (m: number) => (b & m) !== 0;
   c.pitch = clamp(cmd.p, -1.35, 1.35);
   if (c.drive) {
-    stepDrive(c, cmd, world); if (c.wpn !== 'cannon') return null;
+    c.crouch = false; c.plant = 0; stepDrive(c, cmd, world); if (c.wpn !== 'cannon') return null;
     c.pitch = clamp(c.pitch, -0.3, 0.35); tickGun(c, env.fast); return on(BTN.DRIVE) && on(BTN.TRIG | BTN.FIRE) ? pull(c) : null;
   }
   if (on(BTN.DRIVE)) return null; // sent before we stepped out of the jeep
-  const w = WEAP[c.wpn];
+  const w = WEAP[c.wpn], low = c.crouch;
   c.yaw = wrapA(cmd.y);
   if (on(BTN.SETUP) && w.setup && !c.setting && c.rel <= 0) { c.setTo = c.set < 0.5; c.setting = true; if (c.setTo) c.setDir = c.yaw; }
   if (c.setting) { c.set = clamp(c.set + (c.setTo ? 1 : -1) * dt / 1.4, 0, 1); if (c.set === (c.setTo ? 1 : 0)) c.setting = false; }
   if (c.set >= 1 && c.wpn === 'hmg') c.yaw = wrapA(c.setDir + clamp(wrapA(c.yaw - c.setDir), -HMG.arc, HMG.arc));
   let mx = +on(BTN.RIGHT) - +on(BTN.LEFT), mz = +on(BTN.FWD) - +on(BTN.BACK);
   if (c.set > 0 || c.setting) mx = mz = 0;
-  const spd = PLAYER.speed * (on(BTN.SPRINT) && mz > 0 ? PLAYER.sprint : 1) * (c.ads > 0.5 ? PLAYER.aimSpeed : 1) * (env.pin ? STUCK.crawl : env.supp ? PINNED.walk : 1);
+  // a set-up weapon has its own height, and the water is too deep to duck in; running stands you up
+  if (on(BTN.CROUCH)) c.crouch = !c.crouch; if (c.set > 0 || c.setting || (on(BTN.SPRINT) && mz > 0) || world.wading(c.x, c.z)) c.crouch = false; if (c.crouch !== low) c.cd = Math.max(c.cd, DUCK);
+  const spd = PLAYER.speed * (on(BTN.SPRINT) && mz > 0 ? PLAYER.sprint : 1) * (c.ads > 0.5 ? PLAYER.aimSpeed : 1) * (env.pin ? STUCK.crawl : (env.supp ? PINNED.walk : 1) * (c.crouch ? CROUCH.speed : 1));
   const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), vx = fx * mz - fz * mx, vz = fz * mz + fx * mx, l = Math.hypot(vx, vz);
   c.moving = l > 0;
   if (l) { const go = spd * world.climb(c.x, c.z, vx / l, vz / l) * dt; c.x += vx / l * go; c.z += vz / l * go; }
   world.pushOut(c, 0.35);
   // weapon
   tickGun(c, env.fast);
-  const i = env.kit.indexOf(c.wpn), want = on(BTN.SLOT1) ? env.kit[0] : on(BTN.SLOT2) ? env.kit[1] : on(BTN.SLOT3) ? env.kit[2] : on(BTN.SLOT4) ? env.kit[3] : on(BTN.SWITCH) && i >= 0 ? env.kit[(i + 1) % env.kit.length] : undefined;
-  if (want && want !== c.wpn) { c.wpn = want; c.ads = c.rel = c.kick = 0; c.cd = 0.35; return null; }
+  const i = env.kit.indexOf(c.wpn), want = on(BTN.SLOT1) ? env.kit[0] : on(BTN.SLOT2) ? env.kit[1] : on(BTN.SLOT3) ? env.kit[2] : on(BTN.SLOT4) ? env.kit[3] : on(BTN.SLOT5) ? env.kit[4] : on(BTN.SWITCH) && i >= 0 ? next(env.kit, i) : undefined;
+  if (want && want !== c.wpn) { c.wpn = want; c.ads = c.rel = c.kick = c.plant = 0; c.cd = 0.35; return null; }
+  if (c.wpn === 'satchel') return satchel(c, on(BTN.FIRE), on(BTN.SETUP));
   if (on(BTN.RELOAD)) startReload(c);
   c.ads = clamp(c.ads + ((on(BTN.ADS) || c.wpn === 'binoc') && !w.setup && !isThrown(c.wpn) && c.rel <= 0 ? 1 : -1) * dt * 6, 0, 1);
   if (!((w.auto && on(BTN.FIRE)) || on(BTN.TRIG))) return null;
   return pull(c);
 }
+/** the next weapon for Q, which leaves out the satchel charge: that one is only taken in hand on purpose */
+const next = (kit: readonly WeaponKey[], i: number) => { const k = kit[(i + 1) % kit.length]; return k === 'satchel' ? kit[0] : k; };
+/** hold still and hold the button to plant a charge at your feet; right-click sets it off, from anywhere */
+function satchel(c: Ctl, hold: boolean, fire: boolean): FireResult {
+  if (fire && c.laid) { c.laid = false; c.satch = SATCHEL.again; c.plant = 0; return 'detonate'; }
+  if (!hold || c.moving || c.laid || c.satch > 0) { c.plant = 0; return null; }
+  if ((c.plant += CMD_DT) < SATCHEL.plant) return null; c.plant = 0; c.laid = true; return 'plant';
+}
 function tickGun(c: Ctl, fast = false) {
   const dt = CMD_DT * (fast ? SUPPLY.rate : 1); c.cd = Math.max(0, c.cd - dt); if (c.ammo.grenade >= WEAP.grenade.mag) c.nade = 0; else if ((c.nade += dt) >= GRENADE.again) { c.nade = 0; c.ammo.grenade++; }
   if (c.ammo.smoke >= WEAP.smoke.mag) c.smk = 0; else if ((c.smk += dt) >= SMOKE.again) { c.smk = 0; c.ammo.smoke++; }
+  c.satch = Math.max(0, c.satch - dt);
   c.kick = Math.max(0, c.kick - CMD_DT * 0.35); if (c.rel > 0) { c.rel -= dt; if (c.rel <= 0) { c.rel = 0; c.ammo[c.wpn] = WEAP[c.wpn].mag; } }
 }
 function pull(c: Ctl): FireResult {
@@ -85,8 +99,8 @@ function stepDrive(c: Ctl, cmd: Cmd, world: World) {
   c.moving = Math.abs(c.vel) > 0.5;
 }
 
-/** a tank's commander looks out of the hatch; a set-up HMG sits high enough to clear the 1.15 m low walls; the others kneel */
-export const eyeHeight = (c: Ctl) => (c.drive ? 2.95 : c.set > 0.5 ? (c.wpn === 'hmg' ? 1.45 : 1.25) : 1.62);
+/** a tank's commander looks out of the hatch; a set-up HMG sits high enough to clear the 1.15 m low walls; the others kneel. Crouching without one, a player's eyes are below those walls */
+export const eyeHeight = (c: Ctl) => (c.drive ? 2.95 : c.set > 0.5 ? (c.wpn === 'hmg' ? 1.45 : 1.25) : c.crouch ? CROUCH.eye : 1.62);
 export function aimDir(c: Ctl, spreadX = 0, spreadY = 0, spreadZ = 0): Vec3 {
   const p = c.pitch + c.kick, yaw = c.yaw + c.tur, d = { x: Math.sin(yaw) * Math.cos(p) + spreadX, y: Math.sin(p) + spreadY, z: Math.cos(yaw) * Math.cos(p) + spreadZ }, l = Math.hypot(d.x, d.y, d.z);
   d.x /= l; d.y /= l; d.z /= l; return d;
