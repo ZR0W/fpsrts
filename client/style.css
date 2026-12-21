@@ -15,6 +15,7 @@ button.sure{background:#5c2a22;border-color:#ff8a7a}
 input[type=text],select{font:inherit;font-size:14px;color:#e8e4d4;background:#1a1d17;border:1px solid #556048;border-radius:6px;padding:7px 9px;width:100%;user-select:text;-webkit-user-select:text}
 input[type=range]{width:100%;accent-color:#d9c98f}
 label{display:block;margin:8px 0}label>span{display:block;color:#b9c09f;font-size:12px;margin-bottom:3px}
+.seed input{width:90px;margin-right:6px}
 label.check{display:flex;gap:8px;align-items:center}label.check>span{margin:0;font-size:13px;color:inherit}
 .hud{position:fixed;inset:0;pointer-events:none;z-index:5}
 /* ---- command view ---- */

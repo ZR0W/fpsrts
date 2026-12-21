@@ -2,13 +2,14 @@
 // nothing a client sends is trusted or passed on unchecked. The server answers with JSON, plus a compact binary
 // snapshot of the battlefield 20 times a second.
 import { clamp, PINGS, SQUAD_KEYS, STYLE_CHOICES, TICKET_OPTIONS, WEAPON_KEYS, wrapA, type Difficulty, type PingKind, type StyleChoice, type SquadType, type Team, type WeaponKey } from './defs.ts';
+import { SEED_MAX } from './mapgen.ts';
 import { MAP_KEYS, type MapKey } from './maps.ts';
 import { BTN_ALL, type Cmd, type Ctl } from './control.ts';
 import type { Summary } from './probe.ts';
 import { FIELDS, readStat, type StatValue, type Tuning } from './tuning.ts';
 import type { Vec2, Vec3 } from './world.ts';
 
-export const PROTOCOL = 13;
+export const PROTOCOL = 14;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -18,7 +19,7 @@ export type DebugKey = 'ally' | 'foe' | 'reveal' | 'freeze' | 'enemy';
 export type ClientMsg =
   | { t: 'hello'; v: number; name: string; host: string; token: string; takeover: boolean }
   | { t: 'set'; name?: string; team?: Team; role?: Role; color?: number; ready?: boolean }
-  | { t: 'cfg'; map?: MapKey; difficulty?: Difficulty; style?: StyleChoice; tickets?: number; locked?: boolean; cheats?: boolean }
+  | { t: 'cfg'; map?: MapKey; /** of a generated map */ seed?: number; difficulty?: Difficulty; style?: StyleChoice; tickets?: number; locked?: boolean; cheats?: boolean }
   | { t: 'start'; sandbox: boolean } | { t: 'end' } | { t: 'lobby' } | { t: 'pause'; on: boolean } | { t: 'kick'; id: number }
   | { t: 'chat'; text: string } | { t: 'loaded' } | { t: 'ping'; n: number } | { t: 'leave' }
   | { t: 'in'; rt: number; c: Cmd[] }
@@ -51,7 +52,7 @@ export function parseClient(raw: string): ClientMsg | null {
     switch (m.t) {
       case 'hello': return { t: 'hello', v: int(m.v, 0, 1e6), name: str(m.name, 16), host: str(m.host, 64), token: str(m.token, 64), takeover: bool(m.takeover) };
       case 'set': return { t: 'set', name: opt(m.name, v => str(v, 16)), team: opt(m.team, v => oneOf(v, [0, 1] as const)), role: opt(m.role, v => oneOf(v, ['commander', 'officer', 'spectator'] as const)), color: opt(m.color, v => int(v, 0, 7)), ready: opt(m.ready, bool) };
-      case 'cfg': return { t: 'cfg', map: opt(m.map, v => oneOf(v, MAP_KEYS)), difficulty: opt(m.difficulty, v => oneOf(v, ['easy', 'normal', 'hard'] as const)), style: opt(m.style, v => oneOf(v, STYLE_CHOICES)), tickets: opt(m.tickets, v => oneOf(v, TICKET_OPTIONS)), locked: opt(m.locked, bool), cheats: opt(m.cheats, bool) };
+      case 'cfg': return { t: 'cfg', map: opt(m.map, v => oneOf(v, MAP_KEYS)), seed: opt(m.seed, v => int(v, 1, SEED_MAX)), difficulty: opt(m.difficulty, v => oneOf(v, ['easy', 'normal', 'hard'] as const)), style: opt(m.style, v => oneOf(v, STYLE_CHOICES)), tickets: opt(m.tickets, v => oneOf(v, TICKET_OPTIONS)), locked: opt(m.locked, bool), cheats: opt(m.cheats, bool) };
       case 'start': return { t: 'start', sandbox: bool(m.sandbox) };
       case 'pause': return { t: 'pause', on: bool(m.on) };
       case 'kick': return { t: 'kick', id: int(m.id, 0, 65535) };
@@ -86,7 +87,7 @@ export type Phase = 'lobby' | 'loading' | 'countdown' | 'playing' | 'results';
 export interface LobbyPlayer { id: number; name: string; team: Team; role: Role; color: number; ready: boolean; connected: boolean; host: boolean; inMatch: boolean }
 export interface ResultRow { name: string; team: Team; role: Role; color: number; kills: number; deaths: number }
 export interface RoomState {
-  t: 'room'; phase: Phase; you: number; map: MapKey; locked: boolean; difficulty: Difficulty; style: StyleChoice; tickets: number; sandbox: boolean; cheats: boolean; /** how many balance values differ from the config files */ tuned: number;
+  t: 'room'; phase: Phase; you: number; map: MapKey; /** of the generated map; 0 until one is chosen */ seed: number; locked: boolean; difficulty: Difficulty; style: StyleChoice; tickets: number; sandbox: boolean; cheats: boolean; /** how many balance values differ from the config files */ tuned: number;
   paused: '' | 'host' | 'hostgone'; count: number; players: LobbyPlayer[];
   results: { winner: Team | null; time: number; tickets: [number, number]; rows: ResultRow[] } | null;
 }
@@ -105,7 +106,7 @@ export type GameEvent =
   | { e: 'shot'; src: number; a: Vec3; b: Vec3; team: Team; big: boolean; hit: boolean; dust: boolean }
   | { e: 'shell'; w: 'mortar' | 'grenade'; src: number; a: Vec2; b: Vec2; T: number; apex: number; team: Team }
   | { e: 'proj'; id: number; src: number; a: Vec3; d: Vec3; v: number; team: Team; w: WeaponKey }
-  | { e: 'boom'; x: number; z: number; k: number; fire: boolean; /** the projectile that ends here */ id?: number }
+  | { e: 'boom'; x: number; z: number; k: number; fire: boolean; /** the projectile that ends here */ id?: number; /** where, if that is well above the ground */ y?: number }
   /** an airstrike was called: bombs fall in T seconds, flying towards `dir` */
   | { e: 'strike'; x: number; z: number; dir: number; T: number; team: Team }
   | { e: 'msg'; text: string; team?: Team; player?: number }
@@ -129,6 +130,7 @@ export interface SlowInfo {
   /** the commander's latest ping of each color, while it lasts */ pings: { x: number; z: number; c: PingKind }[];
   /** a cheat: fog of war switched off */ reveal: boolean;
   /** which walls are gone (World.broken) */ broken: string;
+  /** what your side knows of each set piece on the map. 0: nothing, 1: where it stands, 2: that it is destroyed */ pieces: number[];
   mates: { id: number; ent: number; up: boolean }[];
   cmd: { mp: number; inc: number; queue: SquadType[]; prod: number; tickets: [number, number]; /** seconds until the next airstrike */ strike: number; squads: SquadInfo[]; /** what officers have pointed out through binoculars; id: which player */ spots: { id: number; x: number; z: number; c: PingKind; what: string }[] } | null;
 }

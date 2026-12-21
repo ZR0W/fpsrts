@@ -1,5 +1,9 @@
 // Map data. A new map is another MapDef: heights, the path grid, the ground and the props are all built from it.
+import type { PieceKind } from './defs.ts';
+
 export interface PointDef { x: number; z: number; name: string; vp?: boolean }
+/** a static emplacement of the Axis, open to the east. See config/setpieces.ts */
+export interface SetPieceDef { kind: PieceKind; x: number; z: number }
 export interface MapDef {
   name: string; w: number; h: number;
   hq: { x: number; z: number; r: number }[];
@@ -23,6 +27,7 @@ export interface MapDef {
   woods?: number[][];
   /** the side that gets a supply truck now and then (see SUPPLY) */
   supply?: 0 | 1;
+  setpieces?: SetPieceDef[];
   /** scenery only: ploughed fields (polygons), sand (ellipses), green country instead of dust, telephone poles along the middle */
   fields?: number[][][]; sand?: number[][]; green?: boolean; poles?: boolean;
   /** scenery only */

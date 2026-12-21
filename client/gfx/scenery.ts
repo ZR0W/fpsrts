@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP_R, dd2, lerp, mulberry, TAU, TEAMS, type Team } from '../../shared/defs.ts';
 import { fileUrl } from '../files.ts';
+import { SetPieces } from './setpieces.ts';
 import { DOOR, GRASS_H, LINTEL, WALL, WATER, type House, type Obstacle, type World } from '../../shared/world.ts';
 
 type V3 = [number, number, number];
@@ -43,6 +44,7 @@ export class Scenery {
   private terrTex: THREE.CanvasTexture; private terr: THREE.Mesh; private sectorOf: Int8Array; private owners = '';
   private clock = { value: 0 }; private cloth: { g: THREE.BufferGeometry; base: Float32Array; w: number }[] = [];
   private flags: THREE.MeshLambertMaterial[] = []; private clouds: THREE.Sprite[] = []; private scene: THREE.Scene; private world: World; private parts: Parts[] = []; private roofs: THREE.InstancedMesh | null = null; private roofAt = new Float32Array(0); private roofUp: boolean[] = []; private roofless = ''; private contour: HTMLCanvasElement;
+  private strong: SetPieces; private field = false;
   private rnd = mulberry(1337); private detail = { value: new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1) };
 
   constructor(scene: THREE.Scene, world: World) {
@@ -58,7 +60,7 @@ export class Scenery {
     this.fog = canvas(w * 2, h * 2)[0]; this.fogTex = canvasTexture(this.fog);
     this.fogMesh = new THREE.Mesh(land, new THREE.MeshBasicMaterial({ map: this.fogTex, transparent: true, depthWrite: false, depthTest: false, toneMapped: false, fog: false })); this.fogMesh.position.y = 0.06; this.fogMesh.renderOrder = 1; scene.add(this.fogMesh);
     this.sectorOf = this.sectors(); this.setOwners(world.map.points.map(() => -1));
-    this.grass(); this.sandbags(); this.houses(); this.props(); this.trees(); this.woods(); this.water(); this.sky();
+    this.strong = new SetPieces(scene, world); this.grass(); this.sandbags(); this.houses(); this.props(); this.trees(); this.woods(); this.water(); this.sky();
   }
   /** the painted map, with the grain of real grass, dirt and mud worked into it */
   private soil(map: THREE.Texture) {
@@ -127,7 +129,7 @@ export class Scenery {
       g.fillStyle = '#6b6a43'; g.beginPath(); g.ellipse(X(x), Z(z), rx * P, rz * P, 0, 0, TAU); g.fill();
       for (let i = 0; i < rx * rz * 6; i++) { const a = R() * TAU, q = Math.sqrt(R()); g.fillStyle = R() < 0.5 ? '#525233' : '#86825a'; g.fillRect(X(x + Math.cos(a) * q * rx), Z(z + Math.sin(a) * q * rz), 3, 6); }
     }
-    g.fillStyle = 'rgba(60,55,45,.5)'; for (const o of this.world.obs) if (!o.hedge && o.house < 0) g.fillRect(X(o.x0) - 4, Z(o.z0) - 4, (o.x1 - o.x0) * P + 8, (o.z1 - o.z0) * P + 8);
+    g.fillStyle = 'rgba(60,55,45,.5)'; for (const o of this.world.obs) if (!o.hedge && o.house < 0 && o.piece < 0) g.fillRect(X(o.x0) - 4, Z(o.z0) - 4, (o.x1 - o.x0) * P + 8, (o.z1 - o.z0) * P + 8);
     for (const H of this.world.houses) { g.fillStyle = '#6f5f49'; g.fillRect(X(H.x0), Z(H.z0), (H.x1 - H.x0) * P, (H.z1 - H.z0) * P); g.strokeStyle = 'rgba(40,32,24,.5)'; g.lineWidth = 1; for (let x = H.x0; x < H.x1; x += 0.5) { g.beginPath(); g.moveTo(X(x), Z(H.z0)); g.lineTo(X(x), Z(H.z1)); g.stroke(); } }
     for (const [x, z] of M.fires) blob(X(x), Z(z), 7 * P, '35,30,26', 0.75);
     for (let i = 0; i < 130; i++) blob(R() * c.width, R() * c.height, r(3, 8) * P, '50,44,38', 0.35);
@@ -189,8 +191,8 @@ export class Scenery {
   private breakable(im: THREE.InstancedMesh, of: Parts['of'], debris = false) { const p = { im, was: (im.instanceMatrix.array as Float32Array).slice(), of, debris }; this.parts.push(p); }
   /** shows every wall the way the world says it is: standing, or a heap of rubble */
   walls() {
-    const up = new Map(this.world.houses.map(h => [h, this.world.roofUp(h)]));
-    for (const { im, was, of, debris } of this.parts) { const a = im.instanceMatrix.array as Float32Array; a.set(was); of.forEach((o, i) => { const gone = !!o && ('broken' in o ? o.broken : !up.get(o)); if (gone !== debris) a.fill(0, i * 16, i * 16 + 15); }); im.instanceMatrix.needsUpdate = true; }
+    const up = new Map(this.world.houses.map(h => [h, this.world.roofUp(h)])), W = this.world, hid = (o: Obstacle | House) => !this.field && 'piece' in o && o.piece >= 0 && W.unseen.has(o.piece); // the commander has not found it yet
+    for (const { im, was, of, debris } of this.parts) { const a = im.instanceMatrix.array as Float32Array; a.set(was); of.forEach((o, i) => { const gone = !!o && ('broken' in o ? o.broken : !up.get(o)); if (gone !== debris || (o && hid(o))) a.fill(0, i * 16, i * 16 + 15); }); im.instanceMatrix.needsUpdate = true; }
     this.roofUp = this.world.houses.map(h => up.get(h)!); this.roofless = '?';
   }
   private houses() {
@@ -205,7 +207,7 @@ export class Scenery {
       for (const s of [-1, 1]) box.push(H.along === 'x' ? { p: [c[0], H.y + (2.2 + H.h) / 2, c[1] + s * d / 2], s: [DOOR, H.h - 2.2, WALL], c: 0x6a5236, of: H } : { p: [c[0] + s * w / 2, H.y + (2.2 + H.h) / 2, c[1]], s: [WALL, H.h - 2.2, DOOR], c: 0x6a5236, of: H });
     });
     const all = this.world.houses; this.roofs = this.instances(gable(1, 1, 2), new THREE.MeshLambertMaterial({ flatShading: true, side: THREE.DoubleSide }), all.length, (i, m, c) => { const H = all[i], w = H.x1 - H.x0 + 0.9, d = H.z1 - H.z0 + 0.9, x = H.along === 'x'; m.compose(new THREE.Vector3((H.x0 + H.x1) / 2, H.y + H.h, (H.z0 + H.z1) / 2), q.setFromEuler(e.set(0, x ? 0 : Math.PI / 2, 0)), new THREE.Vector3(x ? w : d, H.h > 4 ? 1.6 : 1, x ? d : w)); c.setHex([0x7a4636, 0x6b5a48, 0x5d5f5a][i % 3]); }); this.roofs.frustumCulled = false; this.roofAt = (this.roofs.instanceMatrix.array as Float32Array).slice();
-    for (const o of this.world.obs) if (o.max < Infinity) for (let i = 0, n = o.house < 0 ? 2 : 4; i < n; i++) lumps.push({ o, x: r(o.x0 - 0.5, o.x1 + 0.5), z: r(o.z0 - 0.7, o.z1 + 0.7), k: r(0.22, 0.55) });
+    for (const o of this.world.obs) if (o.max < Infinity && !o.body) for (let i = 0, n = o.house < 0 ? 2 : 4; i < n; i++) lumps.push({ o, x: r(o.x0 - 0.5, o.x1 + 0.5), z: r(o.z0 - 0.7, o.z1 + 0.7), k: r(0.22, 0.55) });
     this.breakable(this.instances(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), box.length, (i, m, c) => { m.compose(new THREE.Vector3(...box[i].p), q.identity(), new THREE.Vector3(...box[i].s)); c.setHex(box[i].c); }), box.map(b => b.of));
     const heap = this.instances(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ flatShading: true }), lumps.length, (i, m, c) => { const l = lumps[i]; m.compose(new THREE.Vector3(l.x, this.y(l.x, l.z) + l.k * 0.2, l.z), q.setFromEuler(e.set(r(0, 3), r(0, 3), r(0, 3))), new THREE.Vector3(l.k * 1.3, l.k * 0.7, l.k)); c.setHex([0x8f8676, 0xa89e8a, 0x6e5a48][i % 3]); }); heap.frustumCulled = false;
     this.breakable(heap, lumps.map(l => l.o), true); this.walls();
@@ -226,7 +228,7 @@ export class Scenery {
   }
   private sandbags() {
     const bags: number[][] = [], of: (Obstacle | null)[] = [], r = (a: number, b: number) => this.r(a, b), e = new THREE.Euler(), q = new THREE.Quaternion();
-    for (const o of this.world.obs) if (o.low && !o.hedge && o.house < 0) {
+    for (const o of this.world.obs) if (o.low && !o.hedge && o.house < 0 && !o.body) {
       const w = o.x1 - o.x0, d = o.z1 - o.z0, alongX = w >= d, len = alongX ? w : d, thick = alongX ? d : w, cx = (o.x0 + o.x1) / 2, cz = (o.z0 + o.z1) / 2;
       for (let row = 0; row < 3; row++) for (const s of thick > 0.9 ? [-thick / 4, thick / 4] : [0]) for (let u = -len / 2 + 0.45 + (row % 2) * 0.42; u < len / 2 - 0.3; u += 0.84) { bags.push([alongX ? cx + u : cx + s, 0.19 + row * 0.36, alongX ? cz + s : cz + u, alongX ? 0 : Math.PI / 2]); of.push(o); }
     }
@@ -356,6 +358,7 @@ export class Scenery {
 
   /** `men`: from above, the roof comes off a house with somebody inside */
   update(dt: number, field: boolean, men: Iterable<{ x: number; z: number; alive: boolean }> = []) {
+    this.field = field; if (this.strong.update(field)) this.walls();
     const inside = new Set<House | null>(); if (!field) for (const m of men) if (m.alive) inside.add(this.world.houseAt(m.x, m.z)); const open = this.world.houses.map((h, i) => +(!this.roofUp[i] || inside.has(h))).join(''); if (this.roofs && open !== this.roofless) { this.roofless = open; const a = this.roofs.instanceMatrix.array as Float32Array; a.set(this.roofAt); for (let i = 0; i < open.length; i++) if (open[i] === '1') a.fill(0, i * 16, i * 16 + 15); this.roofs.instanceMatrix.needsUpdate = true; }
     if (this.forest.length && (this.bareT -= dt) <= 0) { this.bareT = 0.25; this.clearing(field ? [] : men); }
     this.terr.visible = !field; this.fogMesh.visible = !field && this.fogOn; this.clock.value += dt; const t = this.clock.value;
