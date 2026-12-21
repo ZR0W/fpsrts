@@ -173,6 +173,14 @@ test('an HMG stops two squads attacking head on, and a second direction beats it
   const fight = (second: [number, number]) => { let held = 0; for (let seed = 1; seed <= 10; seed++) { const g = quiet([CMD], false, seed); for (const q of g.squadsOf(0)) for (const m of q.men) g.kill(m); const h = g.spawnSquad(0, 'hmg', -70, 60); h.face = Math.PI / 2; run(g, 3); for (const [x, z] of [[-15, 60], second]) g.order(g.spawnSquad(1, 'rifle', x, z), 'amove', -70, 60); run(g, 60); if (h.alive) held++; } return held; };
   const front = fight([-15, 66]), side = fight([-70, 12]); assert.ok(front >= 6, `held ${front} of 10 head on`); assert.ok(side <= 2, `held ${side} of 10 from two sides`);
 });
+test('pinned men hold their fire until it lifts; suppressed ones, and a pinned player, still shoot', () => {
+  const shots = (type: 'rifle' | 'bazooka' | 'mortar' | 'hmg', supp: number) => {
+    const g = quiet(), q = g.spawnSquad(0, type, 0, 0), d = type === 'mortar' ? 40 : 18, foe = g.spawnSquad(1, 'rifle', d, 0); let n = 0; run(g, 6); // set up and ready
+    for (const m of [...q.men, ...foe.men]) m.hp = m.maxhp = 1e6; for (let i = 0; i < 450; i++) { q.supp = supp; foe.supp = 0; g.step(DT); for (const e of g.events) if ((e.e === 'shot' || e.e === 'shell' || e.e === 'proj') && q.men.some(m => m.id === e.src)) n++; g.events = []; } return n;
+  };
+  for (const type of ['rifle', 'hmg', 'bazooka', 'mortar'] as const) { assert.equal(shots(type, STUCK.most), 0, `${type} pinned`); assert.ok(shots(type, 2) > 0, `${type} suppressed`); }
+  const g = quiet(), p = g.players.get(2)!, q = g.spawnSquad(0, 'rifle', 0, 0); warp(p, 0.5, 0); g.joinSquad(p); assert.ok(p.ent!.sq === q); q.supp = STUCK.most; g.step(DT); const had = p.c.ammo[p.c.wpn]; for (let i = 0; i < 30; i++) { q.supp = STUCK.most; press(g, p, BTN.TRIG); } assert.ok(p.c.ammo[p.c.wpn] < had, 'the player fires all the same');
+});
 test('a pinned squad cannot advance but can retreat; only an HMG pins', () => {
   const g = quiet(), q = g.spawnSquad(1, 'rifle', 0, 0); g.order(q, 'move', -60, 0); run(g, 1); const hold = () => { const x = q.cx, z = q.cz; for (let i = 0; i < 30; i++) { q.supp = STUCK.most; g.step(DT); } return Math.hypot(q.cx - x, q.cz - z); }; assert.ok(hold() < 0.01); assert.ok(g.stuck(q)); assert.ok(viewFor(g, g.players.get(1)!, true).ents.filter(e => e.sq === q.id).every(e => e.pin)); g.order(q, 'retreat'); assert.ok(hold() > 2);
   const r = g.spawnSquad(1, 'rifle', 20, 50); for (let i = 0; i < 8; i++) (g as unknown as { explode(a: object, team: number, src: null, w: object): void }).explode({ x: r.px, z: r.pz }, 0, null, { ...WEAP.mortar, dmg: 0 }); assert.ok(r.supp > PINNED.at && !g.stuck(r), `${r.supp}`);

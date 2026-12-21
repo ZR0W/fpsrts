@@ -364,7 +364,7 @@ export class Game {
     if (t.vehicle) p *= COMBAT.atVehicle; else { const c = this.cover(t.x, t.z, t.team); if (c) p *= c === 'house' ? COVER.houseHit : COVER.hit; }
     if (s.vehicle && s.moving) p *= COMBAT.fromMovingVehicle;
     if (t.moving) p *= COMBAT.atMoving;
-    if (s.sq && s.sq.supp > PINNED.at) p *= this.stuck(s.sq) ? STUCK.aim : PINNED.aim;
+    if (s.sq && s.sq.supp > PINNED.at) p *= PINNED.aim;
     if (t.ctl) p *= PLAYER.hit; if (this.world.wading(t.x, t.z)) p *= WADE.hit; else if (this.pinned(t)) p *= PINNED.hit;
     const hit = this.rng() < p, off = () => (hit ? 0 : this.rnd(-1.2, 1.2));
     const fy = s.vehicle ? s.tyaw : s.yaw, reach = s.vehicle ? 1 : 0.85, back = s.vehicle ? 0.9 : 0;
@@ -571,13 +571,14 @@ export class Game {
     for (const e of this.vis[sq.team]) { if (!e.alive || (e.vehicle && TYPES[e.sq!.type].takes.explosion < 1)) continue; /* shells do little to a tank */ const d = Math.hypot(e.x - g.x, e.z - g.z); if (inRange(d) && d < bd) { bd = d; sq.mtgt = e; } }
     const want = sq.order.k === 'attack' ? sq.order.sq?.men.find(m => m.alive && this.vis[sq.team].has(m)) : null;
     if (want && inRange(Math.hypot(want.x - g.x, want.z - g.z))) sq.mtgt = want;
-    const t = sq.mtgt; if (!t || sq.setupT <= w.setup! || sq.mortarCd > 0) return;
+    const t = sq.mtgt; if (!t || this.stuck(sq) || sq.setupT <= w.setup! || sq.mortarCd > 0) return;
     const a = this.rng() * TAU, r = this.rng() * (w.miss! + Math.hypot(t.x - g.x, t.z - g.z) * w.missPer!) * (shaken ? PINNED.wild : 1);
     g.yaw = Math.atan2(t.x - g.x, t.z - g.z); this.fireShell(g, t.x + Math.cos(a) * r, t.z + Math.sin(a) * r); sq.mortarCd = w.crewGap!;
   }
   private updateSoldierAI(s: Soldier, dt: number) {
     if (!s.alive || s.inactive || s.w === 'truck' || (s.ctl && s.w !== 'jeepmg')) return; // a jeep's gunner keeps shooting while a player drives
     if (s.w === 'binoc' || s.w === 'grenade' || s.w === 'smoke') { s.w = 'smg'; s.ammo = s.mags?.smg ?? WEAP.smg.mag; } // the player holding them has dropped out
+    if (this.stuck(s.sq)) return; // pinned: heads down, hands on their helmets. Nor do they reload or get ready to shoot, or the whole squad would fire the moment it lifts
     const w = WEAP[s.w], fast = s.fast ? SUPPLY.rate : 1; s.cd -= dt * fast;
     if (s.rel > 0) { s.rel -= dt * fast * (w.radius && this.pinned(s) ? PINNED.reload : 1); if (s.rel <= 0) s.ammo = w.mag; return; }
     if (s.w === 'mortar') return;
