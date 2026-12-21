@@ -50,7 +50,9 @@ export interface GameConfig { seed: number; difficulty: Difficulty; tickets: num
 export interface NewPlayer { id: number; name: string; team: Team; role: Player['role']; color: number }
 interface TeamState { mp: number; queue: SquadType[]; prodT: number; tickets: number; hqCd: number; aiT: number; ai: boolean; style: AiStyle; brain: Brain; bonus: number; /** seconds until an airstrike can be called */ strikeCd: number; /** the commander's latest ping of each color */ pings: Partial<Record<PingKind, { x: number; z: number; until: number }>>; /** each officer's latest pings to the commander */ spots: Map<string, Spot>; /** enemy squads our own squads can see, and since when; kept only while nobody plays an officer */ watched: Map<number, { x: number; z: number; since: number }>; /** where the commander sends newly built squads: see rally.ts */ rally: Vec2 | null }
 interface Spot { id: number; x: number; z: number; c: PingKind; what: string; until: number }
-interface Strike { x: number; z: number; dir: number; t: number; n: number; team: Team }
+interface Strike { x: number; z: number; dir: number; t: number; n: number; team: Team; /** where the bombs in the air will land, in order */ falling: Vec2[] }
+/** seconds from leaving the plane to the ground: nobody is told where a bomb lands before that */
+export const BOMB_FALL = 1.2;
 /** how a hit hurts. av: multiplier against vehicles */
 interface Hurt { kind: DamageKind; av?: number }
 /** the share of a bullet's damage left after so many metres */
@@ -699,13 +701,14 @@ export class Game {
     if (tm.mp < STRIKE.cost) return `An airstrike costs ${STRIKE.cost} manpower`;
     if (dd2(x, z, h.x, h.z) < (h.r + STRIKE.len / 2) ** 2) return 'Too close to the enemy HQ: its guns keep aircraft away';
     if (!this.confirmedAt(t, x, z)) return whyNoFire(this.hasOfficer(t));
-    tm.mp -= STRIKE.cost; tm.strikeCd = STRIKE.cd; this.strikes.push({ x, z, dir, t: STRIKE.delay, n: 0, team: t }); this.events.push({ e: 'strike', x, z, dir, T: STRIKE.delay, team: t }); return null;
+    tm.mp -= STRIKE.cost; tm.strikeCd = STRIKE.cd; this.strikes.push({ x, z, dir, t: STRIKE.delay, n: 0, team: t, falling: [] }); this.events.push({ e: 'strike', x, z, dir, T: STRIKE.delay, team: t }); return null;
   }
   private flyStrike(s: Strike, dt: number) {
-    for (s.t -= dt; s.t <= 0 && s.n < STRIKE.bombs; s.t += STRIKE.gap, s.n++) {
-      const a = ((s.n + 0.5) / STRIKE.bombs - 0.5) * STRIKE.len, b = this.rnd(-0.5, 0.5) * STRIKE.wid, fx = Math.sin(s.dir), fz = Math.cos(s.dir); this.explode({ x: s.x + fx * a + fz * b, z: s.z + fz * a - fx * b }, s.team, null, STRIKE);
+    s.t -= dt; for (let i = s.n + s.falling.length, T; i < STRIKE.bombs && (T = s.t + (i - s.n) * STRIKE.gap) <= BOMB_FALL; i++) { // the plane lets go of the next one
+      const a = ((i + 0.5) / STRIKE.bombs - 0.5) * STRIKE.len, b = this.rnd(-0.5, 0.5) * STRIKE.wid, fx = Math.sin(s.dir), fz = Math.cos(s.dir), at = { x: s.x + fx * a + fz * b, z: s.z + fz * a - fx * b }; s.falling.push(at); this.events.push({ e: 'bomb', ...at, dir: s.dir, T: Math.max(0, T), team: s.team });
     }
-    return s.n < STRIKE.bombs;
+    for (; s.t <= 0 && s.falling.length; s.t += STRIKE.gap, s.n++) this.explode(s.falling.shift()!, s.team, null, STRIKE);
+    return s.n < STRIKE.bombs || !!s.falling.length;
   }
   cancelBuild(t: Team, i: number) {
     const tm = this.teams[t], type = tm.queue[i]; if (!type) return;
