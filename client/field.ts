@@ -50,7 +50,7 @@ export class Field {
   // ---------- server corrections ----------
   correct(me: SelfInfo) {
     const was = this.c, changed = me.ep !== this.ep, fresh = !was || this.ep < 0 || (this.me?.dead && !me.dead) || was.drive !== me.c.drive; this.me = me; this.ep = me.ep; if (me.ent) this.body = me.ent; this.pending = this.pending.filter(p => p.s > me.seq);
-    const c: Ctl = { ...me.c, ammo: { ...me.c.ammo } }; if (changed && fresh) { this.yaw = me.c.yaw; this.pitch = me.c.drive ? -0.08 : 0; this.look = 0; }
+    const c: Ctl = { ...me.c, ammo: { ...me.c.ammo } }; if (changed && fresh) { this.yaw = me.c.yaw; this.pitch = me.c.drive ? -0.08 : 0; this.look = me.c.look; }
     if (!me.dead) for (const p of this.pending) this.run(c, p); const ox = was ? was.x : c.x, oz = was ? was.z : c.z; this.c = c;
     const ex = ox - c.x, ez = oz - c.z; if (changed || Math.hypot(this.err.x + ex, this.err.z + ez) > 3) { this.err = { x: 0, z: 0 }; this.prev = { x: c.x, z: c.z }; } else { this.err.x += ex; this.err.z += ez; this.prev.x -= ex; this.prev.z -= ez; } // glide to small corrections instead of jumping
   }

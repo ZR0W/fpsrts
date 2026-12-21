@@ -141,7 +141,7 @@ export interface Target { x: number; z: number; by: 'smoke' | 'ping' | 'squad'; 
 export interface SnapHead { T: number; view: 'cmd' | 'field' | 'spec'; team: Team; me: SelfInfo | null; slow?: SlowInfo; ev: GameEvent[] }
 export interface Ent {
   id: number; sq: number; x: number; z: number; yaw: number; /** where a turret points, or the middle of a set-up HMG's arc */ tyaw: number; hp: number; color: number; w: WeaponKey; team: Team;
-  alive: boolean; moving: boolean; officer: boolean; up: boolean; player: boolean; /** suppressed, or even pinned; only commanders are told */ supp: boolean; pin: boolean;
+  alive: boolean; moving: boolean; officer: boolean; up: boolean; player: boolean; /** suppressed, or even pinned: anyone who sees him sees him crawl or cower */ supp: boolean; pin: boolean;
 }
 export interface Snapshot { head: SnapHead; ents: Ent[] }
 
