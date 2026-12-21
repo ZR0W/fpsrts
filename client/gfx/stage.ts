@@ -1,7 +1,7 @@
 // Renderer, cameras, light, and the first-person weapon. One Stage lives as long as the page does.
 import * as THREE from 'three';
-import { clamp, isThrown, lerp, PLAYER, WEAP, type WeaponKey } from '../../shared/defs.ts';
-import { aimDir, DUCK, eyeHeight, mortarAim, throwAim, type Ctl } from '../../shared/control.ts';
+import { clamp, CROUCH, isThrown, lerp, PLAYER, WEAP, type WeaponKey } from '../../shared/defs.ts';
+import { aimDir, eyeHeight, mortarAim, throwAim, type Ctl } from '../../shared/control.ts';
 import type { World } from '../../shared/world.ts';
 import { GpuTimer } from '../perf.ts';
 import { Facing } from './facing.ts';
@@ -63,7 +63,7 @@ export class Stage {
     if (c.drive && c.wpn === 'cannon') { this.fps.position.set(x, gy + eyeHeight(c), z); this.fps.rotation.set(pitch + c.kick, yaw + c.look + Math.PI, 0); this.setFov(70); }
     else if (c.drive) { const lx = Math.cos(yaw), lz = -Math.sin(yaw), b = 0.2; this.fps.position.set(x + lx * 0.42 - Math.sin(yaw) * b, gy + 1.95 + Math.random() * 0.004 * Math.min(1, Math.abs(c.vel) / 8), z + lz * 0.42 - Math.cos(yaw) * b); this.fps.rotation.set(pitch, yaw + c.look + Math.PI, 0); this.setFov(85); }
     else {
-      const want = eyeHeight(c), go = dt * 0.62 / DUCK; this.eye = dead || Math.abs(want - this.eye) > 0.9 ? want : clamp(want, this.eye - go, this.eye + go); // down and up smoothly, and there by the time he can shoot again
+      const want = eyeHeight(c), go = dt * 0.62 / CROUCH.time; this.eye = dead || Math.abs(want - this.eye) > 0.9 ? want : clamp(want, this.eye - go, this.eye + go); // down and up smoothly, and there by the time he can shoot again
       this.fps.position.set(x, gy + (dead ? 0.9 : this.eye + sway * (c.crouch ? 0.02 : 0.04)), z); this.fps.rotation.set(pitch + c.kick, yaw + Math.PI, dead ? 0.25 : 0); this.setFov(scoped ? lerp(85, zoomFov(zoom), c.ads) : c.wpn === 'bazooka' ? lerp(85, 50, c.set) : lerp(85, c.wpn === 'rifle' ? 45 : 60, c.ads)); const rel = c.rel > 0 ? Math.sin(Math.PI * (1 - c.rel / WEAP[c.wpn].reload)) : 0, g = this.gun;
       if (c.wpn === 'bazooka') g.position.set(0.2, -0.2 - rel * 0.2, -0.15 + this.recoil * 0.08); else if (c.wpn === 'hmg' || c.wpn === 'mortar') g.position.set(0.12, -0.32 + c.set * 0.06 - rel * 0.1, -0.15 + this.recoil * 0.05); else g.position.set(lerp(0.22, 0, c.ads), lerp(-0.22, -0.11, c.ads) - rel * 0.2 + sway * 0.012, -0.3 + this.recoil * 0.06);
       g.rotation.x = this.recoil * 0.08 - rel * 0.6; if (this.aim.visible) { const a = isThrown(c.wpn) ? throwAim({ ...c, x, z, yaw, pitch }, this.world) : mortarAim(c); this.aim.position.set(a.x, this.world.ground(a.x, a.z) + 0.35, a.z); }

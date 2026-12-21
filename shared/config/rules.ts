@@ -24,8 +24,9 @@ export const SMOKE = { again: 30, last: 45 };
 export const FIRE = { radius: 25, aiSpot: 4 };
 /** An officer's satchel charge, one at a time. `plant`: seconds of holding still to plant it; `again`: seconds from one going off until the next can be planted */
 export const SATCHEL = { plant: 2, again: 45 };
-/** A player ducking. `speed`: pace; `eye`: height of his eyes, below the 1.15 m low walls; `height`: how tall he is to a shot; `hit`: how much less often the computer hits him in the open */
-export const CROUCH = { speed: 0.5, eye: 1, height: 1.15, hit: 0.75 };
+/** A player ducking. `speed`: pace; `eye`: height of his eyes, below the 1.15 m low walls; `height`: how tall he is to a shot; `hit`: how much less often the computer hits him in the open;
+ *  `time`: seconds that getting down or up takes. The gun waits that long, so nobody shoots from a height he is not at yet */
+export const CROUCH = { time: 0.2, speed: 0.5, eye: 1, height: 1.15, hit: 0.75 };
 /** Slopes. Pace drops by `up` for each metre climbed in a metre walked, but not below `least`, and rises by `down` for each metre going down, up to `most` */
 export const SLOPE = { up: 1.8, down: 0.9, least: 0.35, most: 1.3 };
 /** pace on each kind of ground, next to open ground. A bridge is a road; woods count as tall grass */

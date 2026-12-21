@@ -4,8 +4,6 @@ import { CROUCH, GRENADE, SATCHEL, SMOKE, isThrown, SUPPLY, HMG, PINNED, STUCK, 
 import type { Vec3, World } from './world.ts';
 
 export const CMD_DT = 1 / 60;
-/** seconds that getting down or up takes: the view moves, and the gun waits, so nobody shoots from a height he is not at yet */
-export const DUCK = 0.2;
 export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, TRIG: 64, ADS: 128, SETUP: 256, RELOAD: 512, SWITCH: 1024, USE: 2048, BRAKE: 4096, DRIVE: 8192, SLOT1: 16384, SLOT2: 32768, SLOT3: 65536, SLOT4: 131072, /** pressed once: down, or up again */ CROUCH: 262144, SLOT5: 524288 } as const;
 export const BTN_ALL = 1048575;
 /** s: sequence number, b: buttons, y: yaw (or the look offset while driving), p: pitch */
@@ -42,7 +40,7 @@ export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean
   let mx = +on(BTN.RIGHT) - +on(BTN.LEFT), mz = +on(BTN.FWD) - +on(BTN.BACK);
   if (c.set > 0 || c.setting) mx = mz = 0;
   // a set-up weapon has its own height, and the water is too deep to duck in; running stands you up
-  if (on(BTN.CROUCH)) c.crouch = !c.crouch; if (c.set > 0 || c.setting || (on(BTN.SPRINT) && mz > 0) || world.wading(c.x, c.z)) c.crouch = false; if (c.crouch !== low) c.cd = Math.max(c.cd, DUCK);
+  if (on(BTN.CROUCH)) c.crouch = !c.crouch; if (c.set > 0 || c.setting || (on(BTN.SPRINT) && mz > 0) || world.wading(c.x, c.z)) c.crouch = false; if (c.crouch !== low) c.cd = Math.max(c.cd, CROUCH.time);
   const spd = PLAYER.speed * (on(BTN.SPRINT) && mz > 0 ? PLAYER.sprint : 1) * (c.ads > 0.5 ? PLAYER.aimSpeed : 1) * (env.pin ? STUCK.crawl : (env.supp ? PINNED.walk : 1) * (c.crouch ? CROUCH.speed : 1));
   const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), vx = fx * mz - fz * mx, vz = fz * mz + fx * mx, l = Math.hypot(vx, vz);
   c.moving = l > 0;
