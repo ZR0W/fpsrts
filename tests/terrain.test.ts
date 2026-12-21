@@ -64,9 +64,9 @@ test('walls stop bullets, windows do not, and shells open the way', () => {
 test('an airstrike costs manpower, warns, lands after the delay along the strip, and has to be reloaded', () => {
   const g = empty([CMD, FOE]); g.teams[0].mp = 500; assert.match(g.airstrike(0, 0, 0, 0)!, /not ready/); g.teams[0].strikeCd = 0; assert.match(g.airstrike(0, 160, 0, 0)!, /enemy HQ/); g.teams[0].mp = 10; assert.match(g.airstrike(0, 0, 0, 0)!, /manpower/); g.teams[0].mp = 500;
   const along = g.spawnSquad(1, 'rifle', -95, -45), aside = g.spawnSquad(1, 'rifle', -65, -60), ours = g.spawnSquad(0, 'rifle', -95, -66); for (const q of [along, aside, ours]) for (const m of q.men) m.rel = 1e9; g.events = [];
-  assert.equal(g.airstrike(0, -95, -55, 0), null); assert.ok(g.teams[0].mp < 500 - STRIKE.cost + 1); assert.match(g.airstrike(0, -95, -55, 0)!, /not ready/); g.computeVis(); assert.ok(viewFor(g, g.players.get(3)!, false).head.ev.some(e => e.e === 'strike'), 'the enemy under it is warned');
+  g.dropSmoke(0, -95, -55); g.events = []; assert.equal(g.airstrike(0, -95, -55, 0), null); assert.ok(g.teams[0].mp < 500 - STRIKE.cost + 1); assert.match(g.airstrike(0, -95, -55, 0)!, /not ready/); g.computeVis(); assert.ok(viewFor(g, g.players.get(3)!, false).head.ev.some(e => e.e === 'strike'), 'the enemy under it is warned');
   run(g, STRIKE.delay - 0.5); assert.equal(aliveMen(along).length, 5); run(g, 3); assert.ok(aliveMen(along).length <= 1, `${aliveMen(along).length} left`); assert.equal(aliveMen(aside).length, 5); assert.equal(aliveMen(ours).length, 5, 'no friendly fire'); assert.equal(g.strikes.length, 0);
-  run(g, STRIKE.cd); g.teams[0].mp = 500; assert.equal(g.airstrike(0, 0, 0, 1), null);
+  run(g, STRIKE.cd); g.teams[0].mp = 500; g.dropSmoke(0, 0, 0); assert.equal(g.airstrike(0, 0, 0, 1), null);
   assert.deepEqual(parseClient('{"t":"strike","x":1,"z":2,"dir":0.5}'), { t: 'strike', x: 1, z: 2, dir: 0.5 }); assert.equal(parseClient('{"t":"strike","x":1,"z":2}'), null);
 });
 test('a sniper kills a man with one hit, and a tank shell reaches further than a mortar', () => {

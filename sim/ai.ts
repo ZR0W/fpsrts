@@ -7,7 +7,7 @@
 //   jeeps            hunt mortars, snipers and supply trucks, otherwise stay near the riflemen
 //   support teams    (HMG, mortar, sniper, bazooka) stay put, and move up only once enough friends are in front of them
 // The personality (AiStyle) decides what gets built, how large the groups are, how much is held back, and when to run.
-import { dd2, other, SQUAD, STRIKE, TYPES, type AiStyle, type SquadType, type Team } from '../shared/defs.ts';
+import { confirms, dd2, other, SQUAD, STRIKE, TYPES, type AiStyle, type SquadType, type Team } from '../shared/defs.ts';
 import type { Vec2 } from '../shared/world.ts';
 import { aliveMen, type Game, type Soldier, type Squad } from './game.ts';
 
@@ -56,10 +56,10 @@ export function commanderAI(g: Game, t: Team) {
   bombers(g, t, foes);
 }
 
-/** calls an airstrike on the thickest group of enemies in sight, if it is worth the manpower */
+/** calls an airstrike on the thickest group of enemies in sight and at a confirmed target, if it is worth the manpower */
 function bombers(g: Game, t: Team, foes: Soldier[]) {
-  const tm = g.teams[t]; if (tm.strikeCd > 0 || tm.mp < STRIKE.cost + 100) return; let best: Soldier | null = null, bn = 6;
-  for (const f of foes) { let n = 0; for (const o of foes) if (dd2(f.x, f.z, o.x, o.z) < 10 ** 2) n += o.w === 'truck' ? 6 : o.vehicle ? 3 : o.moving ? 0.6 : 1; if (n >= bn) { bn = n + 0.01; best = f; } }
+  const tm = g.teams[t]; if (tm.strikeCd > 0 || tm.mp < STRIKE.cost + 100) return; const at = g.confirmed(t); if (!at.length) return; let best: Soldier | null = null, bn = 6;
+  for (const f of foes) { if (!confirms(at, f.x, f.z)) continue; let n = 0; for (const o of foes) if (dd2(f.x, f.z, o.x, o.z) < 10 ** 2) n += o.w === 'truck' ? 6 : o.vehicle ? 3 : o.moving ? 0.6 : 1; if (n >= bn) { bn = n + 0.01; best = f; } }
   if (best) g.airstrike(t, best.x, best.z, g.rnd(-Math.PI, Math.PI));
 }
 /** Sends a worn-down squad home and keeps it there until it is fit again. Returns true while it is out of action. */

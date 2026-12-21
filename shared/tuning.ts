@@ -1,7 +1,7 @@
 // Which balance values the host can change while playing (a cheat), what each one means, and its limits. The values
 // themselves are in config/. Every number there must be listed here or skipped on purpose: starting the game checks it.
 import { clamp, DAMAGE_KINDS } from './defs.ts';
-import { COMBAT, COVER, ECONOMY, GRENADE, HMG, HQ_GUN, PINNED, REPAIR, SIGHT, SQUAD, STRIKE, STUCK, SUPPLY, WADE } from './config/rules.ts';
+import { COMBAT, COVER, ECONOMY, FIRE, GRENADE, HMG, HQ_GUN, PINNED, REPAIR, SIGHT, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, WADE } from './config/rules.ts';
 import { OFFICER, PLAYER, TYPES } from './config/units.ts';
 import { WEAP } from './config/weapons.ts';
 
@@ -30,6 +30,7 @@ const RULES: Record<string, [title: string, values: object, specs: Record<string
   officer: ['Officer', OFFICER, { hp: ['Health', 1, 10000], heal: ['Healing at HQ (health/s)', 0, 1000], respawn: ['Seconds until a new one arrives', 0.5, 120], 'takes.bullet': UNIT['takes.bullet'], 'takes.explosion': UNIT['takes.explosion'], 'takes.piercing': UNIT['takes.piercing'] }],
   player: ['Any player on foot', PLAYER, { speed: ['Walking speed (m/s)', 0.5, 20], sprint: ['Sprinting (×)', 1, 5], aimSpeed: ['Speed while aiming (×)', 0.05, 2], moveSpread: ['Spread while moving (×)', 0, 10], suppSpread: ['Spread while suppressed (×)', 0, 10], hit: ['How often the computer hits you (×)', 0, 3] }],
   grenade: ['Throwing grenades', GRENADE, { again: ['Seconds until the next one', 0.5, 120], speed: ['Throwing speed (m/s)', 4, 40], fall: ['Gravity', 2, 40], lift: ['Thrown above the sight by (rad)', -0.5, 1] }],
+  smoke: ['Smoke canisters', SMOKE, { again: ['Seconds until the next one', 0.5, 300], last: ['Smokes and marks a target for (s)', 1, 600] }],
   combat: ['Hitting and damage', COMBAT, { vary: ['Computer: damage varies by (±)', 0, 1], atVehicle: ['Computer: accuracy against vehicles (×)', 0, 5], atMoving: ['Computer: accuracy against moving men (×)', 0, 5], fromMovingVehicle: ['Computer: accuracy from a moving vehicle (×)', 0, 5], retreatDmg: share('Damage taken while retreating (×)'), wallDmg: ['Blast damage to walls (×)', 0, 20] }],
   cover: ['Cover', COVER, { hit: ['Bullets hit men in cover (×)', 0, 2], blast: ['Blast damage to men in cover (×)', 0, 2], houseHit: ['Bullets hit men in buildings (×)', 0, 2], houseBlast: ['Blast damage to men in buildings (×)', 0, 2], vehicle: ['A vehicle gives cover within (m)', 0, 20] }],
   pinned: ['Suppressed squads', PINNED, { at: ['Suppressed above', 0.1, 20], fade: ['Suppression lost each second', 0, 5], hit: ['Bullets hit them (×)', 0, 2], dmg: ['Bullet damage to them (×)', 0, 2], aim: ['Their own accuracy (×)', 0, 2], move: ['Squad speed (×)', 0, 2], walk: ['Player speed (×)', 0, 2], reload: ['Bazooka and mortar reload speed (×)', 0.05, 3], wild: ['Bazooka and mortar scatter (×)', 0, 10] }],
@@ -43,18 +44,19 @@ const RULES: Record<string, [title: string, values: object, specs: Record<string
   economy: ['Manpower and sectors', ECONOMY, { start: ['At the start of a match', 0, 5000, true], most: ['Most a side can save', 100, 10000, true], base: ['Income a minute', 0, 5000], sector: ['Extra a minute for each sector', 0, 1000], cap: ['Squads a side', 1, 24, true], capture: ['Capture speed (points/s)', 0.5, 100] }],
   supply: ['Supply truck', SUPPLY, { first: ['First one after (s)', 0, 1800], again: ['Next one after a loss (s)', 1, 1800], near: ['Reach (m)', 1, 100], rate: ['Fire rate nearby (×)', 0.1, 5], every: ['Seconds for each free man', 0.5, 300], loot: ['Manpower for destroying it', 0, 5000, true] }],
   strike: ['Airstrike', STRIKE, { ...BLAST, cost: ['Cost (manpower)', 0, 1500, true], cd: ['Seconds between airstrikes', 0, 600], first: ['First one after (s)', 0, 1800], delay: ['Warning (s)', 0.5, 60], len: ['Length of the strip (m)', 5, 150], wid: ['Width of the strip (m)', 1, 60], bombs: ['Bombs', 1, 40, true], gap: ['Seconds between bombs', 0.02, 3], dmg: ['Damage of each bomb', 0, 5000] }],
+  fire: ['Confirmed targets', FIRE, { radius: ['An airstrike must be aimed within (m)', 1, 200], aiSpot: ['Without officers: seconds a squad must watch an enemy', 0, 60] }],
 };
 export const ruleTitle = (k: string) => RULES[k][0];
 
 /** values nobody can change: they would do nothing, or the map is built around them */
-const SKIP = (path: string, def: StatValue) => /\.drive\.r$|^units\.truck\.(cost|build|men)$|^units\.(jeep|tank)\.men$|^weapons\.truck\.|^weapons\.binoc\.(?!scope)|^weapons\.grenade\.(range|reload)$/.test(path) || (/^weapons\..*\.(acc|spread)$/.test(path) && def === 0);
+const SKIP = (path: string, def: StatValue) => /\.drive\.r$|^units\.truck\.(cost|build|men)$|^units\.(jeep|tank)\.men$|^weapons\.truck\.|^weapons\.binoc\.(?!scope)|^weapons\.grenade\.(range|reload)$|^weapons\.smoke\.(kind|dmg|range|reload|supp)$/.test(path) || (/^weapons\..*\.(acc|spread)$/.test(path) && def === 0);
 
 interface Slot extends Field { obj: Record<string, unknown>; key: string }
 const SLOTS = new Map<string, Slot>();
 function walk(obj: Record<string, unknown>, path: string, rest: string, specs: Record<string, Spec>) {
   for (const [key, v] of Object.entries(obj)) {
     const p = `${path}.${key}`, r = rest ? `${rest}.${key}` : key; if (typeof v === 'object' && v !== null) { walk(v as Record<string, unknown>, p, r, specs); continue; }
-    if (key === 'kind') { SLOTS.set(p, { obj, key, path: p, label: 'Damage type', def: v as string, lo: 0, hi: 0, whole: false, pick: DAMAGE_KINDS }); continue; }
+    if (key === 'kind') { if (!SKIP(p, v as string)) SLOTS.set(p, { obj, key, path: p, label: 'Damage type', def: v as string, lo: 0, hi: 0, whole: false, pick: DAMAGE_KINDS }); continue; }
     if (key === 'auto') { if (!SKIP(p, true) && 'fallMin' in obj) SLOTS.set(p, { obj, key, path: p, label: 'Player: fully automatic', def: v as boolean, lo: 0, hi: 0, whole: false }); continue; }
     if (typeof v !== 'number' || SKIP(p, v)) continue; const s = specs[r]; if (!s) throw new Error(`${p} is missing from shared/tuning.ts`);
     if (v < s[1] || v > s[2] || (s[3] && !Number.isInteger(v))) throw new Error(`${p}: ${v} is outside its limits in shared/tuning.ts`);

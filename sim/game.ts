@@ -1,13 +1,13 @@
 // The match itself. Runs only on the server: no graphics, no networking, no clock and no Math.random,
 // so a match can be replayed from its seed and tested at any speed.
 import {
-  ECONOMY, CAP_R, clamp, COLORS, dd2, DIFFICULTY, FOLLOW_R, HMG, JOIN_RANGE, kitOf, lerp, MAX_QUEUE, PINNED, mulberry, OFFICER, other, PING_TIME, SPOT_RANGE,
-  SQUAD, REPAIR, sightOf, STRIKE, STUCK, SUPPLY, TAU, turn, TYPES, unitName, COVER, vehicleOf, WADE, WEAP, wrapA, GRENADE, AI_STYLES, type AiStyle, type StyleChoice,
+  ECONOMY, CAP_R, clamp, COLORS, confirms, dd2, DIFFICULTY, FIRE, FOLLOW_R, HMG, JOIN_RANGE, kitOf, lerp, MAX_QUEUE, PINNED, mulberry, OFFICER, other, PING_TIME, SPOT_RANGE,
+  SQUAD, REPAIR, sightOf, SMOKE, STRIKE, STUCK, SUPPLY, TAU, turn, TYPES, unitName, COVER, vehicleOf, WADE, WEAP, whyNoFire, wrapA, GRENADE, AI_STYLES, type AiStyle, type StyleChoice,
   type Difficulty, type PingKind, type Rng, type SquadType, type Team, type WeaponKey, COMBAT, HQ_GUN, PLAYER, type DamageKind, type WeaponDef,
 } from '../shared/defs.ts';
 import { afterShot, aimDir, BTN, eyeHeight, mortarAim, newCtl, spreadOf, stepControl, throwAim, type Cmd, type Ctl } from '../shared/control.ts';
 import type { Probe } from '../shared/probe.ts';
-import type { GameEvent } from '../shared/protocol.ts';
+import type { GameEvent, Target } from '../shared/protocol.ts';
 import { rayPost, World, type Vec2, type Vec3 } from '../shared/world.ts';
 import { commanderAI, depth, type Brain } from './ai.ts';
 
@@ -38,10 +38,12 @@ export interface Player {
   cmds: Cmd[]; tokens: number; lastSeq: number; viewTime: number; kills: number; deaths: number;
   eye: Vec2; seen: Map<number, number>;
 }
-export interface Shell { x: number; z: number; t: number; T: number; team: Team; src: Soldier; w: 'mortar' | 'grenade' }
+export interface Shell { x: number; z: number; t: number; T: number; team: Team; src: Soldier; w: 'mortar' | 'grenade' | 'smoke' }
+/** a smoke canister burning on the ground */
+export interface Smoke { id: number; x: number; z: number; team: Team; until: number }
 export interface GameConfig { seed: number; difficulty: Difficulty; tickets: number; sandbox: boolean; cheats?: boolean; style?: StyleChoice }
 export interface NewPlayer { id: number; name: string; team: Team; role: Player['role']; color: number }
-interface TeamState { mp: number; queue: SquadType[]; prodT: number; tickets: number; hqCd: number; aiT: number; ai: boolean; style: AiStyle; brain: Brain; bonus: number; /** seconds until an airstrike can be called */ strikeCd: number; /** the commander's latest ping of each color */ pings: Partial<Record<PingKind, { x: number; z: number; until: number }>>; /** each officer's latest pings to the commander */ spots: Map<string, Spot> }
+interface TeamState { mp: number; queue: SquadType[]; prodT: number; tickets: number; hqCd: number; aiT: number; ai: boolean; style: AiStyle; brain: Brain; bonus: number; /** seconds until an airstrike can be called */ strikeCd: number; /** the commander's latest ping of each color */ pings: Partial<Record<PingKind, { x: number; z: number; until: number }>>; /** each officer's latest pings to the commander */ spots: Map<string, Spot>; /** enemy squads our own squads can see, and since when; kept only while nobody plays an officer */ watched: Map<number, { x: number; z: number; since: number }> }
 interface Spot { id: number; x: number; z: number; c: PingKind; what: string; until: number }
 interface Strike { x: number; z: number; dir: number; t: number; n: number; team: Team }
 /** how a hit hurts. av: multiplier against vehicles */
@@ -59,7 +61,7 @@ const BOTH: Team[] = [0, 1];
 export class Game {
   readonly world: World; readonly cfg: GameConfig; readonly rng: Rng;
   t = 0; private nextId = 1; private visT = 0;
-  teams: TeamState[]; squads: Squad[] = []; soldiers: Soldier[] = []; shells: Shell[] = []; projectiles: Projectile[] = []; strikes: Strike[] = []; private projId = 1;
+  teams: TeamState[]; squads: Squad[] = []; soldiers: Soldier[] = []; shells: Shell[] = []; projectiles: Projectile[] = []; strikes: Strike[] = []; smokes: Smoke[] = []; private projId = 1;
   points: { x: number; z: number; name: string; vp: boolean; own: -1 | Team; prog: number; contested: boolean }[];
   vis: [Set<Soldier>, Set<Soldier>] = [new Set(), new Set()];
   players = new Map<number, Player>();
@@ -73,7 +75,7 @@ export class Game {
 
   constructor(world: World, cfg: GameConfig, players: NewPlayer[]) {
     this.world = new World(world.map); /* its own copy: walls break */ this.cfg = cfg; this.rng = mulberry(cfg.seed);
-    this.teams = BOTH.map(() => ({ mp: ECONOMY.start, queue: [], prodT: 0, tickets: cfg.tickets, hqCd: 0, aiT: 1, ai: false, style: 'balanced' as AiStyle, brain: { obj: -1, strike: false, since: 0 }, bonus: 1, strikeCd: STRIKE.first, pings: {}, spots: new Map() }));
+    this.teams = BOTH.map(() => ({ mp: ECONOMY.start, queue: [], prodT: 0, tickets: cfg.tickets, hqCd: 0, aiT: 1, ai: false, style: 'balanced' as AiStyle, brain: { obj: -1, strike: false, since: 0 }, bonus: 1, strikeCd: STRIKE.first, pings: {}, spots: new Map(), watched: new Map() }));
     this.points = world.map.points.map(p => ({ x: p.x, z: p.z, name: p.name, vp: !!p.vp, own: -1, prog: 0, contested: false }));
     for (const p of players) this.addPlayer(p);
     for (const t of BOTH) {
@@ -122,8 +124,8 @@ export class Game {
   }
   /** point a player's controls at a soldier */
   private takeBody(p: Player, s: Soldier, keepYaw = false, fresh = false) {
-    const yaw = keepYaw ? p.c.yaw : s.yaw, { ammo: { grenade }, nade } = p.c;
-    p.c = newCtl(s.x, s.z, yaw, s.w); if (!fresh) { p.c.ammo.grenade = grenade; p.c.nade = nade; } /* stepping in and out of a squad doesn't refill his pockets */ p.c.drive = s.vehicle; p.ent = s; s.ctl = p; s.tgt = null; p.eye = { x: s.x, z: s.z }; p.epoch++;
+    const yaw = keepYaw ? p.c.yaw : s.yaw, { ammo: { grenade, smoke }, nade, smk } = p.c;
+    p.c = newCtl(s.x, s.z, yaw, s.w); if (!fresh) { Object.assign(p.c.ammo, { grenade, smoke }); p.c.nade = nade; p.c.smk = smk; } /* stepping in and out of a squad doesn't refill his pockets */ p.c.drive = s.vehicle; p.ent = s; s.ctl = p; s.tgt = null; p.eye = { x: s.x, z: s.z }; p.epoch++;
   }
   private releaseSquad(p: Player) { // the next player in the squad leads it, or it goes back to the commander
     const s = p.ent, sq = s?.sq; if (!s || !sq) return;
@@ -151,6 +153,8 @@ export class Game {
     if (p.role === 'commander' && !this.hasCommander(p.team)) this.teams[p.team].ai = true;
   }
   hasCommander(t: Team) { return [...this.players.values()].some(p => p.team === t && p.role === 'commander' && p.connected); }
+  /** does somebody play an officer on this side? */
+  hasOfficer(t: Team) { return [...this.players.values()].some(p => p.team === t && p.role === 'officer' && p.connected); }
   canCommand(p: Player) { return p.role !== 'spectator' && p.commanding && this.over === null; }
 
   /** What an officer is pointing at. Only enemies he can see count, where they stood on his screen, so a ping can't feel around for hidden ones */
@@ -165,7 +169,7 @@ export class Game {
   spot(p: Player, x: number, z: number, c: PingKind = 'red') {
     if (p.role === 'spectator' || p.commanding || p.dead || !p.ent || p.c.wpn !== 'binoc' || this.over !== null || Math.abs(x) > this.world.hx || Math.abs(z) > this.world.hz || Math.hypot(x - p.ent.x, z - p.ent.z) > SPOT_RANGE + 5) return;
     const what = this.nameSpot(p, x, z); this.teams[p.team].spots.set(p.id + c, { id: p.id, x, z, c, what, until: this.t + PING_TIME }); this.events.push({ e: 'mark', x, z, name: p.name, c, team: p.team, spot: true, what });
-    this.say(this.hasCommander(p.team) || this.cfg.sandbox ? 'Pinged for your commander' : 'The computer is commanding: it cannot see your pings', { player: p.id });
+    this.say(this.hasCommander(p.team) || this.cfg.sandbox ? 'Pinged for your commander' : 'Pinged: the computer may call an airstrike there', { player: p.id });
   }
 
   nearSquadMan(p: Player): Soldier | null {
@@ -327,8 +331,8 @@ export class Game {
     if (hit) this.damage(t, w.dmg * falloff(w, d) * this.rnd(1 - COMBAT.vary, 1 + COMBAT.vary), s, w);
     if (s.w === 'hmg') this.spray(s.team, t, t.sq, w.supp); else this.rattle(t.sq, w.supp);
   }
-  private fireShell(src: Soldier, x: number, z: number, T?: number) { // T: a grenade, and how long it flies
-    const d = Math.hypot(x - src.x, z - src.z), w = T ? 'grenade' : 'mortar', apex = T ? GRENADE.fall * T * T / 8 : 6 + d * 0.35; T ??= 1.3 + d / 28;
+  private fireShell(src: Soldier, x: number, z: number, T?: number, w: Shell['w'] = 'mortar') { // T: how long it flies, if it is thrown
+    const d = Math.hypot(x - src.x, z - src.z), apex = T ? GRENADE.fall * T * T / 8 : 6 + d * 0.35; T ??= 1.3 + d / 28;
     this.shells.push({ x, z, t: 0, T, team: src.team, src, w });
     this.events.push({ e: 'shell', w, src: src.id, a: { x: src.x, z: src.z }, b: { x, z }, T, apex, team: src.team });
   }
@@ -376,7 +380,7 @@ export class Game {
       const a = mortarAim(c), ang = this.rng() * TAU, r = this.rng() * (1 + a.r * 0.03) * (supp ? PINNED.wild : 1);
       this.fireShell(e, a.x + Math.cos(ang) * r, a.z + Math.sin(ang) * r); afterShot(c); return;
     }
-    if (c.wpn === 'grenade') { const a = throwAim(c, this.world), ang = this.rng() * TAU, r = this.rng() * (supp ? 1.5 : 0.4); this.fireShell(e, a.x + Math.cos(ang) * r, a.z + Math.sin(ang) * r, a.T); afterShot(c); return; }
+    if (c.wpn === 'grenade' || c.wpn === 'smoke') { const a = throwAim(c, this.world), ang = this.rng() * TAU, r = this.rng() * (supp ? 1.5 : 0.4); this.fireShell(e, a.x + Math.cos(ang) * r, a.z + Math.sin(ang) * r, a.T, c.wpn); afterShot(c); return; }
     const sp = spreadOf(c, supp), gy = this.world.ground(c.x, c.z), o: Vec3 = { x: c.x, y: gy + eyeHeight(c), z: c.z }, d = aimDir(c, this.rnd(-sp, sp), this.rnd(-sp, sp), this.rnd(-sp, sp));
     if (w.speed) { // fly from the weapon to whatever the sight is on
       const n = this.world.rayWorld(o, d), from = c.drive ? { x: c.x, y: gy + 1.95, z: c.z } : { x: o.x, y: o.y - 0.1, z: o.z }; this.launch(e, from, { x: o.x + d.x * n, y: o.y + d.y * n, z: o.z + d.z * n }, c.wpn); afterShot(c); return;
@@ -525,7 +529,7 @@ export class Game {
   }
   private updateSoldierAI(s: Soldier, dt: number) {
     if (!s.alive || s.inactive || s.w === 'truck' || (s.ctl && s.w !== 'jeepmg')) return; // a jeep's gunner keeps shooting while a player drives
-    if (s.w === 'binoc' || s.w === 'grenade') s.w = 'smg'; // the player holding them has dropped out
+    if (s.w === 'binoc' || s.w === 'grenade' || s.w === 'smoke') s.w = 'smg'; // the player holding them has dropped out
     const w = WEAP[s.w], fast = s.fast ? SUPPLY.rate : 1; s.cd -= dt * fast;
     if (s.rel > 0) { s.rel -= dt * fast * (w.radius && this.pinned(s) ? PINNED.reload : 1); if (s.rel <= 0) s.ammo = w.mag; return; }
     if (s.w === 'mortar') return;
@@ -542,7 +546,13 @@ export class Game {
   computeVis() {
     for (const T of BOTH) {
       const set = this.vis[T], eyes = this.soldiers.filter(s => s.alive && !s.inactive && s.team === T); set.clear();
-      for (const e of this.soldiers) if (e.team !== T && !e.inactive && (this.reveal[T] || this.world.inHQ(e.x, e.z, T) || this.seenBy(eyes, e))) set.add(e);
+      const squads = this.hasOfficer(T) ? [] : eyes.filter(s => s.sq), found = new Map<number, Soldier[]>();
+      for (const e of this.soldiers) {
+        if (e.team === T || e.inactive) continue; const seen = squads.length > 0 && this.seenBy(squads, e);
+        if (seen && e.alive) { const k = e.sq?.id ?? e.id, men = found.get(k); if (men) men.push(e); else found.set(k, [e]); }
+        if (seen || this.reveal[T] || this.world.inHQ(e.x, e.z, T) || (eyes.length > squads.length && this.seenBy(eyes, e))) set.add(e);
+      }
+      const was = this.teams[T].watched; this.teams[T].watched = new Map([...found].map(([k, m]) => [k, { x: m.reduce((a, s) => a + s.x, 0) / m.length, z: m.reduce((a, s) => a + s.z, 0) / m.length, since: was.get(k)?.since ?? this.t }]));
     }
   }
   private updatePoints(dt: number) {
@@ -613,12 +623,24 @@ export class Game {
     if (this.squadsOf(t).length + tm.queue.length >= ECONOMY.cap) return 'Squad cap reached';
     tm.mp -= T.cost; tm.queue.push(type); return null;
   }
+  /** Every target this side has confirmed: its officers' smoke and pings. With nobody playing an officer, also the enemy squads its own have watched for long enough */
+  confirmed(t: Team): Target[] {
+    const tm = this.teams[t], out: Target[] = [], add = (by: Target['by'], p: Vec2, until: number) => { if (this.t < until) out.push({ x: p.x, z: p.z, by, left: until === Infinity ? -1 : until - this.t }); };
+    for (const s of this.smokes) if (s.team === t) add('smoke', s, s.until); for (const s of tm.spots.values()) add('ping', s, s.until); for (const w of tm.watched.values()) if (this.t - w.since >= FIRE.aiSpot) add('squad', w, Infinity); return out;
+  }
+  /** the rule for all fire from above: may this side aim it here? */
+  confirmedAt(t: Team, x: number, z: number) { return confirms(this.confirmed(t), x, z); }
+  /** a smoke canister starts to burn, and marks a target for its side */
+  dropSmoke(t: Team, x: number, z: number) {
+    this.smokes.push({ id: this.nextId++, x, z, team: t, until: this.t + SMOKE.last }); const near = this.points.find(p => dd2(p.x, p.z, x, z) < 20 ** 2); this.say(`Smoke marks a target${near ? ` at ${near.name}` : ''}: an airstrike can hit there for ${SMOKE.last} s`, { team: t });
+  }
   /** bombs along a strip centred on a spot, flying towards `dir`. Returns the reason it was refused, or null */
   airstrike(t: Team, x: number, z: number, dir: number): string | null {
     const tm = this.teams[t], h = this.world.map.hq[other(t)]; x = clamp(x, -this.world.hx, this.world.hx); z = clamp(z, -this.world.hz, this.world.hz);
     if (tm.strikeCd > 0) return `Aircraft are not ready: ${Math.ceil(tm.strikeCd)} s`;
     if (tm.mp < STRIKE.cost) return `An airstrike costs ${STRIKE.cost} manpower`;
     if (dd2(x, z, h.x, h.z) < (h.r + STRIKE.len / 2) ** 2) return 'Too close to the enemy HQ: its guns keep aircraft away';
+    if (!this.confirmedAt(t, x, z)) return whyNoFire(this.hasOfficer(t));
     tm.mp -= STRIKE.cost; tm.strikeCd = STRIKE.cd; this.strikes.push({ x, z, dir, t: STRIKE.delay, n: 0, team: t }); this.events.push({ e: 'strike', x, z, dir, T: STRIKE.delay, team: t }); return null;
   }
   private flyStrike(s: Strike, dt: number) {
@@ -659,7 +681,8 @@ export class Game {
       else if (!o.inactive && this.world.inHQ(o.x, o.z, p.team)) o.hp = Math.min(o.maxhp, o.hp + OFFICER.heal * dt);
     }
     P?.lap('soldiers');
-    this.shells = this.shells.filter(s => { if ((s.t += dt) < s.T) return true; this.explode(s, s.team, s.src, { ...(WEAP[s.w] as Blast), low: s.w === 'grenade' }); return false; });
+    this.shells = this.shells.filter(s => { if ((s.t += dt) < s.T) return true; if (s.w === 'smoke') this.dropSmoke(s.team, s.x, s.z); else this.explode(s, s.team, s.src, { ...(WEAP[s.w] as Blast), low: s.w === 'grenade' }); return false; });
+    this.smokes = this.smokes.filter(s => this.t < s.until);
     this.strikes = this.strikes.filter(s => this.flyStrike(s, dt));
     this.projectiles = this.projectiles.filter(q => this.flyProjectile(q, dt));
     this.squads = this.squads.filter(q => q.alive);

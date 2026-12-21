@@ -17,6 +17,11 @@ export const STUCK = { at: 2.5, most: 4.5, aim: 0.02, crawl: 0.35, near: 8 };
 export const HMG = { arc: 0.42, wait: 1, pack: 1.4, calm: 5 };
 /** an officer's grenades. `again`: seconds until a thrown one is replaced; `speed`, `fall`, `lift`: how it flies, and how far above the sight it is thrown (radians) */
 export const GRENADE = { again: 12, speed: 18, fall: 12, lift: 0.22 };
+/** An officer's smoke canisters, thrown like a grenade. Where one lands it marks a confirmed target. `again`: seconds until a thrown one is replaced; `last`: seconds it smokes */
+export const SMOKE = { again: 30, last: 45 };
+/** Fire from above needs someone on the ground: it may only be aimed within `radius` metres of a confirmed target, which is an officer's smoke or an officer's ping.
+ *  A side without human officers confirms with its squads instead, once they have watched an enemy for `aiSpot` seconds */
+export const FIRE = { radius: 25, aiSpot: 4 };
 /** men in water are hit this much more often, have no cover and cannot duck; `body`: how wide they are for a player's bullets, against 0.38 m on land */
 export const WADE = { hit: 1.5, body: 0.6 };
 /** metres at which a man, or a sniper, uncovers the map for his side */

@@ -9,7 +9,7 @@ export type Sound = WeaponKey | 'boom' | 'plane' | 'grass' | 'dirt' | 'wood' | '
 /** `near`: the distance in metres at which it has dropped to half */
 interface Kind { vol: number; near: number; files?: [string, number]; rate?: number; tone?: number }
 const KINDS: Partial<Record<Sound, Kind>> = {
-  rifle: { vol: 0.6, near: 20 }, smg: { vol: 0.36, near: 14 }, hmg: { vol: 0.5, near: 20 }, jeepmg: { vol: 0.42, near: 18 }, sniper: { vol: 0.75, near: 26 }, mortar: { vol: 0.6, near: 16 }, bazooka: { vol: 0.7, near: 20 }, cannon: { vol: 1, near: 32 }, grenade: { vol: 0.3, near: 5 },
+  rifle: { vol: 0.6, near: 20 }, smg: { vol: 0.36, near: 14 }, hmg: { vol: 0.5, near: 20 }, jeepmg: { vol: 0.42, near: 18 }, sniper: { vol: 0.75, near: 26 }, mortar: { vol: 0.6, near: 16 }, bazooka: { vol: 0.7, near: 20 }, cannon: { vol: 1, near: 32 }, grenade: { vol: 0.3, near: 5 }, smoke: { vol: 0.3, near: 5 },
   boom: { vol: 1, near: 30 }, plane: { vol: 0.8, near: 60 },
   grass: { vol: 0.3, near: 3, files: ['footstep_grass', 4] }, dirt: { vol: 0.2, near: 3, files: ['footstep_concrete', 4], rate: 0.8, tone: 2200 }, wood: { vol: 0.3, near: 3, files: ['footstep_wood', 4] },
   soft: { vol: 0.3, near: 5, files: ['impactSoft_heavy', 3] }, metal: { vol: 0.35, near: 8, files: ['impactMetal_medium', 3] }, stone: { vol: 0.35, near: 7, files: ['impactMining', 3] }, plank: { vol: 0.6, near: 12, files: ['impactPlank_medium', 2], rate: 0.8 },
@@ -28,6 +28,7 @@ const SHOTS: Partial<Record<Sound, Shot>> = {
   bazooka: { len: 1.2, crack: [0.4, 0.02], body: [1, 700, 0.3], thump: [0.6, 90, 0.1], tail: [0.4, 0.35] },
   cannon: { len: 2, crack: [1, 0.02], body: [1, 420, 0.2], thump: [1.6, 62, 0.25], tail: [0.35, 0.65] },
   grenade: { len: 0.3, crack: [0, 0.01], body: [0.5, 700, 0.06], thump: [0.1, 220, 0.03], tail: [0.2, 0.07] }, // an arm swinging
+  smoke: { len: 0.3, crack: [0, 0.01], body: [0.5, 700, 0.06], thump: [0.1, 220, 0.03], tail: [0.2, 0.07] },
   boom: { len: 2.6, crack: [0.5, 0.02], body: [1, 260, 0.4], thump: [1.6, 48, 0.4], tail: [0.5, 0.8] },
 };
 const level = (d: Float32Array<ArrayBuffer>, to: number) => { let m = 1e-6; for (const v of d) m = Math.max(m, Math.abs(v)); for (let i = 0; i < d.length; i++) d[i] *= to / m; return d; };

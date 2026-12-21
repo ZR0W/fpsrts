@@ -86,7 +86,7 @@ export class Units {
     else if (w === 'mortar') v.tube = put(GEO.tube, 0, 1.25, -0.4);
     else if (w === 'bazooka') put(GEO.launcher, 0.24, 1.55, 0.15);
     else if (w === 'binoc') put(GEO.glasses, 0, 1.72, 0.2);
-    else if (w === 'grenade') { const b = put(GEO.hmg, 0.3, 1.3, 0.3); b.scale.set(0.75, 0.9, 0.1); }
+    else if (w === 'grenade' || w === 'smoke') { const b = put(GEO.hmg, 0.3, 1.3, 0.3); b.scale.set(0.75, 0.9, 0.1); }
     else if (w === 'sniper') { put(GEO.gun, 0.1, 1.27, 0.5).scale.z = 1.35; put(GEO.scope, 0.1, 1.35, 0.25); }
     else { const b = put(GEO.gun, 0.1, 1.27, 0.42); b.scale.z = w === 'smg' ? 0.65 : 1; }
   }

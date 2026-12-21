@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BTN, eyeHeight, newCtl, stepControl, throwAim } from '../shared/control.ts';
-import { FOLLOW_R, GRENADE, HMG, kitOf, PINNED, OFFICER, ECONOMY, SQUAD, sightOf, STRIKE, STUCK, TYPES, PLAYER, WEAP, wrapA } from '../shared/defs.ts';
+import { FIRE, FOLLOW_R, GRENADE, HMG, kitOf, PINNED, PING_TIME, OFFICER, SMOKE, ECONOMY, SQUAD, sightOf, STRIKE, STUCK, TYPES, PLAYER, WEAP, wrapA } from '../shared/defs.ts';
 import { SMALL } from './small-map.ts';
 import { decodeSnapshot, encodeSnapshot, parseClient } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
@@ -52,7 +52,7 @@ test('support teams stay put until enough friends are in front, then set up behi
 });
 test('personalities build different armies', () => {
   const army = (style: 'aggressive' | 'deathball' | 'turtle') => { const n: Record<string, number> = {}; for (const seed of [4, 5, 6, 7, 8, 9]) { const g = new Game(world, { seed, difficulty: 'normal', tickets: 300, sandbox: false, style }, [OFF]); assert.equal(g.teams[1].style, style); assert.equal(g.teams[0].style, 'balanced'); const seen = new Set<number>(); while (g.over === null && g.t < 900) { run(g, 1); for (const q of g.squadsOf(1)) if (!seen.has(q.id)) { seen.add(q.id); n[q.type] = (n[q.type] ?? 0) + 1; } } } return n; };
-  const a = army('aggressive'), t = army('turtle'), d = army('deathball'); const share = (n: Record<string, number>, ...k: string[]) => k.reduce((x, y) => x + (n[y] ?? 0), 0) / Object.values(n).reduce((x, y) => x + y), dug = (n: Record<string, number>) => share(n, 'hmg', 'mortar'); assert.ok(dug(t) > 0.25 && dug(t) > dug(a) * 2 && dug(t) > dug(d) * 1.5, JSON.stringify([a, d, t])); assert.ok(share(d, 'tank') > share(t, 'tank') * 1.5, JSON.stringify([d, t])); assert.deepEqual(parseClient('{"t":"cfg","style":"turtle"}')!.t, 'cfg'); assert.equal(parseClient('{"t":"cfg","style":"cheater"}'), null);
+  const a = army('aggressive'), t = army('turtle'), d = army('deathball'); const share = (n: Record<string, number>, ...k: string[]) => k.reduce((x, y) => x + (n[y] ?? 0), 0) / Object.values(n).reduce((x, y) => x + y), dug = (n: Record<string, number>) => share(n, 'hmg', 'mortar'); assert.ok(dug(t) > 0.25 && dug(t) > dug(a) * 2 && dug(t) > dug(d) * 1.5, JSON.stringify([a, d, t])); assert.ok(share(d, 'tank') > share(t, 'tank'), JSON.stringify([d, t])); /* a handful of tanks each: too few to ask for a margin */ assert.deepEqual(parseClient('{"t":"cfg","style":"turtle"}')!.t, 'cfg'); assert.equal(parseClient('{"t":"cfg","style":"cheater"}'), null);
 });
 test('queued orders run in turn and a plain order replaces them', () => {
   const g = quiet(), q = g.squadsOf(0)[0];
@@ -116,10 +116,10 @@ test('a joined squad holds, then follows and spreads out once the officer has go
   warp(p, -35, 3); g.step(DT); assert.equal(g.squadState(q), 'follow'); run(g, 14); assert.equal(g.squadState(q), 'hold');
   for (const a of men) { assert.ok(Math.hypot(a.x - p.ent!.x, a.z - p.ent!.z) < FOLLOW_R); for (const b of men) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 2.5, 'spread out'); }
 });
-test('an officer alone carries an SMG, grenades and binoculars', () => {
-  const g = quiet(), p = g.players.get(2)!; assert.equal(p.c.wpn, 'smg'); press(g, p, BTN.SLOT2); assert.equal(p.c.wpn, 'grenade'); press(g, p, BTN.SLOT3); assert.equal(p.ent!.w, 'binoc'); press(g, p, 0, 0.5); g.events = [];
+test('an officer alone carries an SMG, grenades, smoke and binoculars', () => {
+  const g = quiet(), p = g.players.get(2)!; assert.equal(p.c.wpn, 'smg'); press(g, p, BTN.SLOT2); assert.equal(p.c.wpn, 'grenade'); press(g, p, BTN.SLOT3); assert.equal(p.c.wpn, 'smoke'); press(g, p, BTN.SLOT4); assert.equal(p.ent!.w, 'binoc'); press(g, p, 0, 0.5); g.events = [];
   press(g, p, BTN.TRIG | BTN.FIRE, 1); assert.ok(!g.events.some(e => e.e === 'shot')); assert.equal(p.c.ads, 1); press(g, p, BTN.SWITCH); assert.equal(p.c.wpn, 'smg');
-  press(g, p, BTN.SLOT3); g.setConnected(p, false); run(g, 0.2); assert.equal(p.ent!.w, 'smg'); assert.deepEqual(kitOf('hmg', 'hmg'), ['hmg']);
+  press(g, p, BTN.SLOT4); g.setConnected(p, false); run(g, 0.2); assert.equal(p.ent!.w, 'smg'); assert.deepEqual(kitOf('hmg', 'hmg'), ['hmg']);
 });
 test('bullets barely scratch a tank; a kneeling player destroys it with four rockets', () => {
   const g = quiet(), p = g.players.get(2)!, t = g.spawnSquad(1, 'tank', -20, 60).men[0], q = g.spawnSquad(0, 'bazooka', -55, 60); g.damage(t, 100, null); assert.equal(Math.round(t.maxhp - t.hp), 3);
@@ -235,4 +235,46 @@ test('reinforcing at HQ brings men back one at a time, and stops when the squad 
 test('a red and a green ping stand side by side', () => {
   const g = quiet(), p = g.players.get(2)!; p.c.wpn = 'binoc'; g.spot(p, p.ent!.x + 10, 0, 'red'); g.spot(p, p.ent!.x + 20, 0, 'green'); g.spot(p, p.ent!.x + 30, 0, 'green'); const s = viewFor(g, g.players.get(1)!, true).head.slow!.cmd!.spots;
   assert.deepEqual(s.map(x => x.c).sort(), ['green', 'red']); g.teams[0].pings = { red: { x: 1, z: 2, until: 99 }, green: { x: 3, z: 4, until: 99 } }; assert.equal(viewFor(g, p, true).head.slow!.pings.length, 2);
+});
+
+/** a match whose commander has the aircraft and the manpower for a strike */
+const armed = (players?: NewPlayer[]) => { const g = quiet(players); for (const t of g.teams) { t.strikeCd = 0; t.mp = 1000; } return g; };
+const CALL = /Not confirmed/, R = FIRE.radius;
+test('an airstrike is refused where no officer has confirmed a target, and costs nothing', () => {
+  const g = armed(), foe = g.spawnSquad(1, 'rifle', 0, 0), ours = g.spawnSquad(0, 'rifle', -12, 0); for (const q of [foe, ours]) for (const m of q.men) { m.rel = 1e9; m.maxhp = m.hp = 1e6; } run(g, FIRE.aiSpot + 2); assert.ok(g.vis[0].has(foe.men[0]));
+  const mp = g.teams[0].mp; assert.match(g.airstrike(0, 0, 0, 0)!, /officer must mark/); assert.equal(g.teams[0].mp, mp); assert.equal(g.teams[0].strikeCd, 0); assert.equal(g.strikes.length, 0, 'squads do not confirm while somebody plays an officer');
+  g.teams[0].pings.red = { x: 0, z: 0, until: 1e9 }; assert.match(g.airstrike(0, 0, 0, 0)!, CALL, 'nor does the commander himself');
+});
+test('smoke is thrown like a grenade, hurts nobody, and lets the commander strike near it until it burns out', () => {
+  const g = armed(), p = g.players.get(2)!; warp(p, -40, 0); press(g, p, BTN.SLOT3); press(g, p, 0, 0.5, Math.PI / 2, 0.1); const at = throwAim(p.c, g.world), foe = g.spawnSquad(1, 'rifle', at.x, at.z); for (const m of foe.men) m.rel = 1e9; g.events = [];
+  press(g, p, BTN.TRIG, 0, Math.PI / 2, 0.1); assert.equal(p.c.ammo.smoke, WEAP.smoke.mag - 1); assert.ok(g.events.some(e => e.e === 'shell' && e.w === 'smoke')); assert.match(g.airstrike(0, at.x, at.z, 0)!, CALL, 'still in the air');
+  const hp = foe.men.reduce((a, m) => a + m.hp, 0); press(g, p, 0, at.T + 0.2, Math.PI / 2, 0.1); assert.equal(foe.men.reduce((a, m) => a + m.hp, 0), hp); assert.equal(g.smokes.length, 1); const s = g.smokes[0]; assert.ok(Math.hypot(s.x - at.x, s.z - at.z) < 0.5);
+  assert.ok(g.confirmedAt(0, s.x + R - 1, s.z)); assert.ok(!g.confirmedAt(0, s.x + R + 1, s.z)); assert.ok(!g.confirmedAt(1, s.x, s.z), 'only for the side that threw it'); assert.match(g.airstrike(0, s.x, s.z + R + 1, 0)!, CALL); assert.equal(g.airstrike(0, s.x, s.z + R - 1, 0), null);
+  g.strikes = []; g.teams[0].strikeCd = 0; g.teams[0].mp = 1000; run(g, SMOKE.last - 2); assert.ok(g.confirmedAt(0, s.x, s.z)); run(g, 3); assert.equal(g.smokes.length, 0); assert.match(g.airstrike(0, s.x, s.z, 0)!, CALL, 'burnt out');
+});
+test('everyone sees smoke, but only its commander is told where fire may fall', () => {
+  const g = quiet([CMD, OFF, { ...CMD, id: 4, team: 1 }, { ...OFF, id: 5, team: 1 }]); g.dropSmoke(0, 5, 6); const slow = (id: number) => viewFor(g, g.players.get(id)!, true).head.slow!;
+  for (const id of [1, 2, 4, 5]) assert.deepEqual(slow(id).smokes.map(s => [s.x, s.z, s.team, s.left]), [[5, 6, 0, SMOKE.last]]); assert.deepEqual(slow(1).cmd!.fire, [{ x: 5, z: 6, by: 'smoke', left: SMOKE.last }]); assert.deepEqual(slow(4).cmd!.fire, []); assert.equal(slow(5).cmd, null);
+});
+test('smoke canisters run out and come back one at a time, whatever squad he has been in', () => {
+  const g = quiet(), p = g.players.get(2)!; press(g, p, BTN.SLOT3); press(g, p, 0, 0.5); for (let i = 0; i < 4; i++) { press(g, p, BTN.TRIG); press(g, p, 0, 1); } assert.equal(p.c.ammo.smoke, 0); assert.equal(g.smokes.length + g.shells.length, WEAP.smoke.mag);
+  const q = g.spawnSquad(0, 'rifle', p.c.x + 2, p.c.z); g.step(DT); g.joinSquad(p); assert.equal(p.ent!.sq, q); g.leaveSquad(p); assert.equal(p.c.ammo.smoke, 0); press(g, p, 0, SMOKE.again - 2); assert.equal(p.c.ammo.smoke, 1);
+});
+test('an officer ping of either color confirms a target until it fades', () => {
+  for (const c of ['red', 'green'] as const) {
+    const g = armed(), p = g.players.get(2)!, x = p.ent!.x + 60; p.c.wpn = 'binoc'; g.spot(p, x, 0, c); assert.match(g.airstrike(0, x + R + 1, 0, 0)!, CALL); assert.equal(g.airstrike(0, x + R - 1, 0, 0), null);
+    g.strikes = []; g.teams[0].strikeCd = 0; g.teams[0].mp = 1000; run(g, PING_TIME - 1); assert.ok(g.confirmedAt(0, x, 0)); run(g, 1.5); assert.match(g.airstrike(0, x, 0, 0)!, CALL);
+  }
+});
+test('without a human officer, squads confirm the enemies they have watched for long enough', () => {
+  const g = armed([CMD]), foe = g.spawnSquad(1, 'rifle', 0, 0), ours = g.spawnSquad(0, 'rifle', -12, 0); for (const q of [foe, ours]) for (const m of q.men) { m.rel = 1e9; m.maxhp = m.hp = 1e6; }
+  run(g, FIRE.aiSpot - 0.5); assert.match(g.airstrike(0, foe.px, foe.pz, 0)!, /squads must watch/); run(g, 1); const [t] = viewFor(g, g.players.get(1)!, true).head.slow!.cmd!.fire; assert.ok(t.by === 'squad' && t.left === -1 && Math.hypot(t.x - foe.px, t.z - foe.pz) < 1, JSON.stringify(t)); assert.equal(g.airstrike(0, foe.px, foe.pz, 0), null);
+  for (const m of ours.men) g.kill(m); run(g, 0.5); assert.ok(!g.confirmedAt(0, foe.px, foe.pz), 'nobody watches them any more'); g.reveal[0] = true; run(g, FIRE.aiSpot + 1); assert.ok(g.vis[0].has(foe.men[0]) && !g.confirmedAt(0, foe.px, foe.pz), 'the fog cheat confirms nothing');
+});
+test('the computer commander strikes only confirmed targets', () => {
+  // twenty riflemen in a heap, in plain sight of one squad
+  const heap = (players: NewPlayer[]) => { const g = armed(players); for (let i = 0; i < 4; i++) g.spawnSquad(1, 'rifle', 0, 0); g.spawnSquad(0, 'rifle', -14, 0); for (const s of g.soldiers) { s.rel = 1e9; s.hp = s.maxhp = 1e6; } g.teams[0].ai = true; g.freezeAI = false; g.teams[1].ai = false; g.teams[0].queue = []; g.income = () => 0; return g; };
+  const until = (g: Game, s: number) => { while (g.t < s && !g.strikes.length) { g.teams[0].mp = 1000; g.teams[0].aiT = Math.min(g.teams[0].aiT, 0.3); g.step(DT); g.events = []; } return g.strikes.length; };
+  const a = heap([]); assert.equal(until(a, FIRE.aiSpot - 0.5), 0, 'too soon'); assert.equal(until(a, FIRE.aiSpot + 4), 1); assert.ok(a.confirmedAt(0, a.strikes[0].x, a.strikes[0].z));
+  const b = heap([OFF]); assert.equal(until(b, 12), 0, 'its officer has not marked anything'); b.dropSmoke(0, 0, 0); assert.equal(until(b, 16), 1);
 });

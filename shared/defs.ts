@@ -1,6 +1,6 @@
 // What the server (which decides) and the client (which predicts and labels) share. The balance numbers are in config/.
 import { TYPES } from './config/units.ts';
-import { SIGHT } from './config/rules.ts';
+import { FIRE, SIGHT } from './config/rules.ts';
 export * from './config/units.ts';
 export * from './config/weapons.ts';
 export * from './config/rules.ts';
@@ -17,14 +17,14 @@ export const dd2 = (ax: number, az: number, bx: number, bz: number) => (ax - bx)
 export type Team = 0 | 1;
 export const other = (t: Team): Team => (t ? 0 : 1);
 export const TEAMS = [
-  { name: 'Allies', css: '#5aa0ff', hex: 0x5c7591, dark: 0x343f4d },
-  { name: 'Axis', css: '#ff6a55', hex: 0x8c5747, dark: 0x4a3029 },
+  { name: 'Allies', css: '#5aa0ff', hex: 0x5c7591, dark: 0x343f4d, /** its officers' smoke */ smoke: 0xa05cf0 },
+  { name: 'Axis', css: '#ff6a55', hex: 0x8c5747, dark: 0x4a3029, smoke: 0xf2c230 },
 ];
 export const COLORS = ['#ffd24a', '#4fd1c5', '#f472b6', '#a3e635', '#c084fc', '#fb923c', '#f4f4f5', '#38bdf8'];
 
 export type SquadType = 'rifle' | 'hmg' | 'mortar' | 'jeep' | 'sniper' | 'bazooka' | 'tank' | 'truck';
-export type WeaponKey = 'rifle' | 'smg' | 'hmg' | 'jeepmg' | 'mortar' | 'sniper' | 'bazooka' | 'cannon' | 'binoc' | 'grenade' | 'truck';
-export const WEAPON_KEYS: WeaponKey[] = ['rifle', 'smg', 'hmg', 'jeepmg', 'mortar', 'sniper', 'bazooka', 'cannon', 'binoc', 'grenade', 'truck'];
+export type WeaponKey = 'rifle' | 'smg' | 'hmg' | 'jeepmg' | 'mortar' | 'sniper' | 'bazooka' | 'cannon' | 'binoc' | 'grenade' | 'truck' | 'smoke';
+export const WEAPON_KEYS: WeaponKey[] = ['rifle', 'smg', 'hmg', 'jeepmg', 'mortar', 'sniper', 'bazooka', 'cannon', 'binoc', 'grenade', 'truck', 'smoke'];
 /** how something hurts: bullets, blasts, or shaped and solid charges made to go through armor */
 export type DamageKind = 'bullet' | 'explosion' | 'piercing';
 export const DAMAGE_KINDS: Record<DamageKind, string> = { bullet: 'Bullet', explosion: 'Explosion', piercing: 'Armor-piercing' };
@@ -34,7 +34,12 @@ export const SQUAD_KEYS: SquadType[] = ['rifle', 'hmg', 'mortar', 'jeep', 'snipe
 /** how a vehicle drives, going by its weapon; undefined for men */
 export const vehicleOf = (w: WeaponKey) => (w === 'jeepmg' ? TYPES.jeep : w === 'cannon' ? TYPES.tank : w === 'truck' ? TYPES.truck : undefined)?.drive;
 /** the weapons a player can switch between: on foot alone, or in a squad of this type */
-export const kitOf = (type: SquadType | null | undefined, w: WeaponKey): readonly WeaponKey[] => (!type ? ['smg', 'grenade', 'binoc'] : type === 'rifle' ? ['rifle', 'smg'] : [w]);
+export const kitOf = (type: SquadType | null | undefined, w: WeaponKey): readonly WeaponKey[] => (!type ? ['smg', 'grenade', 'smoke', 'binoc'] : type === 'rifle' ? ['rifle', 'smg'] : [w]);
+/** weapons that are thrown: they need no aiming, show where they will land, and come back one at a time */
+export const isThrown = (w: WeaponKey) => w === 'grenade' || w === 'smoke';
+/** may fire from above be aimed here, given a side's confirmed targets? The server decides with it, and the page shows the same */
+export const confirms = (targets: readonly { x: number; z: number }[], x: number, z: number) => targets.some(p => dd2(p.x, p.z, x, z) <= FIRE.radius ** 2);
+export const whyNoFire = (officers: boolean) => (officers ? `Not confirmed: an officer must mark a target within ${FIRE.radius} m, with smoke or a binocular ping` : `Not confirmed: your squads must watch an enemy within ${FIRE.radius} m of there for ${FIRE.aiSpot} s`);
 const UNIT: Partial<Record<WeaponKey, string>> = { hmg: 'heavy MG', mortar: 'mortar', sniper: 'sniper', bazooka: 'bazooka', jeepmg: 'Jeep', cannon: 'Tank', truck: 'supply truck' };
 /** what to call a man or vehicle, going by his weapon */
 export const unitName = (w: WeaponKey) => UNIT[w] ?? 'rifleman';

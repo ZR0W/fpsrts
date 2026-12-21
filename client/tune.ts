@@ -5,13 +5,13 @@ import { FIELDS, ownerOf, ruleTitle, showStat, sourceOf, statNow, type Field, ty
 import type { Net } from './net.ts';
 import { $, el, show } from './ui.ts';
 
-const ORDER: SquadType[] = ['rifle', 'hmg', 'mortar', 'sniper', 'bazooka', 'jeep', 'tank', 'truck'], RULE_PAGES: [string, string[]][] = [['Combat rules', ['combat', 'cover', 'pinned', 'stuck', 'hmg', 'wade', 'sight']], ['HQ and economy', ['economy', 'squad', 'repair', 'hqGun']], ['Airstrike', ['strike']]];
+const ORDER: SquadType[] = ['rifle', 'hmg', 'mortar', 'sniper', 'bazooka', 'jeep', 'tank', 'truck'], RULE_PAGES: [string, string[]][] = [['Combat rules', ['combat', 'cover', 'pinned', 'stuck', 'hmg', 'wade', 'sight']], ['HQ and economy', ['economy', 'squad', 'repair', 'hqGun']], ['Airstrike', ['strike', 'fire']]];
 const armsOf = (t: SquadType): WeaponKey[] => (t === 'truck' ? [] : t === 'rifle' ? ['rifle', 'smg'] : TYPES[t].heavy ? [TYPES[t].heavy!, TYPES[t].weapon] : [TYPES[t].weapon]);
 const usersOf = (w: WeaponKey) => [...ORDER.filter(t => armsOf(t).includes(w)).map(t => TYPES[t].name), ...(w === 'smg' ? ['Officer'] : [])];
 /** page: the sections on it, each a heading, a note and the paths it shows */
 const PAGES: [string, () => [string, string, string][]][] = [
   ...ORDER.map(t => [TYPES[t].name, () => [['Unit', '', `units.${t}.`], ...armsOf(t).map(w => { const all = usersOf(w); return [`Weapon: ${WEAP[w].name}`, all.length > 1 ? `Shared by: ${all.join(', ')}` : '', `weapons.${w}.`] as [string, string, string]; }), ...(t === 'truck' ? [['What it does', '', 'supply.'] as [string, string, string]] : [])]] as [string, () => [string, string, string][]]),
-  ['Officer', () => [['On his own', '', 'officer.'], [ruleTitle('player'), '', 'player.'], ['Weapon: Grenades', '', 'weapons.grenade.'], [ruleTitle('grenade'), '', 'grenade.'], ['Weapon: Submachine gun', `Shared by: ${usersOf('smg').join(', ')}`, 'weapons.smg.'], ['Binoculars', '', 'weapons.binoc.']]],
+  ['Officer', () => [['On his own', '', 'officer.'], [ruleTitle('player'), '', 'player.'], ['Weapon: Grenades', '', 'weapons.grenade.'], [ruleTitle('grenade'), '', 'grenade.'], ['Weapon: Smoke canisters', '', 'weapons.smoke.'], [ruleTitle('smoke'), '', 'smoke.'], ['Weapon: Submachine gun', `Shared by: ${usersOf('smg').join(', ')}`, 'weapons.smg.'], ['Binoculars', '', 'weapons.binoc.']]],
   ...RULE_PAGES.map(([n, ks]) => [n, () => ks.map(k => [ruleTitle(k), '', `${k}.`])] as [string, () => [string, string, string][]]),
 ];
 const changed = () => [...FIELDS.values()].filter(f => statNow(f.path) !== f.def);

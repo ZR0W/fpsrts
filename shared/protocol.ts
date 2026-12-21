@@ -8,7 +8,7 @@ import type { Summary } from './probe.ts';
 import { FIELDS, readStat, type StatValue, type Tuning } from './tuning.ts';
 import type { Vec2, Vec3 } from './world.ts';
 
-export const PROTOCOL = 13;
+export const PROTOCOL = 14;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -103,7 +103,7 @@ export type ServerMsg =
 /** things that happen at a moment; `player` / `team` limit who may hear of them */
 export type GameEvent =
   | { e: 'shot'; src: number; a: Vec3; b: Vec3; team: Team; big: boolean; hit: boolean; dust: boolean }
-  | { e: 'shell'; w: 'mortar' | 'grenade'; src: number; a: Vec2; b: Vec2; T: number; apex: number; team: Team }
+  | { e: 'shell'; w: 'mortar' | 'grenade' | 'smoke'; src: number; a: Vec2; b: Vec2; T: number; apex: number; team: Team }
   | { e: 'proj'; id: number; src: number; a: Vec3; d: Vec3; v: number; team: Team; w: WeaponKey }
   | { e: 'boom'; x: number; z: number; k: number; fire: boolean; /** the projectile that ends here */ id?: number }
   /** an airstrike was called: bombs fall in T seconds, flying towards `dir` */
@@ -127,11 +127,15 @@ export interface SelfInfo {
 export interface SlowInfo {
   points: { own: -1 | Team; prog: number; con: boolean }[];
   /** the commander's latest ping of each color, while it lasts */ pings: { x: number; z: number; c: PingKind }[];
+  /** smoke canisters burning, either side's: everyone sees them. left: seconds */ smokes: { id: number; x: number; z: number; team: Team; left: number }[];
   /** a cheat: fog of war switched off */ reveal: boolean;
   /** which walls are gone (World.broken) */ broken: string;
   mates: { id: number; ent: number; up: boolean }[];
-  cmd: { mp: number; inc: number; queue: SquadType[]; prod: number; tickets: [number, number]; /** seconds until the next airstrike */ strike: number; squads: SquadInfo[]; /** what officers have pointed out through binoculars; id: which player */ spots: { id: number; x: number; z: number; c: PingKind; what: string }[] } | null;
+  cmd: { mp: number; inc: number; queue: SquadType[]; prod: number; tickets: [number, number]; /** seconds until the next airstrike */ strike: number; squads: SquadInfo[]; /** what officers have pointed out through binoculars; id: which player */ spots: { id: number; x: number; z: number; c: PingKind; what: string }[];
+    /** where fire may be called down: see confirmed() in sim/game.ts */ fire: Target[]; /** people play officers on this side, so only they can confirm */ officers: boolean } | null;
 }
+/** a confirmed target. left: seconds it still counts, or -1 for as long as a squad watches it */
+export interface Target { x: number; z: number; by: 'smoke' | 'ping' | 'squad'; left: number }
 export interface SnapHead { T: number; view: 'cmd' | 'field' | 'spec'; team: Team; me: SelfInfo | null; slow?: SlowInfo; ev: GameEvent[] }
 export interface Ent {
   id: number; sq: number; x: number; z: number; yaw: number; /** where a turret points, or the middle of a set-up HMG's arc */ tyaw: number; hp: number; color: number; w: WeaponKey; team: Team;

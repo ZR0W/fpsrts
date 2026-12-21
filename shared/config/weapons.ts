@@ -47,6 +47,10 @@ export const WEAP: Record<WeaponKey, WeaponDef> = {
     name: 'Grenades', kind: 'explosion', dmg: 80, range: 30, acc: 0, radius: 4.5, edge: 0.2,
     rof: 1.2, mag: 2, reload: 0, supp: 1, spread: 0, kick: 0.02, auto: false,
   },
+  smoke: { // hurts nobody; mag works as for grenades: see SMOKE in rules.ts
+    name: 'Smoke canisters', kind: 'explosion', dmg: 0, range: 0, acc: 0,
+    rof: 1.2, mag: 2, reload: 0, supp: 0, spread: 0, kick: 0.02, auto: false,
+  },
   bazooka: {
     name: 'Bazooka', kind: 'piercing', dmg: 90, range: 45, acc: 0, miss: 0.3, missPer: 0.025, radius: 2.5, edge: 0.2, av: 4,
     rof: 1, mag: 1, reload: 5.5, supp: 1, setup: 1.2, speed: 42, spread: 0.006, adsSpread: 0.3, kick: 0.05, auto: false,

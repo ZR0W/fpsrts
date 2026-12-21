@@ -1,11 +1,11 @@
 // One player's body: walking, aiming, reloading, setting up, driving. The server runs this for real; the client runs the
 // very same code ahead of time so your own movement feels instant, then replays it on top of each server correction.
-import { GRENADE, SUPPLY, HMG, PINNED, STUCK, clamp, lerp, PLAYER, turn, vehicleOf, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
+import { GRENADE, SMOKE, isThrown, SUPPLY, HMG, PINNED, STUCK, clamp, lerp, PLAYER, turn, vehicleOf, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
 import type { Vec3, World } from './world.ts';
 
 export const CMD_DT = 1 / 60;
-export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, TRIG: 64, ADS: 128, SETUP: 256, RELOAD: 512, SWITCH: 1024, USE: 2048, BRAKE: 4096, DRIVE: 8192, SLOT1: 16384, SLOT2: 32768, SLOT3: 65536 } as const;
-export const BTN_ALL = 131071;
+export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, TRIG: 64, ADS: 128, SETUP: 256, RELOAD: 512, SWITCH: 1024, USE: 2048, BRAKE: 4096, DRIVE: 8192, SLOT1: 16384, SLOT2: 32768, SLOT3: 65536, SLOT4: 131072 } as const;
+export const BTN_ALL = 262143;
 /** s: sequence number, b: buttons, y: yaw (or the look offset while driving), p: pitch */
 export interface Cmd { s: number; b: number; y: number; p: number }
 export interface Ctl {
@@ -13,12 +13,12 @@ export interface Ctl {
   cd: number; rel: number; ads: number; set: number; setting: boolean; setTo: boolean; setDir: number;
   drive: boolean; vel: number; steer: number; look: number; moving: boolean; kick: number;
   /** tank: where the gun points, relative to the hull; it trails behind where you look */ tur: number;
-  /** seconds spent so far on getting the next grenade */ nade: number;
+  /** seconds spent so far on getting the next grenade, and the next smoke canister */ nade: number; smk: number;
 }
 export const fullAmmo = () => Object.fromEntries(WEAPON_KEYS.map(k => [k, WEAP[k].mag])) as Record<WeaponKey, number>;
 export const newCtl = (x: number, z: number, yaw: number, wpn: WeaponKey = 'smg'): Ctl => ({
   x, z, yaw, pitch: 0, wpn, ammo: fullAmmo(), cd: 0, rel: 0, ads: 0, set: 0, setting: false, setTo: false, setDir: 0,
-  drive: false, vel: 0, steer: 0, look: 0, moving: false, kick: 0, tur: 0, nade: 0,
+  drive: false, vel: 0, steer: 0, look: 0, moving: false, kick: 0, tur: 0, nade: 0, smk: 0,
 });
 export type FireResult = 'fire' | 'setup' | null;
 
@@ -44,15 +44,16 @@ export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean
   world.pushOut(c, 0.35);
   // weapon
   tickGun(c, env.fast);
-  const i = env.kit.indexOf(c.wpn), want = on(BTN.SLOT1) ? env.kit[0] : on(BTN.SLOT2) ? env.kit[1] : on(BTN.SLOT3) ? env.kit[2] : on(BTN.SWITCH) && i >= 0 ? env.kit[(i + 1) % env.kit.length] : undefined;
+  const i = env.kit.indexOf(c.wpn), want = on(BTN.SLOT1) ? env.kit[0] : on(BTN.SLOT2) ? env.kit[1] : on(BTN.SLOT3) ? env.kit[2] : on(BTN.SLOT4) ? env.kit[3] : on(BTN.SWITCH) && i >= 0 ? env.kit[(i + 1) % env.kit.length] : undefined;
   if (want && want !== c.wpn) { c.wpn = want; c.ads = c.rel = c.kick = 0; c.cd = 0.35; return null; }
   if (on(BTN.RELOAD)) startReload(c);
-  c.ads = clamp(c.ads + ((on(BTN.ADS) || c.wpn === 'binoc') && !w.setup && c.wpn !== 'grenade' && c.rel <= 0 ? 1 : -1) * dt * 6, 0, 1);
+  c.ads = clamp(c.ads + ((on(BTN.ADS) || c.wpn === 'binoc') && !w.setup && !isThrown(c.wpn) && c.rel <= 0 ? 1 : -1) * dt * 6, 0, 1);
   if (!((w.auto && on(BTN.FIRE)) || on(BTN.TRIG))) return null;
   return pull(c);
 }
 function tickGun(c: Ctl, fast = false) {
   const dt = CMD_DT * (fast ? SUPPLY.rate : 1); c.cd = Math.max(0, c.cd - dt); if (c.ammo.grenade >= WEAP.grenade.mag) c.nade = 0; else if ((c.nade += dt) >= GRENADE.again) { c.nade = 0; c.ammo.grenade++; }
+  if (c.ammo.smoke >= WEAP.smoke.mag) c.smk = 0; else if ((c.smk += dt) >= SMOKE.again) { c.smk = 0; c.ammo.smoke++; }
   c.kick = Math.max(0, c.kick - CMD_DT * 0.35); if (c.rel > 0) { c.rel -= dt; if (c.rel <= 0) { c.rel = 0; c.ammo[c.wpn] = WEAP[c.wpn].mag; } }
 }
 function pull(c: Ctl): FireResult {
@@ -88,7 +89,7 @@ export function aimDir(c: Ctl, spreadX = 0, spreadY = 0, spreadZ = 0): Vec3 {
   const p = c.pitch + c.kick, yaw = c.yaw + c.tur, d = { x: Math.sin(yaw) * Math.cos(p) + spreadX, y: Math.sin(p) + spreadY, z: Math.cos(yaw) * Math.cos(p) + spreadZ }, l = Math.hypot(d.x, d.y, d.z);
   d.x /= l; d.y /= l; d.z /= l; return d;
 }
-/** Where a grenade thrown now comes down, and after how long. It flies in a plain curve, and drops where it meets a wall */
+/** Where a grenade or smoke canister thrown now comes down, and after how long. It flies in a plain curve, and drops where it meets a wall */
 export function throwAim(c: Ctl, world: World) {
   const p = clamp(c.pitch + GRENADE.lift, -1.3, 1.3), dt = 0.05, o = { x: c.x, y: world.ground(c.x, c.z) + eyeHeight(c), z: c.z }, h = Math.cos(p) * GRENADE.speed, vx = Math.sin(c.yaw) * h, vz = Math.cos(c.yaw) * h; let vy = Math.sin(p) * GRENADE.speed, T = 0;
   while (T < 5) {
