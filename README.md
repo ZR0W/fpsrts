@@ -25,7 +25,7 @@ Roles are fixed once a match starts. **Debug sandbox** in the lobby keeps the ol
 **Axis strongpoints** stand on generated maps, and a dump on Berta's Log. The commander's map shows one once somebody has seen it, or an officer has pinged it through the binoculars.
 
 - A *mortar emplacement* shells whatever the Axis can see. Kill its crew and it is finished.
-- A *lookout tower* carries two sniper teams that see and shoot over walls. They can be shot off it, and explosives bring it down. Nobody can climb it.
+- A *lookout tower* carries two sniper teams that see and shoot over walls. They hit less often from up there, so on generated maps a tower is worth about two sniper teams on the ground. They can be shot off it, and explosives bring it down. Nobody can climb it.
 - A *fuel and ammo dump* blows up when it is hit hard enough, along with everybody and every wall near it, on both sides.
 
 On generated maps the Allies get a supply truck to make up for them.
@@ -52,5 +52,7 @@ The server writes a performance log for every session. After playing, run `npm r
 The newest 20 logs are kept. `npm run perf -- logs/<file>` reads an older one; start the server with `--no-perf` to write none.
 
 ## Develop
+
+[How far every unit shoots and sees](docs/unit-ranges.md) is a picture and a table made from the balance values: run `npm run ranges` after changing one of them.
 
 `npm run typecheck`, `npm test`, `npm run test:browser` (uses installed Chrome; add `-- --lag` or `-- --lan`). See [docs/architecture.md](docs/architecture.md).

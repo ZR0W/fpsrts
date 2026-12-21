@@ -12,6 +12,7 @@
     "local": "npm run build && node server/main.ts --local",
     "build": "node scripts/build.ts",
     "perf": "node scripts/perf.ts",
+    "ranges": "node scripts/ranges.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-force-exit --test-timeout=60000 \"tests/*.test.ts\"",
     "bench": "npm run build && node tests/bench.ts",
