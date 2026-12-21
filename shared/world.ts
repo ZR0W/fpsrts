@@ -357,7 +357,7 @@ export class World {
   /** the height of the ground in the middle of each cell, and the steepest way from one to the next */
   private tall: Float32Array | null = null; private steep = 0;
   private heights() {
-    if (this.tall) return this.tall; const { gw } = this, H = this.tall = new Float32Array(gw * this.gh); if (!this.map.hills && !this.map.bridges) return H;
+    if (this.tall) return this.tall; const { gw } = this, H = this.tall = new Float32Array(gw * this.gh); if (!this.map.hills) return H;
     for (let c = 0; c < H.length; c++) { const p = this.cellPt(c); H[c] = this.ground(p.x, p.z); if (c % gw) this.steep = Math.max(this.steep, Math.abs(H[c] - H[c - 1]) / CELL); if (c >= gw) this.steep = Math.max(this.steep, Math.abs(H[c] - H[c - gw]) / CELL); }
     this.steep *= 1.5; /* corner to corner it is at most 1.42 times as steep */ return H;
   }
@@ -398,7 +398,7 @@ export class World {
     return best >= 0 ? best : any >= 0 ? any : c;
   }
 
-  /** A* on a 2 m grid, then pulled straight, for a body of radius r. Ends as close as it can get if the target is inside something. */
+  /** The quickest way, by A* on a 2 m grid and then pulled straight, for a body of radius r: 1 m or more is a vehicle, which has its own pace on each kind of ground. Ends as close as it can get if the target is inside something. */
   findPath(sx: number, sz: number, tx: number, tz: number, r = 0.35): Vec2[] {
     const P = this.probe, t0 = P ? P.now() : 0, path = this.search(sx, sz, tx, tz, r); P?.add('path finding', P.now() - t0); return path;
   }
