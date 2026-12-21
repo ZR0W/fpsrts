@@ -52,7 +52,7 @@ const RULES: Record<string, [title: string, values: object, specs: Record<string
   strike: ['Airstrike', STRIKE, { ...BLAST, cost: ['Cost (manpower)', 0, 1500, true], cd: ['Seconds between airstrikes', 0, 600], first: ['First one after (s)', 0, 1800], delay: ['Warning (s)', 0.5, 60], len: ['Length of the strip (m)', 5, 150], wid: ['Width of the strip (m)', 1, 60], bombs: ['Bombs', 1, 40, true], gap: ['Seconds between bombs', 0.02, 3], dmg: ['Damage of each bomb', 0, 5000] }],
   fire: ['Confirmed targets', FIRE, { radius: ['An airstrike must be aimed within (m)', 1, 200], aiSpot: ['Without officers: seconds a squad must watch an enemy', 0, 60] }],
   mortarPit: ['Mortar emplacement', MORTAR_PIT, { crew: ['Men (from the next match)', 1, 8, true] }],
-  tower: ['Lookout tower', TOWER, { height: ['Height of the platform (m)', 3, 15], teams: ['Sniper teams on it (from the next match)', 0, 4, true], hp: ['Health', 1, 10000], ...TAKES }],
+  tower: ['Lookout tower', TOWER, { height: ['Height of the platform (m)', 3, 15], teams: ['Sniper teams on it (from the next match)', 0, 4, true], aim: ['Computer: accuracy of its men (×)', 0, 3], hp: ['Health', 1, 10000], ...TAKES }],
   dump: ['Fuel and ammo dump', DUMP, { hp: ['Health', 1, 10000], ...TAKES, ...BLAST, dmg: ['Damage when it blows up', 0, 5000] }],
 };
 export const ruleTitle = (k: string) => RULES[k][0];
