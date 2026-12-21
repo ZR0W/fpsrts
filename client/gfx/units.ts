@@ -13,6 +13,8 @@ const color = (c: number | string) => new THREE.Color(c), pane = 0.35;
 const ringMat = () => new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false });
 /** each side in its own cloth: blue jackets over khaki with canvas gaiters, or red-brown over grey with high black boots */
 const CLOTH = TEAMS.map((t, i) => ({ jacket: color(t.hex), officer: color(i ? 0x5f3a33 : 0x3e5068), trousers: color(i ? 0x4a463e : 0x6f6a4e), shin: color(i ? 0x1e1c1a : 0x8d8460), boot: color(i ? 0x181615 : 0x46301f) }));
+/** the same for the commander: brighter jackets over darker legs, both near the side's own color, because from up there a man is a few dots */
+const BRIGHT = CLOTH.map(k => { const jacket = k.jacket.clone().multiplyScalar(1.3); return { ...k, jacket, officer: k.officer.clone().multiplyScalar(1.3), trousers: k.trousers.clone().lerp(jacket, 0.75).multiplyScalar(0.6), shin: k.shin.clone().lerp(jacket, 0.75).multiplyScalar(0.6) }; });
 const HULL = [color(0x55633a), color(0x6e5c3b)], WRECK = color(0x2b2723).multiplyScalar(-1.9), GLASS = color(0xa8c4d4), WHITE = color(0xffffff), PLAYER = COLORS.map(color), PICKED = color(0x9cff8a), SIDE = TEAMS.map(t => color(t.hex));
 
 /** all copies of one shape: where each one is, and its color */
@@ -101,8 +103,9 @@ export class Units {
   /** at the joint i, turned as dir says from k on */
   private whole(b: Batch, c: THREE.Color, i: number, k: number) { const d = dir; this.part(b, c, d[k], d[k + 1], d[k + 2], d[k + 3], d[k + 4], d[k + 5], d[k + 6], d[k + 7], d[k + 8], at[i], at[i + 1], at[i + 2]); }
   /** a man in the pose joints() has just worked out */
+  private far = false;
   private body(t: Team, kind: Kind, own: THREE.Color | undefined, w: WeaponKey | null, up: boolean) {
-    const C = this.crowd, K = CLOTH[t], cloth = kind === 'officer' ? K.officer : K.jacket, limb = C.limb;
+    const C = this.crowd, K = (this.far ? BRIGHT : CLOTH)[t], cloth = kind === 'officer' ? K.officer : K.jacket, limb = C.limb;
     for (let i = 0; i < 2; i++) {
       const h = i ? 9 : 0, f = i ? D.toeR : D.toeL, x = at[h + 6], y = at[h + 7], z = at[h + 8], fx = dir[f], fy = dir[f + 1], fz = dir[f + 2]; this.bone(limb, K.trousers, h, h + 3, 0.155, 0.17, fx, 0.3, 1); this.bone(limb, K.shin, h + 3, h + 6, 0.125, 0.135, 0, 0.25, 1);
       const n = Math.sqrt(fz * fz + fy * fy) || 1, ny = fz / n, nz = -fy / n; this.part(limb, K.boot, 0.105, 0, -0.105 * fx, -fx * 0.28, -fy * 0.28, -fz * 0.28, 0, ny * 0.095, nz * 0.095, x - fx * 0.08 - 0, y - fy * 0.08 - ny * 0.035, z - fz * 0.08 - nz * 0.035); // the boot
@@ -129,7 +132,7 @@ export class Units {
   private R = new THREE.Matrix4();
 
   sync(ents: Iterable<Ent>, o: SyncOptions) {
-    const F = ++this.frame, dt = o.dt, W = this.world; this.time += dt;
+    const F = ++this.frame, dt = o.dt, W = this.world; this.time += dt; this.far = !o.field;
     for (const e of ents) { const k = e.sq && HEAVY[e.w]; if (!k) continue; const q = this.squads.get(e.sq); if (!q) this.squads.set(e.sq, { kind: k, up: e.up && e.alive ? F : -9 }); else { q.kind = k; if (e.up && e.alive) q.up = F; } }
     for (const e of ents) {
       const floor = W.stand(e.x, e.z), v = this.view(e, floor), wheels = !!vehicleOf(e.w), size = o.field ? 1 : 1.5; v.seen = F; if (e.alive || v.y <= floor) { v.y = floor; v.vy = 0; } else { v.vy += 18 * dt; v.y = Math.max(floor, v.y - v.vy * dt); } /* off a tower */ if (e.alive) v.dead = 0; else v.dead += dt; const y = v.y;

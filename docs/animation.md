@@ -4,12 +4,12 @@
 
 ## The choices
 
-Costs are for the heaviest scene we measure: 24 squads, about 80 soldiers and vehicles, up to 120 men with officers and the fallen. "Draws" count the shadow pass too. Numbers marked ~ are estimates, worked out from how three.js draws each kind; nobody has built those versions.
+The first two rows are measured, for the same 120 men (a mix of all squads, some crawling, pinned or dead). "Draws" and triangles count the shadow pass too; the CPU time is `Units.sync` alone, on our test machine. Numbers marked ~ are estimates, worked out from how three.js draws each kind; nobody has built those versions.
 
 | | Draws for men | Triangles for each man | Work each frame (CPU) | Files to load |
 |---|---|---|---|---|
-| What we had: stiff body, two swinging legs | about 25 | about 270 | 0.1 to 0.3 ms | 0 |
-| **Jointed parts, moved in code** | about 35: a few for each kind of part, however many men there are | 400 to 550 | about as much as before: plain sums, one matrix for each part | 0 |
+| What we had: stiff body, two swinging legs | 16 | about 560 | 0.14 to 0.19 ms | 0 |
+| **Jointed parts, moved in code** | 27: a few for each kind of part, however many men there are | about 990 | 0.21 to 0.24 ms: plain sums, one matrix for each part | 0 |
 | glTF models with a skeleton (`SkinnedMesh`) | ~240: three.js cannot draw many copies of a skinned mesh at once, so each man costs two or more | ~1,000 to 3,000 | ~2 to 5 ms: an animation mixer and 20 to 40 bones for each man | ~0.5 to 3 MB for each model with its movements |
 | Skeleton baked into a texture (vertex animation) | ~20 to 30: copies can be drawn at once again | ~500 to 1,500 | ~0.1 ms | ~2 to 8 MB of textures for each model |
 

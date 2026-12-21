@@ -83,13 +83,15 @@ const near = (a: number, b: number, k: number) => a + (b - a) * k;
 /** one step of time. rise, risel: how the ground slopes, forward and to his left. moved: metres covered since the last frame, in his own size */
 export function settle(m: Man, d: Doing, dt: number, moved: number, rise: number, risel: number, dead: number) {
   aim(m, d); to[RISE] = rise; to[RISEL] = risel; const p = m.p, k = d.alive ? 1 - Math.exp(-9 * dt) : 1 - Math.exp(-(3 + dead * 26) * dt); for (let i = 0; i < N; i++) p[i] += (to[i] - p[i]) * k; // the dead fall faster and faster
-  m.kick = Math.max(0, m.kick - dt * 6); m.go = near(m.go, d.alive ? Math.min(1, Math.max(0, (d.speed - 0.2) / 0.5)) : 0, 1 - Math.exp(-14 * dt)); if (moved > 0) m.phase = (m.phase + moved / stride(d.speed, p[CRAWLS])) % 1;
+  m.kick = Math.max(0, m.kick - dt * 6); m.go = near(m.go, d.alive ? Math.min(1, Math.max(0, (d.speed - 0.2) / 0.5)) : 0, 1 - Math.exp(-14 * dt)); if (moved > 0) m.phase = (m.phase + moved / stride(d.speed, p[CRAWLS], bent(p))) % 1;
 }
 /** at once, without waiting for it to settle */
 export function put(m: Man, d: Doing) { aim(m, d); m.p.set(to); }
 
 /** metres covered by a left and a right step together: longer the faster he goes */
-export const stride = (v: number, crawl: number) => near(v < 0.4 ? 0.95 : 0.75 + 0.5 * v, 0.8, crawl);
+export const stride = (v: number, crawl: number, bent = 0) => near((v < 0.4 ? 0.95 : 0.75 + 0.5 * v) * (1 - 0.85 * bent), 0.8, crawl);
+/** how deep he crouches: 0 upright. A crouching man takes shorter steps */
+const bent = (p: Float64Array) => p[WALKS] * Math.max(0, 1 - p[HIP] / 0.7);
 /** the share of a stride each foot spends on the ground: walking more than half, running less */
 export const planted = (v: number) => { const k = Math.min(1, Math.max(0, (v - 1.5) / 2)); return 0.62 - 0.27 * k * k * (3 - 2 * k); };
 
@@ -118,10 +120,10 @@ function step(u: number, on: number, half: number, run: number) {
 
 /** works out `at` and `dir` for a man */
 export function joints(m: Man, time: number) {
-  const p = m.p, go = m.go, walks = p[WALKS] * go, crawls = p[CRAWLS] * go, v = Math.sqrt(m.vf * m.vf + m.vl * m.vl), run = Math.min(1, Math.max(0, (v - 1.6) / 1.8)), ph = m.phase * 2 * Math.PI, rise = p[RISE], risel = p[RISEL], tall = Math.min(1, p[HIP] / 0.9), duck = walks * Math.max(0, 1 - p[HIP] / 0.7);
+  const p = m.p, go = m.go, walks = p[WALKS] * go, crawls = p[CRAWLS] * go, v = Math.sqrt(m.vf * m.vf + m.vl * m.vl), run = Math.min(1, Math.max(0, (v - 1.6) / 1.8)), ph = m.phase * 2 * Math.PI, rise = p[RISE], risel = p[RISEL], tall = Math.min(1, p[HIP] / 0.9), duck = go * bent(p);
   // hips: up and down twice a stride, and from side to side once
   const bob = walks * (near(0.018, 0.045, run) * Math.sin(2 * ph + near(-0.6, 1.1, run)) - 0.04 - 0.045 * run - 0.015 * Math.max(0, v - 4)), sway = walks * Math.sin(ph) * near(0.025, 0.012, run) + crawls * Math.sin(ph) * 0.03, flat = Math.min(1, Math.abs(p[LEAN]) / 1.2) * (p[HIP] < 0.45 ? 1 : 0), slope = Math.atan(rise) * flat;
-  const breath = (1 - go) * Math.sin(time * 1.7) * 0.008, lean = p[LEAN] - slope + walks * tall * (0.05 + 0.045 * v) * (v ? m.vf / v : 0) + duck * 0.45 + breath, twist = p[TWIST] - walks * Math.sin(ph + 0.6) * near(0.07, 0.16, run) + crawls * Math.sin(ph) * 0.16, hx = sway, hz = p[HIPZ], hy = p[HIP] + duck * 0.38 + bob * tall + (hz * rise) * Math.max(flat, p[LAID] * 0);
+  const breath = (1 - go) * Math.sin(time * 1.7) * 0.008, lean = p[LEAN] - slope + walks * tall * (0.05 + 0.045 * v) * (v ? m.vf / v : 0) + duck * 0.65 + breath, twist = p[TWIST] - walks * Math.sin(ph + 0.6) * near(0.07, 0.16, run) + crawls * Math.sin(ph) * 0.16, hx = sway, hz = p[HIPZ], hy = p[HIP] + duck * 0.52 + bob * tall + (hz * rise) * Math.max(flat, p[LAID] * 0);
   const c = Math.cos(lean), s = Math.sin(lean), ct = Math.cos(twist), st = Math.sin(twist), roll = crawls * Math.sin(ph) * 0.1, cr = Math.cos(roll), sr = Math.sin(roll);
   // the body: rolled, turned about the spine, then leant forward
   const X0 = ct * cr, X1 = sr, X2 = -st * cr, Y0 = -sr * ct, Y1 = cr, Y2 = st * sr, bx = X0, by = X1 * c - X2 * s, bz = X1 * s + X2 * c, ux = Y0, uy = Y1 * c - Y2 * s, uz = Y1 * s + Y2 * c; dir[0] = bx; dir[1] = by; dir[2] = bz; dir[3] = ux; dir[4] = uy; dir[5] = uz; dir[6] = by * uz - bz * uy; dir[7] = bz * ux - bx * uz; dir[8] = bx * uy - by * ux;
@@ -129,7 +131,7 @@ export function joints(m: Man, time: number) {
   at[18] = cx + bx * B.shoulderX; at[19] = cy + by * B.shoulderX; at[20] = cz + bz * B.shoulderX; at[27] = cx - bx * B.shoulderX; at[28] = cy - by * B.shoulderX; at[29] = cz - bz * B.shoulderX;
   { const nod = p[NOD] - slope, a = Math.cos(nod), b = Math.sin(nod); dir[9] = 1; dir[10] = dir[11] = 0; dir[12] = 0; dir[13] = a; dir[14] = b; dir[15] = 0; dir[16] = -b; dir[17] = a; }
   // legs: each foot along the way he goes, whichever way he faces
-  const on = near(planted(v), 0.6, crawls), half = stride(v, p[CRAWLS]) * on / 2, ex = v > 0.01 ? m.vl / v : 0, ez = v > 0.01 ? m.vf / v : 1;
+  const on = near(planted(v), 0.6, crawls), half = stride(v, p[CRAWLS], bent(p)) * on / 2, ex = v > 0.01 ? m.vl / v : 0, ez = v > 0.01 ? m.vf / v : 1;
   for (let i = 0; i < 2; i++) {
     const F = i ? FR : FL, a = i ? 9 : 0, side = i ? -1 : 1, u = (m.phase + i * 0.5) % 1; at[a] = hx + side * B.hipX * (p[SPLAY] > 0.5 ? cr : 1); at[a + 1] = hy - 0.02; at[a + 2] = hz; let x = p[F], y = p[F + 1], z = p[F + 2], t = p[F + 3], splay = p[SPLAY];
     if (walks > 0.001) { step(u, on, half, run); const w = walks; x = near(x, side * near(0.11, 0.07, run) + ex * footA, w); y = near(y, B.ankle + footY, w); z = near(z, ez * footA - 0.05 * run + hz * 0.6, w); t = near(t, footT, w); }
