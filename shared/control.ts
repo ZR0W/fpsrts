@@ -76,10 +76,9 @@ function stepDrive(c: Ctl, cmd: Cmd, world: World) {
   if (thr > 0) c.vel += (c.vel < 0 ? 16 : V.acc) * dt; else if (thr < 0) c.vel -= (c.vel > 0 ? 16 : V.acc * 0.75) * dt; else slow(3);
   if (on(BTN.BRAKE)) slow(22);
   c.vel = clamp(c.vel, -V.rev, V.max);
-  if (!tank && c.vel > 7 && world.inGrass(c.x, c.z)) c.vel -= V.acc * 1.3 * dt;
   c.steer = lerp(c.steer, steer, Math.min(1, dt * 6));
   c.yaw = wrapA(c.yaw + c.steer * V.turn * (tank ? 1 : clamp(Math.abs(c.vel) / 4, 0, 1)) * (c.vel < -0.1 ? -1 : 1) * dt);
-  const dir = Math.sign(c.vel), go = c.vel * world.climb(c.x, c.z, Math.sin(c.yaw) * dir, Math.cos(c.yaw) * dir) * dt; c.x += Math.sin(c.yaw) * go; c.z += Math.cos(c.yaw) * go;
+  const dir = Math.sign(c.vel), go = c.vel * world.climb(c.x, c.z, Math.sin(c.yaw) * dir, Math.cos(c.yaw) * dir, true) * dt; c.x += Math.sin(c.yaw) * go; c.z += Math.cos(c.yaw) * go;
   const bx = c.x, bz = c.z; world.pushOut(c, V.r);
   if (Math.abs(c.x - bx) + Math.abs(c.z - bz) > 1e-4) c.vel *= Math.pow(0.05, dt); // scraping a wall
   c.moving = Math.abs(c.vel) > 0.5;
