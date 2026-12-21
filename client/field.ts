@@ -1,6 +1,6 @@
 // The officer's first-person view. Your own movement runs here immediately, using the same code as the server; each
 // snapshot then replaces it with the server's version plus whatever you've done since, so the two can't drift apart.
-import { CAP_R, clamp, COLORS, compass, GRENADE, isThrown, kitOf, PINGS, lerp, SMOKE, SPOT_RANGE, TAU, TYPES, unitName, vehicleOf, WEAP, wrapA, type PingKind, type WeaponKey } from '../shared/defs.ts';
+import { CAP_R, clamp, COLORS, compass, GRENADE, isThrown, kitOf, PIECES, PINGS, lerp, SMOKE, SPOT_RANGE, TAU, TYPES, unitName, vehicleOf, WEAP, wrapA, type PingKind, type WeaponKey } from '../shared/defs.ts';
 import { afterShot, aimDir, BTN, CMD_DT, eyeHeight, mortarAim, spreadOf, stepControl, type Cmd, type Ctl } from '../shared/control.ts';
 import type { SelfInfo } from '../shared/protocol.ts';
 import { rayPost } from '../shared/world.ts';
@@ -117,10 +117,10 @@ export class Field {
   /** what the binoculars are pointed at, and how far away it is */
   private lookingAt(c: Ctl): { text: string; x: number; z: number } | null {
     const W = this.m.world, o = { x: this.x, y: W.ground(this.x, this.z) + eyeHeight(c), z: this.z }, d = aimDir({ ...c, yaw: this.yaw, pitch: this.pitch, tur: 0 }), h = W.rayHit(o, d, SPOT_RANGE), b = h.ob; let t = h.t, name = t < SPOT_RANGE ? 'Ground' : '';
-    if (b) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, hq = [0, 1].find(i => W.inHQ(x, z, i)); name = b.hedge ? 'Tank trap' : b.house >= 0 ? (b.low ? 'Window' : 'House') : b.low ? 'Low wall' : hq === undefined ? 'House' : hq === this.m.team ? 'Your HQ' : 'Enemy HQ'; }
+    if (b) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, hq = [0, 1].find(i => W.inHQ(x, z, i)); name = b.piece >= 0 ? PIECES[W.pieces[b.piece].kind] : b.hedge ? 'Tank trap' : b.house >= 0 ? (b.low ? 'Window' : 'House') : b.low ? 'Low wall' : hq === undefined ? 'House' : hq === this.m.team ? 'Your HQ' : 'Enemy HQ'; }
     for (const p of W.map.points) { const k = rayPost(o, d, p.x, p.z, 0.5, p.vp ? 8 : 6, W.ground(p.x, p.z)); if (k >= 0 && k < t) { t = k; name = 'Flag'; } }
     for (const e of this.m.ents) { // a little generous, so a distant man isn't hard to pick out
-      if (!e.alive || e.id === this.me?.ent) continue; const V = vehicleOf(e.w), more = Math.hypot(e.x - o.x, e.z - o.z) * 0.004, k = rayPost(o, d, e.x, e.z, (V?.hitR ?? 0.4) + more, (V?.h ?? 1.9) + more, W.ground(e.x, e.z)); if (k >= 0 && k < t + 0.5) { t = k; name = `${e.team === this.m.team ? 'Friendly' : 'ENEMY'} ${unitName(e.w)}`; }
+      if (!e.alive || e.id === this.me?.ent) continue; const V = vehicleOf(e.w), more = Math.hypot(e.x - o.x, e.z - o.z) * 0.004, k = rayPost(o, d, e.x, e.z, (V?.hitR ?? 0.4) + more, (V?.h ?? 1.9) + more, W.stand(e.x, e.z)); if (k >= 0 && k < t + 0.5) { t = k; name = `${e.team === this.m.team ? 'Friendly' : 'ENEMY'} ${unitName(e.w)}`; }
     }
     if (!name) return null; const x = o.x + d.x * t, z = o.z + d.z * t, near = W.map.points.find(p => Math.hypot(p.x - x, p.z - z) < 20); return { text: `${name}${near ? ` · ${near.name}` : ''} · ${Math.round(t)} m`, x, z };
   }

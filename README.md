@@ -20,6 +20,16 @@ Roles are fixed once a match starts. **Debug sandbox** in the lobby keeps the ol
 
 **The ground matters.** Hills block sight and bullets and slow you down on the way up. Tall grass hides whoever is deep in it until they fire or someone comes close. Houses can be entered and give the best cover, but explosions break their walls, and a house that loses half of them loses its roof.
 
+**Maps.** The host picks one in the lobby: *Crossroads* (hills and farms, equal sides), *Berta's Log* (a river village) or *Generated*. A generated map comes from a seed that the host types or re-rolls, and the same seed always gives the same map. A seed that makes a map with, say, a point no tank can reach is skipped for the next good one, and the host is told.
+
+**Axis strongpoints** stand on generated maps, and a dump on Berta's Log. The commander's map shows one once somebody has seen it, or an officer has pinged it through the binoculars.
+
+- A *mortar emplacement* shells whatever the Axis can see. Kill its crew and it is finished.
+- A *lookout tower* carries two sniper teams that see and shoot over walls. They can be shot off it, and explosives bring it down. Nobody can climb it.
+- A *fuel and ammo dump* blows up when it is hit hard enough, along with everybody and every wall near it, on both sides.
+
+On generated maps the Allies get a supply truck to make up for them.
+
 **Fire from above needs someone on the ground.** The commander can call an airstrike only within 25 m of a target an officer has confirmed. An officer confirms one by throwing a smoke canister (key 3: two carried, a new one every 30 seconds) or by pinging it through the binoculars (key 4). Either counts for 45 seconds, and shows on the commander's map as a green circle with a countdown. The colored smoke, violet for the Allies and yellow for the Axis, is visible to the enemy too. The commander's own pings confirm nothing. On a side where nobody plays an officer, enemies its squads have watched for 4 seconds count as confirmed. The computer commander follows the same rule, so it also needs its human officers to mark targets.
 
 **Airstrike** (commander, H): press where it should hit, inside a green circle, drag for the direction, let go. It costs 200 manpower, bombs a 40 by 11 m strip after 6 seconds, marks it with red smoke that nearby enemies also see, and takes 75 seconds to be ready again. It does not hurt your own side. The computer commander uses it too.

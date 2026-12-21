@@ -76,6 +76,7 @@ function slowInfo(g: Game, p: Player, view: SnapHead['view'], known: Set<number>
   return {
     points: g.points.map(q => ({ own: q.own, prog: field ? 0 : Math.round(q.prog), con: !field && q.contested })),
     pings: view === 'spec' ? [] : (Object.keys(tm.pings) as PingKind[]).flatMap(c => { const q = tm.pings[c]!; return g.t < q.until ? [{ x: r1(q.x), z: r1(q.z), c }] : []; }), smokes: g.smokes.map(s => ({ id: s.id, x: r1(s.x), z: r1(s.z), team: s.team, left: r1(s.until - g.t) })), reveal: g.reveal[p.team], broken: g.world.broken,
+    pieces: g.pieceStates(view === 'spec' ? null : p.team),
     mates: [...g.players.values()].filter(m => m.role !== 'spectator' && (m.team === p.team || view === 'spec')).map(m => ({ id: m.id, ent: m.ent && !m.dead && known.has(m.ent.id) ? m.ent.id : 0, up: !m.dead })),
     cmd: field ? null : {
       mp: Math.floor(tm.mp), inc: g.income(p.team), queue: [...tm.queue], prod: tm.queue.length ? tm.prodT / TYPES[tm.queue[0]].build : 0,

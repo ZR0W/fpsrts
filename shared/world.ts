@@ -1,11 +1,13 @@
 // Geometry over one map: ground height, line of sight, cover, collision, path finding and which walls still stand.
 // The server and every client build it from the same map, so they agree; only the list of broken walls is sent.
-import { clamp, lerp } from './defs.ts';
-import type { MapDef } from './map.ts';
+import { clamp, DUMP, lerp, TOWER, type DamageKind, type PieceKind } from './defs.ts';
+import type { MapDef, SetPieceDef } from './map.ts';
 import type { Probe } from './probe.ts';
 
-/** y: the ground it stands on. house: which house it belongs to, or -1. hp: what explosions have left of it */
-export interface Obstacle { i: number; x0: number; x1: number; z0: number; z1: number; y: number; h: number; low: boolean; hedge: boolean; house: number; hp: number; max: number; broken: boolean }
+/** y: the ground it stands on. house: which house it belongs to, or -1. hp: what explosions have left of it. piece: which set piece it belongs to, or -1. body: the tower or dump itself, rather than a wall */
+export interface Obstacle { i: number; x0: number; x1: number; z0: number; z1: number; y: number; h: number; low: boolean; hedge: boolean; house: number; hp: number; max: number; broken: boolean; piece: number; body: 'tower' | 'dump' | null }
+/** ob: the thing to destroy. A mortar has none: it is its crew that counts */
+export interface Piece { i: number; kind: PieceKind; x: number; z: number; y: number; ob: Obstacle | null }
 /** along: the axis the two door walls run along */
 export interface House { x0: number; x1: number; z0: number; z1: number; y: number; h: number; walls: Obstacle[]; along: 'x' | 'z' }
 export interface Vec2 { x: number; z: number }
@@ -17,6 +19,8 @@ export function rayPost(o: Vec3, d: Vec3, x: number, z: number, r: number, h: nu
 }
 const CELL = 2, BUCKET = 10, REACH = 2;
 export const DOOR = 2.2, WALL = 0.3, /** a window opens from SILL up to LINTEL, and is WIDE times as wide as the solid wall beside it */ SILL = 0.9, LINTEL = 2.4, WIDE = 2, GRASS_H = 1.5, /** height of the water's surface */ WATER = -0.6, TREE_H = 7;
+/** set pieces: how much level ground each one needs around its middle, and half the width of a tower's platform */
+export const PIECE_R: Record<PieceKind, number> = { mortar: 4.6, tower: 3.4, dump: 5.2 }, DECK = 2.2;
 /** a metre of tall grass counts as this many extra metres of distance when somebody tries to see through it */
 const GRASS = 3;
 
@@ -76,7 +80,7 @@ function terrainOf(map: MapDef): Terrain { // plain arithmetic only (no sin or e
     // level places [x, z, radius, height]: flat inside the radius, blended into the slopes and into each other outside it. Houses near a point share its level
     const flat = map.hq.map(q => [q.x, q.z, q.r + 3, 0]), near = map.points.map(p => [p.x, p.z, 11, edge(p.x, p.z)]);
     const share = (x: number, z: number) => { if (!map.rivers) return near.find(p => gap(p, x, z) < 42)?.[3] ?? edge(x, z); let sum = 1, top = edge(x, z); for (const p of near) { const k = 4 * (1 - smooth((gap(p, x, z) - 14) / 46)); sum += k; top += k * p[3]; } return top / sum * smooth((shore(x, z) + 2) / 20); }; // on a river map the levels fade into each other, and down to the bank
-    const level = [...flat, ...near, ...map.houses.map(([x, z, w, d]) => [x, z, Math.sqrt(w * w + d * d) / 2 + 1, share(x, z)])];
+    const level = [...flat, ...near, ...map.houses.map(([x, z, w, d]) => [x, z, Math.sqrt(w * w + d * d) / 2 + 1, share(x, z)]), ...(map.setpieces ?? []).map(p => [p.x, p.z, PIECE_R[p.kind] + 1, share(p.x, p.z)])];
     each((x, z) => {
       let top = edge(x, z), sum = 1; for (let i = 0; i < level.length; i++) { const p = level[i], far = p[2] + 24, dx = p[0] - x, dz = p[1] - z; if (dx > far || dx < -far || dz > far || dz < -far) continue; const u = smooth((gap(p, x, z) - p[2]) / 24); if (u < 1) { const k = Math.min(1e6, (1 - u) / (u + 1e-9)); top += p[3] * k; sum += k; } } top /= sum;
       if (map.rivers) { const s = shore(x, z); if (s < 3) top = top * smooth(s / 3) - lerp(0.95, 1.6, smooth(within(map.fords, x, z) / 4)) * smooth((2 - s) / 5); } return top; // the river bed, shallower at a ford
@@ -85,6 +89,7 @@ function terrainOf(map: MapDef): Terrain { // plain arithmetic only (no sin or e
   const round = ([cx, cz, rx, rz]: number[], kind: number) => spots(map, cx - rx, cx + rx, cz - rz, cz + rz, 0.5, (x, z) => { if (((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2 < 1 && shore(x, z) >= 1) grass[Math.floor(x + hx) + Math.floor(z + hz) * map.w] = kind; });
   for (const g of map.grass) round(g, 1);
   for (const [cx, cz, w, d] of map.houses) spots(map, cx - w / 2 - 2, cx + w / 2 + 2, cz - d / 2 - 2, cz + d / 2 + 2, 0.5, (x, z) => { if (Math.abs(x - cx) < w / 2 + 1 && Math.abs(z - cz) < d / 2 + 1) grass[Math.floor(x + hx) + Math.floor(z + hz) * map.w] = 0; });
+  for (const p of map.setpieces ?? []) { const r = PIECE_R[p.kind]; spots(map, p.x - r, p.x + r, p.z - r, p.z + r, 0.5, (x, z) => { grass[Math.floor(x + hx) + Math.floor(z + hz) * map.w] = 0; }); }
   for (const [x, z, r] of map.woods ?? []) round([x, z, r, r], 2);
   let tanks: Float32Array | null = null;
   if (map.rivers || map.woods) {
@@ -96,7 +101,8 @@ function terrainOf(map: MapDef): Terrain { // plain arithmetic only (no sin or e
 }
 
 export class World {
-  readonly map: MapDef; readonly hx: number; readonly hz: number; readonly obs: Obstacle[] = []; readonly houses: House[] = [];
+  readonly map: MapDef; readonly hx: number; readonly hz: number; readonly obs: Obstacle[] = []; readonly houses: House[] = []; readonly pieces: Piece[] = []; private towers: Piece[] = [];
+  /** client: the set pieces this side has not found yet, which its maps don't show */ unseen = new Set<number>();
   /** which obstacles are broken, four to a hex digit */ broken = '';
   /** for the performance log */ probe: Probe | null = null; sights = 0;
   /** the sides of the bridges, where they stand over water [x0, z0, x1, z1]: nobody climbs up or down there */ private rails: number[][] = [];
@@ -114,15 +120,28 @@ export class World {
     }
     for (const [x, z, w, d, h] of map.buildings) {
       if (h >= 2.5) { this.put(x - w / 2, x + w / 2, z - d / 2, z + d / 2, h, Infinity); continue; }
-      const along = w >= d, len = along ? w : d, k = Math.ceil(len / 4); // low walls: short pieces that follow the ground and break one at a time
-      for (let i = 0; i < k; i++) { const a = -len / 2 + i / k * len, b = a + len / k; this.put(along ? x + a : x - w / 2, along ? x + b : x + w / 2, along ? z - d / 2 : z + a, along ? z + d / 2 : z + b, h, 120); }
+      this.wall(x, z, w, d, h);
     }
     for (const v of map.houses) this.house(v);
     for (const [x, z] of map.hedges) this.put(x - 0.55, x + 0.55, z - 0.55, z + 0.55, 1, Infinity).hedge = true;
+    for (const p of map.setpieces ?? []) this.piece(p);
     this.index(); this.wet(); this.grid(0.9); // ready before the first order of the match
   }
   private put(x0: number, x1: number, z0: number, z1: number, h: number, hp: number, house = -1, y = this.ground((x0 + x1) / 2, (z0 + z1) / 2)) {
-    const o: Obstacle = { i: this.obs.length, x0, x1, z0, z1, y, h, low: h < 2.5, hedge: false, house, hp, max: hp, broken: false }; this.obs.push(o); return o;
+    const o: Obstacle = { i: this.obs.length, x0, x1, z0, z1, y, h, low: h < 2.5, hedge: false, house, hp, max: hp, broken: false, piece: -1, body: null }; this.obs.push(o); return o;
+  }
+  /** low walls: short pieces that follow the ground and break one at a time */
+  private wall(x: number, z: number, w: number, d: number, h: number, piece = -1) {
+    const along = w >= d, len = along ? w : d, k = Math.ceil(len / 4);
+    for (let i = 0; i < k; i++) { const a = -len / 2 + i / k * len, b = a + len / k; this.put(along ? x + a : x - w / 2, along ? x + b : x + w / 2, along ? z - d / 2 : z + a, along ? z + d / 2 : z + b, h, 120).piece = piece; }
+  }
+  /** Sandbags on three sides, and for a tower or a dump the thing itself: an obstacle whose health, once gone, tells every client it has fallen, as with any wall */
+  private piece({ kind, x, z }: SetPieceDef) {
+    const i = this.pieces.length, P: Piece = { i, kind, x, z, y: this.ground(x, z), ob: null }; this.pieces.push(P);
+    const body = (k: 'tower' | 'dump', w: number, d: number, h: number, hp: number) => { P.ob = Object.assign(this.put(x - w / 2, x + w / 2, z - d / 2, z + d / 2, h, hp), { piece: i, body: k }); };
+    if (kind === 'tower') { body('tower', DECK * 2, DECK * 2, 1.15, TOWER.hp); this.towers.push(P); return; }
+    if (kind === 'dump') body('dump', 3.6, 2.8, 1.7, DUMP.hp); const [back, side, len] = kind === 'dump' ? [3.6, 3.4, 5.6] : [3, 3, 5.4];
+    this.wall(x - back, z, 1.2, side * 2 + 1.2, 1.15, i); for (const s of [-side, side]) this.wall(x - back + 0.6 + len / 2, z + s, len, 1.2, 1.15, i);
   }
   /** walls in panels: a door in the middle of two opposite sides, windows (a low sill you can shoot over) in between */
   private house([x, z, w, d, h]: number[]) {
@@ -153,16 +172,21 @@ export class World {
   }
 
   // ---------- walls that break ----------
-  /** an explosion: wears down walls in reach and returns those that gave way */
-  blast(x: number, z: number, R: number, dmg: number) {
+  /** An explosion: wears down walls in reach and returns those that gave way. `raw`, `kind`: what it does to a tower or a dump, which are not walls */
+  blast(x: number, z: number, R: number, dmg: number, raw = dmg, kind: DamageKind = 'explosion') {
     const P = this.probe, t0 = P ? P.now() : 0;
     const gone: Obstacle[] = [];
     for (const o of this.obs) {
       if (o.broken || o.max === Infinity) continue; const d = Math.hypot(Math.max(o.x0 - x, 0, x - o.x1), Math.max(o.z0 - z, 0, z - o.z1)); if (d > R) continue;
-      o.hp -= dmg * (1 - 0.8 * d / R); if (o.hp <= 0) { o.broken = true; gone.push(o); }
+      o.hp -= (o.body ? raw * this.takes(o)[kind] : dmg) * (1 - 0.8 * d / R); if (o.hp <= 0) { o.broken = true; gone.push(o); }
     }
     if (gone.length) this.index(); P?.add('wall damage', P.now() - t0); return gone;
   }
+  private takes(o: Obstacle) { return (o.body === 'tower' ? TOWER : DUMP).takes; }
+  /** a direct hit on a tower or a dump. True: that was the end of it */
+  wear(o: Obstacle, dmg: number, kind: DamageKind) { if (o.broken || !o.body) return false; o.hp -= dmg * this.takes(o)[kind]; if (o.hp > 0) return false; o.broken = true; this.index(); return true; }
+  /** the balance values have changed: towers and dumps keep the share of their health they had */
+  retuned() { for (const { ob: o } of this.pieces) if (o) { const most = (o.body === 'tower' ? TOWER : DUMP).hp; if (most !== o.max) { o.hp *= most / o.max; o.max = most; } } }
   /** client: take over the server's list. Returns the walls that changed */
   setBroken(key: string) {
     if (key === this.broken) return []; const out: Obstacle[] = [];
@@ -205,6 +229,10 @@ export class World {
   // ---------- ground and sight ----------
   /** what feet, wheels and shells meet: the land, or a bridge over it */
   ground(x: number, z: number) { const y = this.land(x, z); return this.map.bridges ? Math.max(y, this.deck(x, z)) : y; }
+  /** the tower whose platform is over this spot. Nobody can walk under one, so whoever is here is up there */
+  towerAt(x: number, z: number) { for (const t of this.towers) if (Math.abs(x - t.x) <= DECK && Math.abs(z - t.z) <= DECK && !t.ob!.broken) return t; return null; }
+  /** what a man's feet are on: the ground, or a tower's platform */
+  stand(x: number, z: number) { const y = this.ground(x, z); return this.towers.length && this.towerAt(x, z) ? y + TOWER.height : y; }
   /** the ground or the water, whichever is higher */
   surface(x: number, z: number) { const y = this.ground(x, z); return this.map.rivers && y < WATER ? WATER : y; }
   land(x: number, z: number) { // the same two triangles per square as the mesh on screen
@@ -218,7 +246,7 @@ export class World {
   climb(x: number, z: number, dx: number, dz: number) { return this.map.hills ? clamp(1 - 0.9 * (this.ground(x + dx, z + dz) - this.ground(x, z)), 0.6, 1.1) * (this.wading(x, z) ? clamp(0.75 - 0.35 * (WATER - this.ground(x, z)), 0.4, 0.6) : 1) : 1; }
   /** Can something `ha` above the ground see something `hb` above it? Infinity: hidden by a hill or a wall. Otherwise the metres that tall grass and trees add to the distance. */
   sight(ax: number, az: number, bx: number, bz: number, ha = 1.6, hb = 1.2) {
-    this.sights++; const ya = this.ground(ax, az) + ha, yb = this.ground(bx, bz) + hb, d = Math.hypot(bx - ax, bz - az);
+    this.sights++; const ya = this.stand(ax, az) + ha, yb = this.stand(bx, bz) + hb, d = Math.hypot(bx - ax, bz - az);
     if (this.along(ax, az, bx, bz, o => { if (o.low) return false; const t = segBox(ax, az, bx, bz, o, 0); return t >= 0 && lerp(ya, yb, t) < o.y + o.h; })) return Infinity;
     const n = Math.ceil(d / CELL); let thick = 0;
     for (let k = 1; k < n; k++) { const u = k / n, x = lerp(ax, bx, u), z = lerp(az, bz, u), over = lerp(ya, yb, u) - this.ground(x, z); if (over < 0) return Infinity; if (over < TREE_H) { const p = this.plants(x, z); if (p === 2 || (p === 1 && over < GRASS_H)) thick++; } }
@@ -227,7 +255,7 @@ export class World {
   los(ax: number, az: number, bx: number, bz: number, ha?: number, hb?: number) { return this.sight(ax, az, bx, bz, ha, hb) < Infinity; }
   /** how far a standing man sees a standing man in one direction, before a hill, a wall or tall grass stops him (for drawing the fog) */
   reach(x: number, z: number, dx: number, dz: number, range: number) {
-    const eye = this.ground(x, z) + 1.6; let wall = range, rise = -Infinity, grass = 0;
+    const eye = this.stand(x, z) + 1.6; let wall = range, rise = -Infinity, grass = 0;
     this.along(x, z, x + dx * range, z + dz * range, o => { if (!o.low) { const t = segBox(x, z, x + dx * range, z + dz * range, o, 0); if (t >= 0 && o.y + o.h > eye) wall = Math.min(wall, t * range); } return false; });
     for (let s = CELL; s < wall; s += CELL) {
       const px = x + dx * s, pz = z + dz * s, g = this.ground(px, pz); if ((g + 1.2 - eye) / s < rise) return s - CELL; rise = Math.max(rise, (g - eye) / s);
@@ -263,13 +291,18 @@ export class World {
 
   /** distance along a 3D ray to an obstacle, or -1 */
   rayBox(o: Vec3, d: Vec3, b: Obstacle) {
+    const y0 = b.y - 1, base = this.rayBlock(o, d, b.x0, b.x1, y0, b.y + b.h + (b.low ? 0 : 0.5), b.z0, b.z1); if (b.body !== 'tower') return base;
+    let t = base; const top = b.y + TOWER.height, near = (k: number) => { if (k > 0 && (t <= 0 || k < t)) t = k; }; // and above its sandbags the platform and four legs, with open air between them
+    near(this.rayBlock(o, d, b.x0, b.x1, top - 0.35, top, b.z0, b.z1)); for (const x of [b.x0, b.x1 - 0.35]) for (const z of [b.z0, b.z1 - 0.35]) near(this.rayBlock(o, d, x, x + 0.35, y0, top, z, z + 0.35)); return t;
+  }
+  private rayBlock(o: Vec3, d: Vec3, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) {
     let t0 = 0, t1 = 1e9;
     const test = (oa: number, da: number, lo: number, hi: number) => {
       if (Math.abs(da) < 1e-9) return oa >= lo && oa <= hi;
       const ta = (lo - oa) / da, tb = (hi - oa) / da;
       t0 = Math.max(t0, Math.min(ta, tb)); t1 = Math.min(t1, Math.max(ta, tb)); return t0 <= t1;
     };
-    return test(o.x, d.x, b.x0, b.x1) && test(o.y, d.y, b.y - 1, b.y + b.h + (b.low ? 0 : 0.5)) && test(o.z, d.z, b.z0, b.z1) ? t0 : -1;
+    return test(o.x, d.x, x0, x1) && test(o.y, d.y, y0, y1) && test(o.z, d.z, z0, z1) ? t0 : -1;
   }
   /** how far a bullet flies before it meets a wall or the ground */
   rayWorld(o: Vec3, d: Vec3, max = 150) { return this.rayHit(o, d, max).t; }

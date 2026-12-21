@@ -2,6 +2,7 @@
 // themselves are in config/. Every number there must be listed here or skipped on purpose: starting the game checks it.
 import { clamp, DAMAGE_KINDS } from './defs.ts';
 import { COMBAT, COVER, ECONOMY, FIRE, GRENADE, HMG, HQ_GUN, PINNED, REPAIR, SIGHT, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, WADE } from './config/rules.ts';
+import { DUMP, MORTAR_PIT, TOWER } from './config/setpieces.ts';
 import { OFFICER, PLAYER, TYPES } from './config/units.ts';
 import { WEAP } from './config/weapons.ts';
 
@@ -25,6 +26,7 @@ const WEAPON: Record<string, Spec> = {
   radius: ['Blast radius (m)', 0.5, 30], edge: ['Share of damage at the edge of the blast', 0, 1], av: ['Damage to vehicles (×)', 0, 20], rof: ['Shots a second', 0.05, 20], crewGap: ['Computer: seconds between shots', 0.2, 60], mag: ['Shots before reloading', 1, 500, true], reload: ['Reload time (s)', 0.1, 30],
   supp: ['Suppression from each shot', 0, 5], setup: ['Set-up time (s)', 0.1, 20], speed: ['Flight speed (m/s)', 5, 200], spread: ['Player: spread (rad)', 0, 0.3], adsSpread: ['Player: share of spread when aiming', 0, 1], kick: ['Player: recoil (rad)', 0, 0.3], 'scope.0': ['Lowest zoom (×)', 1, 20], 'scope.1': ['Highest zoom (×)', 1, 20],
 };
+const TAKES = { 'takes.bullet': UNIT['takes.bullet'], 'takes.explosion': UNIT['takes.explosion'], 'takes.piercing': UNIT['takes.piercing'] };
 const BLAST = { radius: WEAPON.radius, edge: WEAPON.edge, av: WEAPON.av };
 const RULES: Record<string, [title: string, values: object, specs: Record<string, Spec>]> = {
   officer: ['Officer', OFFICER, { hp: ['Health', 1, 10000], heal: ['Healing at HQ (health/s)', 0, 1000], respawn: ['Seconds until a new one arrives', 0.5, 120], 'takes.bullet': UNIT['takes.bullet'], 'takes.explosion': UNIT['takes.explosion'], 'takes.piercing': UNIT['takes.piercing'] }],
@@ -45,6 +47,9 @@ const RULES: Record<string, [title: string, values: object, specs: Record<string
   supply: ['Supply truck', SUPPLY, { first: ['First one after (s)', 0, 1800], again: ['Next one after a loss (s)', 1, 1800], near: ['Reach (m)', 1, 100], rate: ['Fire rate nearby (×)', 0.1, 5], every: ['Seconds for each free man', 0.5, 300], loot: ['Manpower for destroying it', 0, 5000, true] }],
   strike: ['Airstrike', STRIKE, { ...BLAST, cost: ['Cost (manpower)', 0, 1500, true], cd: ['Seconds between airstrikes', 0, 600], first: ['First one after (s)', 0, 1800], delay: ['Warning (s)', 0.5, 60], len: ['Length of the strip (m)', 5, 150], wid: ['Width of the strip (m)', 1, 60], bombs: ['Bombs', 1, 40, true], gap: ['Seconds between bombs', 0.02, 3], dmg: ['Damage of each bomb', 0, 5000] }],
   fire: ['Confirmed targets', FIRE, { radius: ['An airstrike must be aimed within (m)', 1, 200], aiSpot: ['Without officers: seconds a squad must watch an enemy', 0, 60] }],
+  mortarPit: ['Mortar emplacement', MORTAR_PIT, { crew: ['Men (from the next match)', 1, 8, true] }],
+  tower: ['Lookout tower', TOWER, { height: ['Height of the platform (m)', 3, 15], teams: ['Sniper teams on it (from the next match)', 0, 4, true], hp: ['Health', 1, 10000], ...TAKES }],
+  dump: ['Fuel and ammo dump', DUMP, { hp: ['Health', 1, 10000], ...TAKES, ...BLAST, dmg: ['Damage when it blows up', 0, 5000] }],
 };
 export const ruleTitle = (k: string) => RULES[k][0];
 
@@ -83,6 +88,6 @@ export const showStat = (f: Field, v: StatValue) => (f.pick ? f.pick[v as string
 export function ownerOf(path: string) { const [a, b] = path.split('.'); return a === 'units' ? TYPES[b as keyof typeof TYPES].name : a === 'weapons' ? WEAP[b as keyof typeof WEAP].name : RULES[a][0]; }
 /** where a value is written down, for making a change last */
 export function sourceOf(path: string) {
-  const [a, ...r] = path.split('.'), file = a === 'weapons' ? 'weapons.ts' : a === 'units' || a === 'officer' || a === 'player' ? 'units.ts' : 'rules.ts', name = a === 'units' ? 'TYPES' : a === 'weapons' ? 'WEAP' : { hqGun: 'HQ_GUN' }[a] ?? a.toUpperCase();
+  const [a, ...r] = path.split('.'), file = a === 'weapons' ? 'weapons.ts' : a === 'units' || a === 'officer' || a === 'player' ? 'units.ts' : a === 'mortarPit' || a === 'tower' || a === 'dump' ? 'setpieces.ts' : 'rules.ts', name = a === 'units' ? 'TYPES' : a === 'weapons' ? 'WEAP' : { hqGun: 'HQ_GUN', mortarPit: 'MORTAR_PIT' }[a] ?? a.toUpperCase();
   return `shared/config/${file}: ${name}.${r.join('.')}`;
 }

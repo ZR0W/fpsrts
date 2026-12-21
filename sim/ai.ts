@@ -42,7 +42,8 @@ export function commanderAI(g: Game, t: Team) {
   const tm = g.teams[t], S = STYLE[tm.style], mine = g.squadsOf(t), foes = [...g.vis[t]].filter(s => s.alive);
   const ready: Squad[] = [];
   for (const sq of mine) if (!sq.leader && sq.order.k !== 'retreat' && !recover(g, t, sq, S.retreat)) ready.push(sq);
-  build(g, t, S, mine, foes.some(s => s.vehicle)); // after recover(): refilling a squad is far cheaper than a new one
+  const post = strongpoint(g, t); if (post && tm.strikeCd <= 0) g.airstrike(t, post.x, post.z, g.rnd(-Math.PI, Math.PI)); // refused while the manpower is short
+  if (!post || tm.strikeCd > 8 || mine.length < 5) build(g, t, S, mine, foes.some(s => s.vehicle)); /* otherwise it saves up for that strike */ // after recover(): refilling a squad is far cheaper than a new one
 
   const rifles = ready.filter(q => q.type === 'rifle');
   const threat = g.points.map(p => p.own === t && (p.contested || foes.some(s => dd2(s.x, s.z, p.x, p.z) < 20 ** 2)));
@@ -56,6 +57,10 @@ export function commanderAI(g: Game, t: Team) {
   bombers(g, t, foes);
 }
 
+/** The nearest manned tower or mortar pit that this side has found and may bomb: like any airstrike, that takes a confirmed target. Riflemen alone cannot deal with one, bombs can */
+function strongpoint(g: Game, t: Team) {
+  let best: Vec2 | null = null, bd = Infinity; if (t === 0) for (const p of g.world.pieces) if (p.kind !== 'dump' && g.pieces[p.i].seen[t] && g.standing(p) && g.pieces[p.i].sqs.some(q => q.alive) && g.confirmedAt(t, p.x, p.z)) { const d = depth(g, t, p); if (d < bd) { bd = d; best = p; } } return best;
+}
 /** calls an airstrike on the thickest group of enemies in sight and at a confirmed target, if it is worth the manpower */
 function bombers(g: Game, t: Team, foes: Soldier[]) {
   const tm = g.teams[t]; if (tm.strikeCd > 0 || tm.mp < STRIKE.cost + 100) return; const at = g.confirmed(t); if (!at.length) return; let best: Soldier | null = null, bn = 6;

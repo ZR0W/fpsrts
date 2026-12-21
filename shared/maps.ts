@@ -1,8 +1,13 @@
-// Every map the host can choose in the lobby. A new map needs one line here.
+// Every map the host can choose in the lobby. A new hand-made map needs one line in MAPS; generated ones come from a seed.
 import { BERTAS_LOG } from './bertas-log.ts';
 import { CROSSROADS, type MapDef } from './map.ts';
+import { generate } from './mapgen.ts';
 
 export const MAPS = { crossroads: CROSSROADS, bertas: BERTAS_LOG } satisfies Record<string, MapDef>;
-export type MapKey = keyof typeof MAPS;
-export const MAP_KEYS = Object.keys(MAPS) as MapKey[];
-export const MAP_ABOUT: Record<MapKey, string> = { crossroads: 'hills and farms, equal sides', bertas: 'river village, unequal sides' };
+export type MapKey = keyof typeof MAPS | 'generated';
+export const MAP_KEYS: MapKey[] = [...Object.keys(MAPS) as (keyof typeof MAPS)[], 'generated'];
+export const MAP_NAME: Record<MapKey, string> = { crossroads: CROSSROADS.name, bertas: BERTAS_LOG.name, generated: 'Generated' };
+export const MAP_ABOUT: Record<MapKey, string> = { crossroads: 'hills and farms, equal sides', bertas: 'river village, unequal sides', generated: 'new for every seed' };
+let last: { seed: number; map: MapDef } | null = null;
+/** the seed only matters for a generated map */
+export function mapOf(key: MapKey, seed: number): MapDef { if (key !== 'generated') return MAPS[key]; if (last?.seed !== seed) last = { seed, map: generate(seed) }; return last.map; }

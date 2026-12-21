@@ -1,7 +1,7 @@
 // How fast one game window draws, in the same scenes every time, and whether units still look the same.
 //   npm run bench -- before                    measure, and save pictures of every unit
 //   npm run bench -- after --against before    the same, then compare the two
-//   add --map bertas for another map than Crossroads
+//   add --map bertas for another map than Crossroads, or --map generated --seed 12
 //   add --screen to keep to the screen's refresh rate, as players see it (no pictures)
 // Results go to tests/shots/bench/. Close other programs first: they share the graphics chip.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -42,7 +42,7 @@ const DIFF = `async ([a, b]) => { const px = async u => { const i = new Image();
 
 try {
   const p = await (await b.newContext({ viewport: { width: 1440, height: 860 } })).newPage(); p.on('pageerror', e => errors.push(e.message)); p.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  await p.goto(`http://127.0.0.1:${web.port}/#host=${room.hostKey}`); await p.waitForSelector('#join:not([hidden])'); await p.fill('#name', 'Bench'); await p.click('#joinform button'); await p.waitForSelector('#lobby:not([hidden])'); const map = args.includes('--map') ? args[args.indexOf('--map') + 1] : 'crossroads'; await p.selectOption('select:has(option[value=bertas])', map); await until(p, `__sc.room.map === '${map}'`); await p.click('#go button:text("Debug sandbox"):not([disabled])');
+  await p.goto(`http://127.0.0.1:${web.port}/#host=${room.hostKey}`); await p.waitForSelector('#join:not([hidden])'); await p.fill('#name', 'Bench'); await p.click('#joinform button'); await p.waitForSelector('#lobby:not([hidden])'); const map = args.includes('--map') ? args[args.indexOf('--map') + 1] : 'crossroads'; await p.selectOption('select:has(option[value=bertas])', map); await until(p, `__sc.room.map === '${map}'`); if (args.includes('--seed')) { const seed = args[args.indexOf('--seed') + 1]; await p.evaluate(`__sc.net.send({ t: 'cfg', seed: ${Number(seed)} })`); await until(p, `__sc.room.seed === ${Number(seed)}`); } await p.click('#go button:text("Debug sandbox"):not([disabled])');
   await until(p, '__sc.room?.phase === "playing" && __sc.match?.view === "cmd"');
   const g = room.game!, me = [...g.players.values()][0], all: Result[] = []; g.freezeAI = true; const look = (x: number, z: number, h: number) => p.evaluate(`Object.assign(__sc.match.stage.cam, { x: ${x}, z: ${z}, h: ${h} })`);
   await look(-130, 0, 75); await sleep(1000); all.push(await measure(p, 'commander, quiet', 4000));

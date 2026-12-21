@@ -135,8 +135,8 @@ export class Fx {
   crumble(x: number, z: number) {
     const y = this.y(x, z); for (let i = 0; i < 4; i++) this.cloud(x, y + rnd(0.4, 2.2), z, rnd(-1, 1), 0, rnd(-1, 1), 1.6, 4, PLASTER, 0.7, rnd(1.2, 2.4));
   }
-  boom(x: number, z: number, k: number) {
-    const y = this.y(x, z), fm = new THREE.MeshBasicMaterial({ color: 0xff9a3a, transparent: true, depthWrite: false }), ball = new THREE.Mesh(this.ball, fm); ball.position.set(x, y + 0.5, z); this.add(ball, 0.45, u => { ball.scale.setScalar((1 + u * 4) * k); fm.opacity = 1 - u; }, () => fm.dispose());
+  boom(x: number, z: number, k: number, y = this.y(x, z)) {
+    const fm = new THREE.MeshBasicMaterial({ color: 0xff9a3a, transparent: true, depthWrite: false }), ball = new THREE.Mesh(this.ball, fm); ball.position.set(x, y + 0.5, z); this.add(ball, 0.45, u => { ball.scale.setScalar((1 + u * 4) * k); fm.opacity = 1 - u; }, () => fm.dispose());
     this.flash(x, y + 1.5 * k, z, 7 * k, 0.18); this.flash(x + rnd(-1, 1), y + 2.5 * k, z + rnd(-1, 1), 5 * k, 0.12);
     for (let i = 0; i < 7; i++) { const sz = k * rnd(2, 3.4); this.cloud(x + rnd(-1, 1) * k, y + rnd(0.5, 1.5), z + rnd(-1, 1) * k, 0, rnd(1, 2.4), 0, sz * 0.8, sz * 2.2, BLAST[i % 3], 0.8, rnd(2.2, 3.6)); }
     for (let i = 0; i < 10; i++) {

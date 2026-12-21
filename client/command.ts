@@ -3,6 +3,7 @@ import { clamp, confirms, DIFFICULTY, FIRE, PING_TIME, PINGS, ECONOMY, SMOKE, SQ
 import type { Ent, SquadInfo } from '../shared/protocol.ts';
 import type { World } from '../shared/world.ts';
 import type { Match } from './match.ts';
+import { drawPieces } from './pieces.ts';
 import { $, el, show, text, toast } from './ui.ts';
 
 const WP: Record<string, [number, number, number]> = { move: [0.6, 1, 0.55], amove: [1, 0.62, 0.3], attack: [1, 0.35, 0.3], retreat: [1, 0.9, 0.35] };
@@ -11,7 +12,7 @@ const COVER: Record<string, string> = { house: 'In a building', grass: 'Tall gra
 
 export function drawMap(g: CanvasRenderingContext2D, world: World, ground: HTMLCanvasElement, over: HTMLCanvasElement | null, fog: HTMLCanvasElement | null = null) {
   const W = g.canvas.width, H = g.canvas.height, sx = W / world.map.w, sz = H / world.map.h; g.drawImage(ground, 0, 0, W, H); if (over) g.drawImage(over, 0, 0, W, H);
-  g.fillStyle = '#5b5348'; for (const o of world.obs) if (!o.broken) g.fillRect((o.x0 + world.hx) * sx, (o.z0 + world.hz) * sz, Math.max(1.5, (o.x1 - o.x0) * sx), Math.max(1.5, (o.z1 - o.z0) * sz));
+  g.fillStyle = '#5b5348'; for (const o of world.obs) if (!o.broken && !world.unseen.has(o.piece)) g.fillRect((o.x0 + world.hx) * sx, (o.z0 + world.hz) * sz, Math.max(1.5, (o.x1 - o.x0) * sx), Math.max(1.5, (o.z1 - o.z0) * sz));
   if (fog) g.drawImage(fog, 0, 0, W, H);
   world.map.hq.forEach((h, t) => { g.strokeStyle = TEAMS[t].css; g.lineWidth = 2; g.beginPath(); g.arc((h.x + world.hx) * sx, (h.z + world.hz) * sz, h.r * sx, 0, TAU); g.stroke(); });
   return { X: (x: number) => (x + world.hx) * sx, Z: (z: number) => (z + world.hz) * sz, s: sx };
@@ -70,7 +71,7 @@ export class Command {
   }
 
   // ---------- mouse ----------
-  private manAt(px: number, py: number, ok: (e: Ent) => boolean) { let best: Ent | null = null, bd = 22 * 22; for (const e of this.m.ents) { if (!e.alive || !e.sq || !ok(e)) continue; const p = this.m.stage.toScreen(e.x, this.m.world.ground(e.x, e.z) + 1, e.z), d = (p.x - px) ** 2 + (p.y - py) ** 2; if (d < bd) { bd = d; best = e; } } return best; }
+  private manAt(px: number, py: number, ok: (e: Ent) => boolean) { let best: Ent | null = null, bd = 22 * 22; for (const e of this.m.ents) { if (!e.alive || !e.sq || !ok(e)) continue; const p = this.m.stage.toScreen(e.x, this.m.world.stand(e.x, e.z) + 1, e.z), d = (p.x - px) ** 2 + (p.y - py) ** 2; if (d < bd) { bd = d; best = e; } } return best; }
   private down(e: MouseEvent) {
     const { clientX: x, clientY: y } = e; (document.activeElement as HTMLElement | null)?.blur(); if (e.button === 1) { e.preventDefault(); this.drag = { x0: x, y0: y, x, y, add: false, pan: true }; return; } if (this.m.view !== 'cmd') return;
     if (e.button === 2 && this.pending === 'strike') { this.setPending(null); return; }
@@ -128,7 +129,7 @@ export class Command {
   }
   private minimap() {
     const g = $<HTMLCanvasElement>('mini').getContext('2d')!, m = this.m, { X, Z, s } = drawMap(g, m.world, (this.paper ??= m.stage.scenery.paper()), m.stage.scenery.territory, m.stage.scenery.fogOn ? m.stage.scenery.fog : null); m.world.map.points.forEach((p, i) => { const own = m.slow!.points[i].own; g.fillStyle = own < 0 ? '#eee' : TEAMS[own].css; g.beginPath(); g.arc(X(p.x), Z(p.z), p.vp ? 5 : 4, 0, TAU); g.fill(); g.strokeStyle = p.vp ? '#ffd24a' : '#222'; g.lineWidth = 1.5; g.stroke(); });
-    for (const e of m.ents) if (e.alive) { g.fillStyle = e.officer || e.player ? '#ffd24a' : this.sel.has(e.sq) ? '#9cff8a' : TEAMS[e.team].css; g.fillRect(X(e.x) - 1.5, Z(e.z) - 1.5, 3, 3); }
+    drawPieces(g, X, Z, m.world, m.slow!.pieces); for (const e of m.ents) if (e.alive) { g.fillStyle = e.officer || e.player ? '#ffd24a' : this.sel.has(e.sq) ? '#9cff8a' : TEAMS[e.team].css; g.fillRect(X(e.x) - 1.5, Z(e.z) - 1.5, 3, 3); }
     for (const e of m.ents) if (e.alive && e.w === 'truck') { g.strokeStyle = '#000'; g.fillStyle = '#ffd24a'; g.lineWidth = 1.5; g.fillRect(X(e.x) - 4, Z(e.z) - 3, 8, 6); g.strokeRect(X(e.x) - 4, Z(e.z) - 3, 8, 6); }
     for (const f of this.zones) { // a faint circle, and over it an arc that shrinks as the time runs out
       const part = f.left < 0 ? 1 : clamp(f.left / (f.by === 'smoke' ? SMOKE.last : PING_TIME), 0, 1); g.lineWidth = 2; for (const [c, u] of [['rgba(125,255,176,.3)', 1], ['#7dffb0', part]] as const) { g.strokeStyle = c; g.beginPath(); g.arc(X(f.x), Z(f.z), FIRE.radius * s, -TAU / 4, TAU * (u - 0.25)); g.stroke(); }

@@ -4,6 +4,7 @@ import { FIRE, SIGHT } from './config/rules.ts';
 export * from './config/units.ts';
 export * from './config/weapons.ts';
 export * from './config/rules.ts';
+export * from './config/setpieces.ts';
 
 export const TAU = Math.PI * 2;
 export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -45,6 +46,9 @@ const UNIT: Partial<Record<WeaponKey, string>> = { hmg: 'heavy MG', mortar: 'mor
 export const unitName = (w: WeaponKey) => UNIT[w] ?? 'rifleman';
 /** how far a soldier reveals the map for the commander */
 export const sightOf = (w: WeaponKey) => (w === 'sniper' ? SIGHT.sniper : SIGHT.man);
+/** the emplacements a map can have: see config/setpieces.ts */
+export type PieceKind = 'mortar' | 'tower' | 'dump';
+export const PIECES: Record<PieceKind, string> = { mortar: 'Mortar emplacement', tower: 'Lookout tower', dump: 'Fuel and ammo dump' };
 /** the two pings */
 export const PINGS = { red: '#ff4b3e', green: '#5fe36b' };
 export type PingKind = keyof typeof PINGS;

@@ -3,7 +3,8 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { CHEAT_MP, clamp, COLORS, ECONOMY, MAX_PLAYERS, other, PING_TIME, SQUAD, TEAMS, type Difficulty, type StyleChoice, type Team } from '../shared/defs.ts';
 import { applyTuning, FIELDS, ownerOf, showStat, statNow, type StatValue, type Tuning } from '../shared/tuning.ts';
-import { MAPS, type MapKey } from '../shared/maps.ts';
+import { goodSeed, SEED_MAX } from '../shared/mapgen.ts';
+import { mapOf, type MapKey } from '../shared/maps.ts';
 import { CLOSE, encodeSnapshot, ENT, parseClient, PROTOCOL, type ClientMsg, type Phase, type Role, type RoomState, type ServerMsg } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
 import { Game, type Player } from '../sim/game.ts';
@@ -24,7 +25,7 @@ export class Room {
   readonly hostKey: string;
   private opt: Required<Pick<RoomOptions, 'holdMs' | 'standInMs' | 'loadMs' | 'countdownMs' | 'log'>>;
   private members: Member[] = []; private conns = new Set<Conn>();
-  private nextId = 1; private map: MapKey = 'crossroads';
+  private nextId = 1; private map: MapKey = 'crossroads'; private seed = 0;
   phase: Phase = 'lobby'; game: Game | null = null;
   private locked = false; private difficulty: Difficulty = 'normal'; private style: StyleChoice = 'random'; private tickets = 300; private sandbox = false; private cheats = false; private tuning: Tuning = {}; private tuned = '{}'; private userPaused = false;
   private phaseAt = 0; private results: RoomState['results'] = null;
@@ -111,7 +112,7 @@ export class Room {
   private note(p: Member, text: string) { this.send(p.conn, { t: 'note', text }); }
   private state(you: Member): RoomState {
     return {
-      t: 'room', phase: this.phase, you: you.id, map: this.map, locked: this.locked, difficulty: this.difficulty, style: this.style, tickets: this.tickets, sandbox: this.sandbox, cheats: this.cheats, tuned: Object.keys(this.inForce()).length, paused: this.pauseReason(),
+      t: 'room', phase: this.phase, you: you.id, map: this.map, seed: this.seed, locked: this.locked, difficulty: this.difficulty, style: this.style, tickets: this.tickets, sandbox: this.sandbox, cheats: this.cheats, tuned: Object.keys(this.inForce()).length, paused: this.pauseReason(),
       count: this.phase === 'countdown' ? Math.max(0, (this.phaseAt + this.opt.countdownMs - performance.now()) / 1000) : 0, results: this.results,
       players: this.members.map(p => ({ id: p.id, name: p.name, team: p.team, role: p.role, color: p.color, ready: p.ready, connected: !!p.conn, host: p.host, inMatch: p.inMatch })),
     };
@@ -170,7 +171,7 @@ export class Room {
     if (m.t === 'tune') this.tune(p, m.path, m.v);
     else if (m.t === 'cfg') {
       if (m.locked !== undefined) this.locked = m.locked;
-      if (this.phase === 'lobby') { this.map = m.map ?? this.map; this.difficulty = m.difficulty ?? this.difficulty; this.style = m.style ?? this.style; this.tickets = m.tickets ?? this.tickets; this.cheats = m.cheats ?? this.cheats; this.retune(); }
+      if (this.phase === 'lobby') { this.map = m.map ?? this.map; if (m.seed || (this.map === 'generated' && !this.seed)) this.sow(p, m.seed); this.difficulty = m.difficulty ?? this.difficulty; this.style = m.style ?? this.style; this.tickets = m.tickets ?? this.tickets; this.cheats = m.cheats ?? this.cheats; this.retune(); }
       this.broadcast();
     } else if (m.t === 'kick') { const k = this.members.find(x => x.id === m.id); if (k && k !== p) this.remove(k, 'Removed by the host'); }
     else if (m.t === 'pause') { if (this.phase === 'playing') { this.userPaused = m.on; this.broadcast(); } }
@@ -183,11 +184,13 @@ export class Room {
       if (!here.some(x => x.role !== 'spectator')) return this.note(p, 'At least one player must be a commander or an officer');
       for (const x of this.members) { x.inMatch = !!x.conn; x.loaded = false; }
       this.sandbox = m.sandbox; this.retune(); this.userPaused = false; this.results = null; this.acc = this.snapAcc = 0; this.snapN = 0;
-      this.game = new Game(new World(MAPS[this.map]), { seed: randomInt(2 ** 31), difficulty: this.difficulty, style: this.style, tickets: this.tickets, sandbox: m.sandbox, cheats: this.cheats }, here.map(x => ({ id: x.id, name: x.name, team: x.team, role: x.role, color: x.color })));
+      this.game = new Game(new World(mapOf(this.map, this.seed)), { seed: randomInt(2 ** 31), difficulty: this.difficulty, style: this.style, tickets: this.tickets, sandbox: m.sandbox, cheats: this.cheats }, here.map(x => ({ id: x.id, name: x.name, team: x.team, role: x.role, color: x.color })));
       if (this.perf) { this.game.probe = this.game.world.probe = this.perf.probe; this.perf.matchStart(this.who()); }
       this.opt.log(`${m.sandbox ? 'sandbox' : 'match'} starting with ${here.length} player(s)`); this.setPhase('loading');
     }
   }
+  /** settles on a seed that makes a good map: the one asked for, or the next one that does */
+  private sow(p: Member, want?: number) { if (want === this.seed) return; this.seed = goodSeed(want ?? randomInt(1, SEED_MAX + 1)); if (want && want !== this.seed) this.note(p, `Seed ${want} makes no good map, so it is seed ${this.seed} instead`); }
   private who() { return this.members.filter(p => p.inMatch).map(p => `player ${p.id}, ${p.role}, side ${p.team + 1}`); }
   private counts(): Record<string, number> { const g = this.game; if (!g) return {}; let broken = 0; for (const o of g.world.obs) if (o.broken) broken++; return { players: g.players.size, soldiers: g.soldiers.length, squads: g.squads.length, projectiles: g.projectiles.length + g.shells.length, broken, sights: g.world.sights }; }
   private toLobby() { if (this.game) this.perf?.matchOver(this.who()); this.game = null; this.results = null; this.sandbox = false; this.retune(); for (const p of this.members) { p.ready = false; p.inMatch = false; } this.setPhase('lobby'); }
