@@ -11,6 +11,7 @@ import type { Probe } from '../shared/probe.ts';
 import type { GameEvent, Target } from '../shared/protocol.ts';
 import { DECK, rayPost, World, type Obstacle, type Piece, type Vec2, type Vec3 } from '../shared/world.ts';
 import { commanderAI, depth, type Brain } from './ai.ts';
+import { rallyPlace } from './rally.ts';
 
 export type OrderKind = 'move' | 'amove' | 'attack' | 'stop' | 'retreat';
 export interface Order { k: 'idle' | OrderKind; x: number; z: number; sq: Squad | null; /** which way to face on arrival */ face: number | null }
@@ -45,7 +46,7 @@ export interface Shell { x: number; z: number; t: number; T: number; team: Team;
 export interface Smoke { id: number; x: number; z: number; team: Team; until: number }
 export interface GameConfig { seed: number; difficulty: Difficulty; tickets: number; sandbox: boolean; cheats?: boolean; style?: StyleChoice }
 export interface NewPlayer { id: number; name: string; team: Team; role: Player['role']; color: number }
-interface TeamState { mp: number; queue: SquadType[]; prodT: number; tickets: number; hqCd: number; aiT: number; ai: boolean; style: AiStyle; brain: Brain; bonus: number; /** seconds until an airstrike can be called */ strikeCd: number; /** the commander's latest ping of each color */ pings: Partial<Record<PingKind, { x: number; z: number; until: number }>>; /** each officer's latest pings to the commander */ spots: Map<string, Spot>; /** enemy squads our own squads can see, and since when; kept only while nobody plays an officer */ watched: Map<number, { x: number; z: number; since: number }> }
+interface TeamState { mp: number; queue: SquadType[]; prodT: number; tickets: number; hqCd: number; aiT: number; ai: boolean; style: AiStyle; brain: Brain; bonus: number; /** seconds until an airstrike can be called */ strikeCd: number; /** the commander's latest ping of each color */ pings: Partial<Record<PingKind, { x: number; z: number; until: number }>>; /** each officer's latest pings to the commander */ spots: Map<string, Spot>; /** enemy squads our own squads can see, and since when; kept only while nobody plays an officer */ watched: Map<number, { x: number; z: number; since: number }>; /** where the commander sends newly built squads: see rally.ts */ rally: Vec2 | null }
 interface Spot { id: number; x: number; z: number; c: PingKind; what: string; until: number }
 interface Strike { x: number; z: number; dir: number; t: number; n: number; team: Team }
 /** how a hit hurts. av: multiplier against vehicles */
@@ -78,7 +79,7 @@ export class Game {
 
   constructor(world: World, cfg: GameConfig, players: NewPlayer[]) {
     this.world = new World(world.map); /* its own copy: walls break */ this.cfg = cfg; this.rng = mulberry(cfg.seed);
-    this.teams = BOTH.map(() => ({ mp: ECONOMY.start, queue: [], prodT: 0, tickets: cfg.tickets, hqCd: 0, aiT: 1, ai: false, style: 'balanced' as AiStyle, brain: { obj: -1, strike: false, since: 0 }, bonus: 1, strikeCd: STRIKE.first, pings: {}, spots: new Map(), watched: new Map() }));
+    this.teams = BOTH.map(() => ({ mp: ECONOMY.start, queue: [], prodT: 0, tickets: cfg.tickets, hqCd: 0, aiT: 1, ai: false, style: 'balanced' as AiStyle, brain: { obj: -1, strike: false, since: 0 }, bonus: 1, strikeCd: STRIKE.first, pings: {}, spots: new Map(), watched: new Map(), rally: null }));
     this.points = world.map.points.map(p => ({ x: p.x, z: p.z, name: p.name, vp: !!p.vp, own: -1, prog: 0, contested: false }));
     for (const p of players) this.addPlayer(p);
     for (const t of BOTH) {
@@ -627,7 +628,7 @@ export class Game {
       tm.mp = Math.min(ECONOMY.most, tm.mp + this.income(t) / 60 * dt);
       if (tm.queue.length && (tm.prodT += dt) >= TYPES[tm.queue[0]].build) {
         const type = tm.queue.shift()!; tm.prodT = 0;
-        this.order(this.spawnSquad(t, type, this.hqX(t, 8), h.z + this.rnd(-6, 6)), 'move', this.hqX(t, 20), h.z + this.rnd(-12, 12));
+        const sq = this.spawnSquad(t, type, this.hqX(t, 8), h.z + this.rnd(-6, 6)), to = tm.rally && !tm.ai ? rallyPlace(this, sq) : { x: this.hqX(t, 20), z: h.z + this.rnd(-12, 12) }; this.order(sq, 'move', to.x, to.z); // a computer standing in for the commander has its own plans
         this.say(`${TYPES[type].name} ready at HQ`, { team: t });
       }
       tm.strikeCd = Math.max(0, tm.strikeCd - dt); tm.hqCd -= dt; if (tm.hqCd > 0) continue; // the HQ gun protects the base

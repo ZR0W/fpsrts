@@ -8,6 +8,7 @@ import { mapOf, type MapKey } from '../shared/maps.ts';
 import { CLOSE, encodeSnapshot, ENT, parseClient, PROTOCOL, type ClientMsg, type Phase, type Role, type RoomState, type ServerMsg } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
 import { Game, type Player } from '../sim/game.ts';
+import { setRally } from '../sim/rally.ts';
 import { viewFor } from '../sim/view.ts';
 import type { PerfLog } from './perf.ts';
 
@@ -17,7 +18,7 @@ interface Member {
   id: number; token: string; name: string; team: Team; role: Role; color: number; ready: boolean; host: boolean; inMatch: boolean; loaded: boolean;
   conn: Conn | null; goneAt: number;
 }
-interface Conn { ws: WebSocket; ip: string; member: Member | null; budget: number; budgetAt: number; dropped: number; alive: boolean; openedAt: number; marks: number; pingAt: number; rtt: number; /** sent its load times already */ told: boolean }
+interface Conn { ws: WebSocket; ip: string; member: Member | null; budget: number; budgetAt: number; dropped: number; alive: boolean; openedAt: number; marks: number; rallies: number; pingAt: number; rtt: number; /** sent its load times already */ told: boolean }
 
 const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 
@@ -40,7 +41,7 @@ export class Room {
 
   // ---------- connections ----------
   connect(ws: WebSocket, ip: string) {
-    const c: Conn = { ws, ip, member: null, budget: 240, budgetAt: performance.now(), dropped: 0, alive: true, openedAt: performance.now(), marks: 0, pingAt: 0, rtt: 0, told: false };
+    const c: Conn = { ws, ip, member: null, budget: 240, budgetAt: performance.now(), dropped: 0, alive: true, openedAt: performance.now(), marks: 0, rallies: 0, pingAt: 0, rtt: 0, told: false };
     this.conns.add(c);
     ws.on('pong', () => { c.alive = true; if (c.pingAt) c.rtt = Math.max(c.rtt, performance.now() - c.pingAt); c.pingAt = 0; });
     ws.on('close', () => this.disconnected(c));
@@ -61,7 +62,7 @@ export class Room {
     const now = performance.now();
     for (const c of this.conns) {
       if (!c.alive || (!c.member && now - c.openedAt > 60_000)) { c.ws.terminate(); continue; }
-      c.alive = false; c.marks = 0; if (c.ws.readyState === 1) { c.pingAt = performance.now(); c.ws.ping(); }
+      c.alive = false; c.marks = c.rallies = 0; if (c.ws.readyState === 1) { c.pingAt = performance.now(); c.ws.ping(); }
     }
   }
 
@@ -225,6 +226,7 @@ export class Room {
     else if (m.t === 'cancel') g.cancelBuild(me.team, m.i);
     else if (m.t === 'reinf') { let any = false; for (const q of mine(m.ids)) if (g.reinforce(q)) any = true; if (!any) this.note(p, `Reinforce: the squad must be short of men, and at HQ or retreating there (${SQUAD.reinforceCost} MP and ${SQUAD.reinforceTime} s a man)`); }
     else if (m.t === 'mark') { if (++c.marks > 4) return; g.teams[me.team].pings[m.c] = { x: m.x, z: m.z, until: g.t + PING_TIME }; g.events.push({ e: 'mark', x: m.x, z: m.z, name: p.name, c: m.c, team: me.team, spot: false, what: '' }); }
+    else if (m.t === 'rally') { if (m.at && ++c.rallies > 8) return; /* each one takes a few searches for a way there */ const why = setRally(g, me.team, m.at); if (why) this.note(p, why); }
     else if (m.t === 'strike') { const why = g.airstrike(me.team, m.x, m.z, m.dir); if (why) this.note(p, why); }
     else if (m.t === 'order') {
       const sqs = mine(m.ids), foe = m.target ? g.squads.find(q => q.id === m.target && q.alive && q.team !== me.team && q.men.some(s => g.vis[me.team].has(s))) : undefined;
