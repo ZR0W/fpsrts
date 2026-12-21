@@ -4,8 +4,8 @@ import { GRENADE, SMOKE, isThrown, SUPPLY, HMG, PINNED, STUCK, clamp, lerp, PLAY
 import type { Vec3, World } from './world.ts';
 
 export const CMD_DT = 1 / 60;
-export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, TRIG: 64, ADS: 128, SETUP: 256, RELOAD: 512, SWITCH: 1024, USE: 2048, BRAKE: 4096, DRIVE: 8192, SLOT1: 16384, SLOT2: 32768, SLOT3: 65536, SLOT4: 131072 } as const;
-export const BTN_ALL = 262143;
+export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, TRIG: 64, ADS: 128, SETUP: 256, RELOAD: 512, SWITCH: 1024, USE: 2048, BRAKE: 4096, DRIVE: 8192, SLOT1: 16384, SLOT2: 32768, SLOT3: 65536, SLOT4: 131072, /** pressed once: down, or up again */ CROUCH: 262144, SLOT5: 524288 } as const;
+export const BTN_ALL = 1048575;
 /** s: sequence number, b: buttons, y: yaw (or the look offset while driving), p: pitch */
 export interface Cmd { s: number; b: number; y: number; p: number }
 export interface Ctl {
@@ -14,13 +14,15 @@ export interface Ctl {
   drive: boolean; vel: number; steer: number; look: number; moving: boolean; kick: number;
   /** tank: where the gun points, relative to the hull; it trails behind where you look */ tur: number;
   /** seconds spent so far on getting the next grenade, and the next smoke canister */ nade: number; smk: number;
+  /** ducking, on foot */ crouch: boolean;
+  /** satchel charge. plant: seconds spent so far on planting one; laid: one is on the ground; satch: seconds until the next can be planted */ plant: number; laid: boolean; satch: number;
 }
 export const fullAmmo = () => Object.fromEntries(WEAPON_KEYS.map(k => [k, WEAP[k].mag])) as Record<WeaponKey, number>;
 export const newCtl = (x: number, z: number, yaw: number, wpn: WeaponKey = 'smg'): Ctl => ({
   x, z, yaw, pitch: 0, wpn, ammo: fullAmmo(), cd: 0, rel: 0, ads: 0, set: 0, setting: false, setTo: false, setDir: 0,
-  drive: false, vel: 0, steer: 0, look: 0, moving: false, kick: 0, tur: 0, nade: 0, smk: 0,
+  drive: false, vel: 0, steer: 0, look: 0, moving: false, kick: 0, tur: 0, nade: 0, smk: 0, crouch: false, plant: 0, laid: false, satch: 0,
 });
-export type FireResult = 'fire' | 'setup' | null;
+export type FireResult = 'fire' | 'setup' | /** a satchel charge has been planted here */ 'plant' | /** or set off */ 'detonate' | null;
 
 export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean; pin?: boolean; /** near a supply truck */ fast?: boolean; kit: readonly WeaponKey[] }): FireResult {
   const dt = CMD_DT, b = cmd.b, on = (m: number) => (b & m) !== 0;

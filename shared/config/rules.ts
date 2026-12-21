@@ -22,6 +22,14 @@ export const SMOKE = { again: 30, last: 45 };
 /** Fire from above needs someone on the ground: it may only be aimed within `radius` metres of a confirmed target, which is an officer's smoke or an officer's ping.
  *  A side without human officers confirms with its squads instead, once they have watched an enemy for `aiSpot` seconds */
 export const FIRE = { radius: 25, aiSpot: 4 };
+/** An officer's satchel charge, one at a time. `plant`: seconds of holding still to plant it; `again`: seconds from one going off until the next can be planted */
+export const SATCHEL = { plant: 2, again: 45 };
+/** A player ducking. `speed`: pace; `eye`: height of his eyes, below the 1.15 m low walls; `height`: how tall he is to a shot; `hit`: how much less often the computer hits him in the open */
+export const CROUCH = { speed: 0.5, eye: 1, height: 1.15, hit: 0.75 };
+/** Slopes. Pace drops by `up` for each metre climbed in a metre walked, but not below `least`, and rises by `down` for each metre going down, up to `most` */
+export const SLOPE = { up: 1.8, down: 0.9, least: 0.35, most: 1.3 };
+/** pace on each kind of ground, next to open ground. A bridge is a road; woods count as tall grass */
+export const GROUND = { men: { road: 1.15, grass: 0.8, sand: 0.65 }, vehicle: { road: 1.3, grass: 0.6, sand: 0.5 } };
 /** men in water are hit this much more often, have no cover and cannot duck; `body`: how wide they are for a player's bullets, against 0.38 m on land */
 export const WADE = { hit: 1.5, body: 0.6 };
 /** metres at which a man, or a sniper, uncovers the map for his side */

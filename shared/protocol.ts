@@ -9,7 +9,7 @@ import type { Summary } from './probe.ts';
 import { FIELDS, readStat, type StatValue, type Tuning } from './tuning.ts';
 import type { Vec2, Vec3 } from './world.ts';
 
-export const PROTOCOL = 15;
+export const PROTOCOL = 16;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -25,6 +25,8 @@ export type ClientMsg =
   | { t: 'in'; rt: number; c: Cmd[] }
   | { t: 'order'; ids: number[]; k: 'move' | 'amove' | 'stop' | 'retreat'; x: number; z: number; target: number; q: boolean; /** which way to face on arrival */ face?: number | null }
   | { t: 'build'; type: SquadType } | { t: 'cancel'; i: number } | { t: 'reinf'; ids: number[] } | { t: 'mark'; x: number; z: number; c: PingKind } | { t: 'strike'; x: number; z: number; dir: number }
+  /** where newly built squads go; at null: back to the spot in front of HQ */
+  | { t: 'rally'; at: Vec2 | null }
   | { t: 'view' } | { t: 'debug'; k: DebugKey }
   /** a cheat: change one balance value (see tuning.ts). v null: back to the config file's; with path '', all of them */
   | { t: 'tune'; path: string; v: StatValue | null }
@@ -69,6 +71,7 @@ export function parseClient(raw: string): ClientMsg | null {
       case 'reinf': return { t: 'reinf', ids: ids(m.ids) };
       case 'mark': return { t: 'mark', x: num(m.x, -1e3, 1e3), z: num(m.z, -1e3, 1e3), c: oneOf(m.c, Object.keys(PINGS) as PingKind[]) };
       case 'strike': return { t: 'strike', x: num(m.x, -1e3, 1e3), z: num(m.z, -1e3, 1e3), dir: wrapA(num(m.dir, -10, 10)) };
+      case 'rally': { if (m.at === null) return { t: 'rally', at: null }; const at = m.at as Record<string, unknown>; return { t: 'rally', at: { x: num(at.x, -1e3, 1e3), z: num(at.z, -1e3, 1e3) } }; }
       case 'debug': return { t: 'debug', k: oneOf(m.k, ['ally', 'foe', 'reveal', 'freeze', 'enemy'] as const) };
       case 'tune': { if (m.path === '' && m.v === null) return { t: 'tune', path: '', v: null }; const path = m.path as string, def = FIELDS.get(path); if (!def) return null; if (m.v === null) return { t: 'tune', path, v: null }; const v = readStat(path, m.v); return v === null ? null : { t: 'tune', path, v }; }
       case 'perf': {
@@ -109,6 +112,8 @@ export type GameEvent =
   | { e: 'boom'; x: number; z: number; k: number; fire: boolean; /** the projectile that ends here */ id?: number; /** where, if that is well above the ground */ y?: number }
   /** an airstrike was called: bombs fall in T seconds, flying towards `dir` */
   | { e: 'strike'; x: number; z: number; dir: number; T: number; team: Team }
+  /** one of its bombs has left the plane and hits here in T seconds */
+  | { e: 'bomb'; x: number; z: number; dir: number; T: number; team: Team }
   | { e: 'msg'; text: string; team?: Team; player?: number }
   | { e: 'hurt'; player: number; d: number; x: number; z: number }
   | { e: 'hit'; player: number; kill: boolean }
@@ -129,26 +134,28 @@ export interface SlowInfo {
   points: { own: -1 | Team; prog: number; con: boolean }[];
   /** the commander's latest ping of each color, while it lasts */ pings: { x: number; z: number; c: PingKind }[];
   /** smoke canisters burning, either side's: everyone sees them. left: seconds */ smokes: { id: number; x: number; z: number; team: Team; left: number }[];
+  /** satchel charges on the ground that this player can see. The page draws the model and marks them nowhere else */ satchels: { id: number; x: number; z: number; team: Team }[];
   /** a cheat: fog of war switched off */ reveal: boolean;
   /** which walls are gone (World.broken) */ broken: string;
   /** what your side knows of each set piece on the map. 0: nothing, 1: where it stands, 2: that it is destroyed */ pieces: number[];
   mates: { id: number; ent: number; up: boolean }[];
   cmd: { mp: number; inc: number; queue: SquadType[]; prod: number; tickets: [number, number]; /** seconds until the next airstrike */ strike: number; squads: SquadInfo[]; /** what officers have pointed out through binoculars; id: which player */ spots: { id: number; x: number; z: number; c: PingKind; what: string }[];
-    /** where fire may be called down: see confirmed() in sim/game.ts */ fire: Target[]; /** people play officers on this side, so only they can confirm */ officers: boolean } | null;
+    /** where fire may be called down: see confirmed() in sim/game.ts */ fire: Target[]; /** people play officers on this side, so only they can confirm */ officers: boolean;
+    /** where the commander sends newly built squads, if set */ rally: Vec2 | null } | null;
 }
 /** a confirmed target. left: seconds it still counts, or -1 for as long as a squad watches it */
 export interface Target { x: number; z: number; by: 'smoke' | 'ping' | 'squad'; left: number }
 export interface SnapHead { T: number; view: 'cmd' | 'field' | 'spec'; team: Team; me: SelfInfo | null; slow?: SlowInfo; ev: GameEvent[] }
 export interface Ent {
   id: number; sq: number; x: number; z: number; yaw: number; /** where a turret points, or the middle of a set-up HMG's arc */ tyaw: number; hp: number; color: number; w: WeaponKey; team: Team;
-  alive: boolean; moving: boolean; officer: boolean; up: boolean; player: boolean; /** suppressed, or even pinned: anyone who sees him sees him crawl or cower */ supp: boolean; pin: boolean;
+  alive: boolean; moving: boolean; officer: boolean; up: boolean; player: boolean; /** suppressed, or even pinned: anyone who sees him sees him crawl or cower */ supp: boolean; pin: boolean; /** a player on foot, ducking */ crouch: boolean;
 }
 export interface Snapshot { head: SnapHead; ents: Ent[] }
 
 /** bytes for one soldier or vehicle */
 export const ENT = 16;
 const ANG = 10000, POS = 150; // 16-bit positions: steps of 7 mm, up to 218 m from the centre
-const F = { ALIVE: 1, MOVING: 2, OFFICER: 4, UP: 8, PLAYER: 16, TEAM: 32, SUPP: 64, PIN: 128 };
+const F = { ALIVE: 1, MOVING: 2, OFFICER: 4, UP: 8, PLAYER: 16, TEAM: 32, SUPP: 64, PIN: 128 }, CROUCH = 128; // the last shares a byte with the weapon
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 
 export function encodeSnapshot(s: Snapshot): Uint8Array<ArrayBuffer> {
@@ -157,7 +164,7 @@ export function encodeSnapshot(s: Snapshot): Uint8Array<ArrayBuffer> {
   for (const e of s.ents) {
     d.setUint16(o, e.id); d.setUint16(o + 2, e.sq); d.setInt16(o + 4, Math.round(e.x * POS)); d.setInt16(o + 6, Math.round(e.z * POS));
     d.setInt16(o + 8, Math.round(wrapA(e.yaw) * ANG)); d.setInt16(o + 10, Math.round(wrapA(e.tyaw) * ANG));
-    d.setUint8(o + 12, e.hp > 0 ? Math.max(1, Math.round(clamp(e.hp, 0, 1) * 255)) : 0); d.setUint8(o + 13, e.color); d.setUint8(o + 14, WEAPON_KEYS.indexOf(e.w));
+    d.setUint8(o + 12, e.hp > 0 ? Math.max(1, Math.round(clamp(e.hp, 0, 1) * 255)) : 0); d.setUint8(o + 13, e.color); d.setUint8(o + 14, WEAPON_KEYS.indexOf(e.w) | (e.crouch ? CROUCH : 0));
     d.setUint8(o + 15, (e.alive ? F.ALIVE : 0) | (e.moving ? F.MOVING : 0) | (e.officer ? F.OFFICER : 0) | (e.up ? F.UP : 0) | (e.player ? F.PLAYER : 0) | (e.team ? F.TEAM : 0) | (e.supp ? F.SUPP : 0) | (e.pin ? F.PIN : 0)); o += ENT;
   }
   return out;
@@ -168,8 +175,8 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot {
     const f = d.getUint8(o + 15);
     ents.push({
       id: d.getUint16(o), sq: d.getUint16(o + 2), x: d.getInt16(o + 4) / POS, z: d.getInt16(o + 6) / POS, yaw: d.getInt16(o + 8) / ANG, tyaw: d.getInt16(o + 10) / ANG,
-      hp: d.getUint8(o + 12) / 255, color: d.getUint8(o + 13), w: WEAPON_KEYS[d.getUint8(o + 14)], team: f & F.TEAM ? 1 : 0,
-      alive: !!(f & F.ALIVE), moving: !!(f & F.MOVING), officer: !!(f & F.OFFICER), up: !!(f & F.UP), player: !!(f & F.PLAYER), supp: !!(f & F.SUPP), pin: !!(f & F.PIN),
+      hp: d.getUint8(o + 12) / 255, color: d.getUint8(o + 13), w: WEAPON_KEYS[d.getUint8(o + 14) & ~CROUCH], team: f & F.TEAM ? 1 : 0,
+      alive: !!(f & F.ALIVE), moving: !!(f & F.MOVING), officer: !!(f & F.OFFICER), up: !!(f & F.UP), player: !!(f & F.PLAYER), supp: !!(f & F.SUPP), pin: !!(f & F.PIN), crouch: !!(d.getUint8(o + 14) & CROUCH),
     });
   }
   return { head, ents };
