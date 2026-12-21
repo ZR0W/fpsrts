@@ -80,6 +80,8 @@ function pull(c: Ctl): FireResult {
 export function afterShot(c: Ctl) { c.kick += WEAP[c.wpn].kick; if (c.ammo[c.wpn] <= 0) startReload(c); }
 function startReload(c: Ctl) { if (c.rel > 0 || !WEAP[c.wpn].reload || c.ammo[c.wpn] >= WEAP[c.wpn].mag) return; c.rel = WEAP[c.wpn].reload; c.ads = 0; }
 
+/** metres a second over the ground, slopes and the going included; negative in reverse */
+export function drivePace(c: Ctl, world: World) { const dir = Math.sign(c.vel); return c.vel * world.climb(c.x, c.z, Math.sin(c.yaw) * dir, Math.cos(c.yaw) * dir, true); }
 function stepDrive(c: Ctl, cmd: Cmd, world: World) {
   const dt = CMD_DT, on = (m: number) => (cmd.b & m) !== 0 && (cmd.b & BTN.DRIVE) !== 0, V = vehicleOf(c.wpn)!, tank = c.wpn === 'cannon';
   if (cmd.b & BTN.DRIVE) c.look = tank ? wrapA(cmd.y) : clamp(cmd.y, -2.7, 2.7);
@@ -90,7 +92,7 @@ function stepDrive(c: Ctl, cmd: Cmd, world: World) {
   c.vel = clamp(c.vel, -V.rev, V.max);
   c.steer = lerp(c.steer, steer, Math.min(1, dt * 6));
   c.yaw = wrapA(c.yaw + c.steer * V.turn * (tank ? 1 : clamp(Math.abs(c.vel) / 4, 0, 1)) * (c.vel < -0.1 ? -1 : 1) * dt);
-  const dir = Math.sign(c.vel), go = c.vel * world.climb(c.x, c.z, Math.sin(c.yaw) * dir, Math.cos(c.yaw) * dir, true) * dt; c.x += Math.sin(c.yaw) * go; c.z += Math.cos(c.yaw) * go;
+  const go = drivePace(c, world) * dt; c.x += Math.sin(c.yaw) * go; c.z += Math.cos(c.yaw) * go;
   const bx = c.x, bz = c.z; world.pushOut(c, V.r);
   if (Math.abs(c.x - bx) + Math.abs(c.z - bz) > 1e-4) c.vel *= Math.pow(0.05, dt); // scraping a wall
   c.moving = Math.abs(c.vel) > 0.5;
