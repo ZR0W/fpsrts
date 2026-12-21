@@ -244,6 +244,8 @@ export class Game {
     if (p.kind === 'tower') for (let i = 0, n = TYPES.sniper.men; i < TOWER.teams; i++) put('sniper', n, DECK - 0.8, i * n, TOWER.teams * n);
     this.pieces.push({ sqs, seen: [false, true] });
   }
+  /** one of a tower's crew, up on its platform */
+  private onTower(s: Soldier) { return s.sq?.fixed?.kind === 'tower'; }
   /** not destroyed yet. For a mortar the crew counts */
   standing(p: Piece) { return p.ob ? !p.ob.broken : this.pieces[p.i].sqs.some(q => q.alive); }
   /** what a side knows of each set piece. 0: nothing, 1: where it stands, 2: that it is destroyed */
@@ -362,7 +364,7 @@ export class Game {
     }
     let p = w.acc * (1 - (1 - w.accFar!) * d / w.range);
     if (t.vehicle) p *= COMBAT.atVehicle; else { const c = this.cover(t.x, t.z, t.team); if (c) p *= c === 'house' ? COVER.houseHit : COVER.hit; }
-    if (s.vehicle && s.moving) p *= COMBAT.fromMovingVehicle;
+    if (s.vehicle && s.moving) p *= COMBAT.fromMovingVehicle; if (this.onTower(s)) p *= TOWER.aim;
     if (t.moving) p *= COMBAT.atMoving;
     if (s.sq && s.sq.supp > PINNED.at) p *= PINNED.aim;
     if (t.ctl) p *= PLAYER.hit; if (this.world.wading(t.x, t.z)) p *= WADE.hit; else if (this.pinned(t)) p *= PINNED.hit;
@@ -399,7 +401,7 @@ export class Game {
     this.events.push({ e: 'boom', x, z, k: Math.round(clamp(R / 5.2, 0.7, w.big ? 3 : 1.5) * 10) / 10, fire: !!w.big, id, ...(up > 3 && { y: gy + up }) });
     for (const s of [...this.soldiers]) {
       if (!s.alive || s.inactive || s.team === team) continue;
-      const high = s.sq?.fixed?.kind === 'tower' ? this.world.stand(s.x, s.z) - this.world.ground(s.x, s.z) : 0, gap = high ? Math.max(0, high - up, up - high - 1.9) : up > 3 ? up - 1.9 : 0;
+      const high = this.onTower(s) ? this.world.stand(s.x, s.z) - this.world.ground(s.x, s.z) : 0, gap = high ? Math.max(0, high - up, up - high - 1.9) : up > 3 ? up - 1.9 : 0;
       const d = s === direct ? 0 : Math.hypot(Math.max(0, Math.hypot(s.x - x, s.z - z) - (s.vehicle ? 1.2 : 0)), gap); if (d > R) continue;
       if ((w.speed || w.low) && s !== direct && !this.world.los(x, z, s.x, s.z, 1, 1)) continue; // a wall shields those behind it
       let dmg = w.dmg * (1 - (1 - (w.edge ?? 0)) * d / R); if (!s.vehicle) { const c = this.cover(s.x, s.z, s.team); if (c) dmg *= c === 'house' ? COVER.houseBlast : COVER.blast; }

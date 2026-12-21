@@ -268,7 +268,7 @@ export class World {
   inGrass(x: number, z: number) { return this.plants(x, z) > 0; }
   private plants(x: number, z: number) { const i = Math.floor(x + this.hx), j = Math.floor(z + this.hz), { w, h } = this.map; return i >= 0 && j >= 0 && i < w && j < h ? this.ter.grass[i + j * w] : 0; }
   terrainCover(x: number, z: number): 'house' | 'grass' | 'wood' | 'wall' | null {
-    const h = this.houseAt(x, z); if (h && this.roofUp(h)) return 'house'; const p = this.plants(x, z); if (p) return p === 2 ? 'wood' : 'grass';
+    if (this.towers.length && this.towerAt(x, z)) return null; /* the sandbags are at its foot, 6 m below them */ const h = this.houseAt(x, z); if (h && this.roofUp(h)) return 'house'; const p = this.plants(x, z); if (p) return p === 2 ? 'wood' : 'grass';
     return this.buckets[this.bi(x) + this.bj(z) * this.bw].some(o => o.low && x > o.x0 - 1.6 && x < o.x1 + 1.6 && z > o.z0 - 1.6 && z < o.z1 + 1.6) ? 'wall' : null;
   }
   inHQ(x: number, z: number, t: number) { const h = this.map.hq[t]; return (x - h.x) ** 2 + (z - h.z) ** 2 < h.r * h.r; }
