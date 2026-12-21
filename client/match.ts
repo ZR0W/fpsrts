@@ -1,6 +1,6 @@
 // A running match on this PC: receives snapshots, shows the world smoothly a tenth of a second in the past, and hands
 // control to the command view or the field view. It decides nothing about the game; the server does.
-import { clamp, COLORS, lerp, PINGS, sightOf, TAU, TEAMS, WEAP, wrapA, type PingKind, type Team } from '../shared/defs.ts';
+import { clamp, COLORS, CROUCH, lerp, PINGS, sightOf, TAU, TEAMS, WEAP, wrapA, type PingKind, type Team } from '../shared/defs.ts';
 import { decodeSnapshot, type Ent, type GameEvent, type RoomState, type SlowInfo, type SnapHead } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
 import { audioInit, ears, snd } from './audio.ts';
@@ -101,8 +101,8 @@ export class Match {
   /** What our side can see, worked out as the server does it: hills, houses and tall grass block the view. Men standing together share one lookout. */
   private fog(dt: number) {
     if ((this.fogT -= dt) > 0) return; this.fogT = 0.15; if (this.view !== 'cmd' || this.slow?.reveal) { this.stage.scenery.setFog(null); return; }
-    const h = this.world.map.hq[this.team], N = 72, at: { x: number; z: number; far: number }[] = []; for (const e of this.ents) if (e.alive && e.team === this.team) { const far = sightOf(e.w); if (!at.some(a => a.far >= far && Math.abs(a.x - e.x) + Math.abs(a.z - e.z) < 3)) at.push({ x: e.x, z: e.z, far }); }
-    this.stage.scenery.setFog([{ x: h.x, z: h.z, r: Array(N).fill(h.r) }, ...at.map(({ x, z, far }) => ({ x, z, r: Array.from({ length: N }, (_, i) => this.world.reach(x, z, Math.sin(i / N * TAU), Math.cos(i / N * TAU), far)) }))]);
+    const h = this.world.map.hq[this.team], N = 72, at: { x: number; z: number; far: number; up: number }[] = []; for (const e of this.ents) if (e.alive && e.team === this.team) { const far = sightOf(e.w), up = e.crouch ? CROUCH.eye : 1.6; if (!at.some(a => a.far >= far && a.up >= up && Math.abs(a.x - e.x) + Math.abs(a.z - e.z) < 3)) at.push({ x: e.x, z: e.z, far, up }); }
+    this.stage.scenery.setFog([{ x: h.x, z: h.z, r: Array(N).fill(h.r) }, ...at.map(({ x, z, far, up }) => ({ x, z, r: Array.from({ length: N }, (_, i) => this.world.reach(x, z, Math.sin(i / N * TAU), Math.cos(i / N * TAU), far, up)) }))]);
   }
   private frame = (now: number) => {
     if (!this.alive) return; requestAnimationFrame(this.frame); const dt = Math.min(0.1, (now - this.last) / 1000), fxDt = this.room.paused ? 0 : dt; this.last = now; if (!this.head) { this.stage.render(false); return; }
