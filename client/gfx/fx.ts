@@ -1,14 +1,18 @@
 // Short-lived effects: tracers, muzzle flashes, dust, shells, explosions, fires, rockets, order markers.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { FIRE, lerp, STRIKE, SUPPLY, TAU, TEAMS, type Team } from '../../shared/defs.ts';
+import { FIRE, lerp, STRIKE, SUPPLY, TAU, TEAMS, wrapA, type Team } from '../../shared/defs.ts';
 import type { Vec2, Vec3, World } from '../../shared/world.ts';
+import { FLYING, painted } from './parts.ts';
 import { canvasTexture } from './scenery.ts';
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const blob = (size: number, stops: [number, string][], spots = [[0.5, 0.5, 0.5]]) => { const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d')!; for (const [x, y, r] of spots) { const gr = g.createRadialGradient(x * size, y * size, 0, x * size, y * size, r * size); for (const [o, s] of stops) gr.addColorStop(o, s); g.fillStyle = gr; g.fillRect(0, 0, size, size); } return canvasTexture(c); };
 const TRACERS = 500, WP = 2400, STREAKS = 160, PUFFS = 14, SMOKE = 1600, DEBRIS = 400, CRATERS = 40, FLASHES = 48, DUSTS = 70, PLUME = 10, ZONES = 32, ROUND = 40;
 interface Timed { /** nothing, if tick() draws it as puffs or debris */ m: THREE.Object3D | null; life: number; max: number; tick: (u: number, dt: number) => void; free?: () => void }
+/** what an aircraft does while it is overhead: metres a second, metres above its target, how far behind the target it is when the first bomb lands, and for how many seconds before and after that it is drawn */
+const PLANE = { speed: 55, height: 30, behind: 12, shown: 4 };
+type Thrown = 'mortar' | 'grenade' | 'smoke';
 interface Fire { x: number; z: number; life: number; k: number; t: number }
 
 /** Many soft pictures turned to the camera, in one draw. Filled again every frame: start(), add() each one, done(). */
@@ -34,16 +38,28 @@ class Puffs {
     this.geo.instanceCount = n; for (const a of [this.at, this.size, this.tint]) { a.clearUpdateRanges(); if (n) { a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } }
   }
 }
-const WHITE = new THREE.Color(0xffffff), FLAME = new THREE.Color(0xffa040), SOOT = new THREE.Color(0x2c2825), SIGNAL = new THREE.Color(0xd8352a), MARKED = TEAMS.map(t => new THREE.Color(t.smoke)), VALID = new THREE.Color(0x7dffb0), DANGER = new THREE.Color(0xff4a3a), PLASTER = new THREE.Color(0xb5a68c), BLOOD = new THREE.Color(0x5a2a22), EARTH = new THREE.Color(0xb8a27a), BLAST = [0x2f2b28, 0x45403a, 0x6a6258].map(c => new THREE.Color(c)), BITS = [0x3a332c, 0x8a7c62].map(c => new THREE.Color(c));
+/** Many copies of one flying thing in one draw. Filled again every frame, like Puffs */
+class Flock {
+  private im: THREE.InstancedMesh; private o = new THREE.Object3D(); private n = 0;
+  constructor(scene: THREE.Scene, geo: THREE.BufferGeometry, m: THREE.Material, max: number, shadow = false) { this.o.rotation.order = 'YXZ'; const im = (this.im = new THREE.InstancedMesh(geo, m, max)); im.setColorAt(0, WHITE); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.castShadow = shadow; im.count = 0; im.visible = false; scene.add(im); }
+  start() { this.n = 0; }
+  /** nose along dx, dy, dz; spin: tumbling head over heels (radians) */
+  add(x: number, y: number, z: number, dx: number, dy: number, dz: number, size: number, spin = 0, color = WHITE) {
+    if (this.n === this.im.instanceMatrix.count) return; const o = this.o; o.position.set(x, y, z); o.rotation.set(spin - Math.atan2(dy, Math.hypot(dx, dz)), Math.atan2(dx, dz), 0); o.scale.setScalar(size); o.updateMatrix(); this.im.setMatrixAt(this.n, o.matrix); this.im.setColorAt(this.n++, color);
+  }
+  done() { const { im, n } = this; im.count = n; im.visible = n > 0; if (n) im.instanceMatrix.needsUpdate = im.instanceColor!.needsUpdate = true; }
+}
+const WHITE = new THREE.Color(0xffffff), WING = [0x6b7562, 0x6e6a5c].map(c => new THREE.Color(c)), FLAME = new THREE.Color(0xffa040), SOOT = new THREE.Color(0x2c2825), SIGNAL = new THREE.Color(0xd8352a), MARKED = TEAMS.map(t => new THREE.Color(t.smoke)), VALID = new THREE.Color(0x7dffb0), DANGER = new THREE.Color(0xff4a3a), PLASTER = new THREE.Color(0xb5a68c), BLOOD = new THREE.Color(0x5a2a22), EARTH = new THREE.Color(0xb8a27a), BLAST = [0x2f2b28, 0x45403a, 0x6a6258].map(c => new THREE.Color(c)), BITS = [0x3a332c, 0x8a7c62].map(c => new THREE.Color(c));
 
 export class Fx {
-  private scene: THREE.Scene; private world: World; private streaks: { a: Vec3; d: Vec3; len: number; at: number; team: Team }[] = []; private streakMesh: THREE.InstancedMesh; private box: THREE.Mesh; private timed: Timed[] = []; private fires: Fire[] = []; private shells: { a: Vec2; b: Vec2; t: number; T: number; apex: number; own: boolean; m: THREE.Mesh }[] = [];
+  private scene: THREE.Scene; private world: World; private streaks: { a: Vec3; d: Vec3; len: number; at: number; team: Team }[] = []; private streakMesh: THREE.InstancedMesh; private box: THREE.Mesh; private timed: Timed[] = []; private fires: Fire[] = []; private shells: { a: Vec2; b: Vec2; t: number; T: number; apex: number; own: boolean; w: Thrown }[] = [];
+  private planes: { x: number; y: number; z: number; dir: number; /** seconds since its first bomb landed */ t: number; team: Team; /** where it is drawn */ px: number; py: number; pz: number }[] = []; private bombs: { x: number; y: number; z: number; tx: number; ty: number; tz: number; t: number; T: number }[] = []; private laid: { id: number; x: number; z: number; team: Team }[] = [];
   private tracers: { a: Vec3; b: Vec3; life: number; team: Team }[] = []; private projs = new Map<number, { m: THREE.Mesh; d: Vec3; v: number; life: number; puff: number }>(); private projGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.6, 6).rotateX(Math.PI / 2);
   private lineGeo = new THREE.BufferGeometry(); private wpGeo = new THREE.BufferGeometry(); private dotGeo = new THREE.BufferGeometry(); private wp: THREE.LineSegments; private dots: THREE.Points;
   private flashes = Array.from({ length: FLASHES }, () => ({ x: 0, y: 0, z: 0, size: 0, life: 0 })); private dusts = Array.from({ length: DUSTS }, () => ({ x: 0, y: 0, z: 0, life: 0, max: 1, k: 1, color: EARTH })); private fi = 0; private di = 0;
   private flashTex = blob(64, [[0, 'rgba(255,255,225,1)'], [0.3, 'rgba(255,205,90,.85)'], [1, 'rgba(255,120,0,0)']]); private puffTex = blob(32, [[0, 'rgba(255,255,255,.9)'], [1, 'rgba(255,255,255,0)']]);
   private smokeTex = blob(64, [[0, 'rgba(255,255,255,.55)'], [1, 'rgba(255,255,255,0)']], [[0.4, 0.4, 0.35], [0.6, 0.35, 0.33], [0.5, 0.6, 0.35], [0.35, 0.58, 0.3], [0.65, 0.6, 0.3]]);
-  private ball = new THREE.SphereGeometry(1, 10, 8); private shellGeo = new THREE.SphereGeometry(0.18, 6, 4); private shellMat = new THREE.MeshLambertMaterial({ color: 0x2c2c2c });
+  private ball = new THREE.SphereGeometry(1, 10, 8); private flocks: Record<Thrown | 'bomb' | 'satchel' | 'plane', Flock>; private shellMat = new THREE.MeshLambertMaterial({ color: 0x2c2c2c });
   private markGeo = new THREE.RingGeometry(0.6, 1, 20).rotateX(-Math.PI / 2);
   /** everything soft is drawn by one of these: light, dust, smoke, and the signal smoke that shows through the commander's fog */
   private glow: Puffs; private haze: Puffs; private smoke: Puffs; private signal: Puffs; private mixed = false; private fieldView = false;
@@ -55,6 +71,7 @@ export class Fx {
       const part = (g: THREE.BufferGeometry, color: number, a: number) => { const c = new THREE.Color(color), n = g.attributes.position.count; g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b, a]).flat(), 4)); return g.rotateX(-Math.PI / 2); };
       this.craters = new THREE.InstancedMesh(mergeGeometries([part(new THREE.CircleGeometry(1.7, 18), 0x1f1a15, 0.65), part(new THREE.RingGeometry(1.6, 2.3, 18), 0xb3a688, 0.45)]), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }), CRATERS); this.craters.count = 0;
     }
+    const paint = painted(), F = FLYING; this.flocks = { mortar: new Flock(scene, F.shell, paint, 60), grenade: new Flock(scene, F.grenade, paint, 30), smoke: new Flock(scene, F.smoke, paint, 30), bomb: new Flock(scene, F.bomb, paint, 60), satchel: new Flock(scene, F.satchel, paint, 40), plane: new Flock(scene, F.plane, paint, 6, true) };
     for (const m of [this.bits, this.craters]) { m.frustumCulled = false; scene.add(m); }
     this.streakMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.07, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), STREAKS); this.streakMesh.frustumCulled = false; this.streakMesh.count = 0; this.streakMesh.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(this.streakMesh);
     this.box = new THREE.Mesh(new THREE.PlaneGeometry(STRIKE.wid, STRIKE.len, 4, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0.35, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false })); this.box.frustumCulled = false; this.box.visible = false; this.box.renderOrder = 2; scene.add(this.box);
@@ -67,7 +84,7 @@ export class Fx {
     for (const [x, z] of world.map.fires) this.fire(x, z, Infinity, 1.2);
   }
   clear() { // between matches: keep the map's own fires
-    for (const t of this.timed) this.drop(t); this.timed = []; for (const s of this.shells) this.scene.remove(s.m); this.shells = []; this.tracers = []; this.streaks = []; this.plumes.clear(); this.zones([], false); this.box.visible = this.arrow.visible = false; for (const id of [...this.projs.keys()]) this.endProjectile(id); this.craters.count = this.ci = 0; for (const p of [...this.flashes, ...this.dusts]) p.life = 0; for (const f of this.fires) if (f.life !== Infinity) f.life = 0;
+    for (const t of this.timed) this.drop(t); this.timed = []; this.shells = []; this.planes = []; this.bombs = []; this.laid = []; for (const f of Object.values(this.flocks)) { f.start(); f.done(); } this.tracers = []; this.streaks = []; this.plumes.clear(); this.zones([], false); this.box.visible = this.arrow.visible = false; for (const id of [...this.projs.keys()]) this.endProjectile(id); this.craters.count = this.ci = 0; for (const p of [...this.flashes, ...this.dusts]) p.life = 0; for (const f of this.fires) if (f.life !== Infinity) f.life = 0;
   }
   private drop(t: Timed) { if (t.m) this.scene.remove(t.m); t.free?.(); }
   private add(m: THREE.Object3D | null, life: number, tick: Timed['tick'], free?: () => void) { if (m) this.scene.add(m); this.timed.push({ m, life, max: life, tick, free }); }
@@ -81,7 +98,16 @@ export class Fx {
   dust(p: Vec3, man: boolean) { const life = man ? 0.25 : 0.55; Object.assign(this.dusts[this.di++ % DUSTS], { x: p.x, y: Math.max(this.y(p.x, p.z) + 0.15, p.y), z: p.z, life, max: life, k: man ? 0.4 : 0.7, color: man ? BLOOD : EARTH }); }
   /** a ball of smoke that grows, drifts and fades */
   private cloud(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, grow: number, color: THREE.Color, solid: number, life: number) { this.add(null, life, (u, dt) => { x += vx * dt; y += vy * dt; z += vz * dt; const w = size + grow * u; this.mixed = true; this.smoke.add(x, y, z, w, w, color, solid * (1 - u)); }); }
-  shell(a: Vec2, b: Vec2, T: number, apex: number, own: boolean) { const m = new THREE.Mesh(this.shellGeo, this.shellMat); this.scene.add(m); this.shells.push({ a, b, t: 0, T, apex, own, m }); }
+  /** a mortar shell, or something thrown */
+  shell(a: Vec2, b: Vec2, T: number, apex: number, own: boolean, w: Thrown = 'mortar') { this.shells.push({ a, b, t: 0, T, apex, own, w }); }
+  /** A bomb leaves the plane now, and hits x, z in T seconds. It falls from where that plane is drawn; if we never heard of the plane, from where it must be */
+  bomb(x: number, z: number, dir: number, T: number) {
+    let px = NaN, py = 0, pz = 0, near = STRIKE.len; for (const q of this.planes) { const d = Math.hypot(q.x - x, q.z - z); if (d < near && Math.abs(wrapA(q.dir - dir)) < 0.01) { near = d; px = q.px; py = q.py; pz = q.pz; } }
+    const ty = this.y(x, z), back = PLANE.speed * 0.8 * T; if (Number.isNaN(px)) { px = x - Math.sin(dir) * back; py = ty + PLANE.height; pz = z - Math.cos(dir) * back; }
+    this.bombs.push({ x: px, y: py - 1, z: pz, tx: x, ty, tz: z, t: 0, T: Math.max(0.01, T) });
+  }
+  /** satchel charges on the ground: the ones the server says we can see */
+  satchels(list: { id: number; x: number; z: number; team: Team }[]) { this.laid = list; }
   marker(x: number, z: number, color: number) { const mt = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, toneMapped: false }), m = new THREE.Mesh(this.markGeo, mt); this.lay(m, x, z, 0.15); this.add(m, 0.8, u => { mt.opacity = 1 - u; }, () => mt.dispose()); }
   /** a rocket or tank shell in flight, until the explosion with the same id */
   projectile(id: number, a: Vec3, d: Vec3, v: number) { const m = new THREE.Mesh(this.projGeo, this.shellMat); m.position.set(a.x, a.y, a.z); m.lookAt(a.x + d.x, a.y + d.y, a.z + d.z); this.scene.add(m); this.projs.set(id, { m, d, v, life: 150 / v, puff: 5 / v /* no smoke in the shooter's face */ }); }
@@ -123,13 +149,11 @@ export class Fx {
     [[STRIKE.len / 2 + 11, 0], [STRIKE.len / 2 + 1, 7], [STRIKE.len / 2 + 1, -7]].forEach(([f, s], i) => { const x = at.x + sx * f + cx * s, z = at.z + cx * f - sx * s; p.setXYZ(i, x, this.y(x, z) + 0.4, z); }); p.needsUpdate = true;
   }
   /** a called airstrike: red smoke, the marked strip for those who called it, then the aircraft */
-  strike(x: number, z: number, dir: number, T: number, own: boolean) {
+  strike(x: number, z: number, dir: number, T: number, own: boolean, team: Team = 0) {
     const y = this.y(x, z);
     for (let i = 0; i < 14; i++) this.add(null, T + 1.5, u => { const a = (u * (T + 1.5) * 0.45 + i / 14) % 1, w = 1.2 + a * 4.5; this.signal.add(x + a * 2.2 + Math.sin(i * 9) * 0.5, y + 0.4 + a * 7, z + Math.cos(i * 7) * 0.5 + a, w, w, SIGNAL, 0.85 * (1 - a) * Math.min(1, a * 6)); });
     if (own) { const g = this.box.geometry.clone(), mt = (this.box.material as THREE.MeshBasicMaterial).clone(), m = new THREE.Mesh(g, mt); mt.color.copy(DANGER); m.frustumCulled = false; m.renderOrder = 2; this.strip(m, x, z, dir); this.add(m, T + 1, u => { mt.depthTest = this.fieldView; mt.opacity = 0.2 + 0.15 * Math.sin(u * T * 8); }, () => { g.dispose(); mt.dispose(); }); }
-    const plane = new THREE.Group(), steel = new THREE.MeshLambertMaterial({ color: 0x59635a }), part = (w: number, h: number, d: number, px: number, py: number, pz: number) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), steel); b.position.set(px, py, pz); b.castShadow = true; plane.add(b); };
-    part(1.3, 1.4, 9, 0, 0, 0); part(13, 0.25, 2.2, 0, 0, 1); part(4.6, 0.2, 1.2, 0, 0.3, -4); part(0.2, 1.7, 1.2, 0, 1, -4); part(0.9, 0.7, 1.8, 0, 0.9, 0.8); plane.rotation.y = dir; plane.visible = false;
-    const life = T + 5; this.add(plane, life, u => { const t = u * life - T, s = t * 75; plane.visible = t > -4; plane.position.set(x + Math.sin(dir) * s, y + 30 + Math.max(0, t) * 5, z + Math.cos(dir) * s); }, () => { for (const c of plane.children) (c as THREE.Mesh).geometry.dispose(); steel.dispose(); });
+    this.planes.push({ x, y: y + PLANE.height, z, dir, t: -T, team, px: x, py: y, pz: z });
   }
   /** a wall falls */
   crumble(x: number, z: number) {
@@ -146,6 +170,7 @@ export class Fx {
         if (this.bits.count === DEBRIS) return; const b = this.bit, n = this.bits.count++; b.position.set(px, py, pz); b.rotation.set(turn, turn * 0.7, 0); b.scale.setScalar(size); b.updateMatrix(); this.bits.setMatrixAt(n, b.matrix); this.bits.setColorAt(n, BITS[i % 2]);
       });
     }
+    this.bombs = this.bombs.filter(b => Math.hypot(b.tx - x, b.tz - z) > 0.3 || b.t < b.T * 0.7);
     const c = this.bit, n = this.ci++ % CRATERS; this.lay(c, x, z, 0.08 + n * 0.0004); c.scale.setScalar(k * rnd(0.8, 1.1)); c.updateMatrix(); this.craters.setMatrixAt(n, c.matrix); this.craters.instanceMatrix.needsUpdate = true; this.craters.count = Math.min(CRATERS, this.ci);
   }
   fire(x: number, z: number, life: number, k: number) {
@@ -168,7 +193,17 @@ export class Fx {
     for (const f of this.flashes) if (f.life > 0 && (f.life -= dt) > 0) this.glow.add(f.x, f.y, f.z, f.size, f.size, WHITE, 1);
     for (const d of this.dusts) if (d.life > 0 && (d.life -= dt) > 0) { const k = 1 - d.life / d.max, w = d.k * (0.5 + k * 2); d.y += dt * 0.6; this.haze.add(d.x, d.y, d.z, w, w, d.color, 0.8 * (1 - k)); }
     for (const [id, p] of this.projs) { p.m.position.x += p.d.x * p.v * dt; p.m.position.y += p.d.y * p.v * dt; p.m.position.z += p.d.z * p.v * dt; const { x, y, z } = p.m.position; if ((p.puff -= dt) <= 0) { p.puff = 0.03; this.flash(x, y, z, 0.5, 0.06); this.dust({ x, y, z }, false); } if ((p.life -= dt) <= 0) this.endProjectile(id); }
-    this.shells = this.shells.filter(s => { s.t += dt; const u = s.t / s.T; if (u >= 1) { this.scene.remove(s.m); return false; } s.m.position.set(lerp(s.a.x, s.b.x, u), lerp(this.y(s.a.x, s.a.z), this.y(s.b.x, s.b.z), u) + 1 + 4 * s.apex * u * (1 - u), lerp(s.a.z, s.b.z, u)); s.m.visible = field || s.own || u > 0.7; return true; });
+    const FL = this.flocks; for (const k in FL) FL[k as keyof typeof FL].start(); const big = field ? 1 : 2.2; // seen from high up, small things are drawn larger
+    this.shells = this.shells.filter(s => {
+      s.t += dt; const u = s.t / s.T; if (u >= 1) return false; if (!field && !s.own && u <= 0.7) return true; const ya = this.y(s.a.x, s.a.z) + 1.2, yb = this.y(s.b.x, s.b.z) + 0.1, thrown = s.w !== 'mortar';
+      FL[s.w].add(lerp(s.a.x, s.b.x, u), lerp(ya, yb, u) + 4 * s.apex * u * (1 - u), lerp(s.a.z, s.b.z, u), s.b.x - s.a.x, yb - ya + 4 * s.apex * (1 - 2 * u), s.b.z - s.a.z, big * (thrown ? 1.3 : 1.5), thrown ? s.t * 11 : 0); return true;
+    });
+    this.planes = this.planes.filter(p => {
+      p.t += dt; if (p.t > PLANE.shown) return false; const s = p.t * PLANE.speed - PLANE.behind, sx = Math.sin(p.dir), cx = Math.cos(p.dir), climb = Math.max(0, p.t - 1.2); p.px = p.x + sx * s; p.py = p.y + climb * climb * 3; p.pz = p.z + cx * s;
+      if (p.t > -PLANE.shown) FL.plane.add(p.px, p.py, p.pz, sx * PLANE.speed, climb * 6, cx * PLANE.speed, 1, 0, WING[p.team]); return true;
+    });
+    this.bombs = this.bombs.filter(b => { b.t += dt; if (b.t > b.T + 0.4) return false; const u = Math.min(1, b.t / b.T); FL.bomb.add(lerp(b.x, b.tx, u), lerp(b.y, b.ty, u * u), lerp(b.z, b.tz, u), b.tx - b.x, 2 * u * (b.ty - b.y), b.tz - b.z, field ? 1 : 1.6); return true; }); // it waits for its explosion, a moment at most
+    for (const s of this.laid) FL.satchel.add(s.x, this.y(s.x, s.z) + 0.31 * (field ? 1 : 1.5), s.z, Math.sin(s.id * 2.4), 0, Math.cos(s.id * 2.4), field ? 1 : 1.5); for (const k in FL) FL[k as keyof typeof FL].done();
     this.fires = this.fires.filter(f => {
       f.t += dt; f.life -= dt; if (f.life <= 0) return false;
       const die = Math.min(1, f.life / 8), k = f.k * die, y = this.y(f.x, f.z); this.glow.add(f.x, y + 0.9 * f.k, f.z, (2.2 + Math.sin(f.t * 17) * 0.3 + Math.sin(f.t * 7) * 0.3) * k, (2.8 + Math.sin(f.t * 13) * 0.5) * k, FLAME, 1);

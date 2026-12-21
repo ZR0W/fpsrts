@@ -26,4 +26,4 @@ Cloth that bends, faces and fingers. The joints of the parts show when the camer
 
 ## When to think again
 
-If the game ever wants realistic men, bake a skeleton into a texture rather than using `SkinnedMesh`: it is the only one of the two that keeps a hundred men cheap. It needs its own shader (also for shadows), an artist's model with one set of movements for each weapon, and a few megabytes to load. `man()` in `client/gfx/units.ts` is still the one place where it would go in; what each man is doing is already worked out before anything is drawn.
+If the game ever wants realistic men, bake a skeleton into a texture rather than using `SkinnedMesh`: it is the only one of the two that keeps a hundred men cheap. It needs its own shader (also for shadows), an artist's model with one set of movements for each weapon, and a few megabytes to load. `body()` in `client/gfx/units.ts` is the one place where it would go in; what each man is doing is already worked out before anything is drawn.
