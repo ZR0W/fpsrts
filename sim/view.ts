@@ -86,7 +86,7 @@ function slowInfo(g: Game, p: Player, view: SnapHead['view'], known: Set<number>
       mp: Math.floor(tm.mp), inc: g.income(p.team), queue: [...tm.queue], prod: tm.queue.length ? tm.prodT / TYPES[tm.queue[0]].build : 0,
       tickets: [g.teams[0].tickets, g.teams[1].tickets], strike: Math.ceil(tm.strikeCd), squads: view === 'spec' ? [] : g.squadsOf(p.team).map(q => squadInfo(g, q, known)),
       spots: view === 'spec' ? [] : [...tm.spots.values()].filter(s => g.t < s.until).map(s => ({ id: s.id, x: r1(s.x), z: r1(s.z), c: s.c, what: s.what })),
-      fire: view === 'spec' ? [] : g.confirmed(p.team).map(f => ({ ...f, x: r1(f.x), z: r1(f.z), left: r1(f.left) })), officers: g.hasOfficer(p.team), rally: null,
+      fire: view === 'spec' ? [] : g.confirmed(p.team).map(f => ({ ...f, x: r1(f.x), z: r1(f.z), left: r1(f.left) })), officers: g.hasOfficer(p.team), rally: view === 'cmd' && tm.rally ? { x: r1(tm.rally.x), z: r1(tm.rally.z) } : null,
     },
   };
 }
