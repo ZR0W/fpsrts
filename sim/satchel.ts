@@ -9,7 +9,7 @@ export interface Satchel { id: number; x: number; z: number; team: Team; owner: 
 const TALL = 0.3, NOTICE = 45;
 
 export function detonate(g: Game, p: Player) {
-  const s = g.satchels.find(q => q.owner === p); if (!s) return; g.satchels = g.satchels.filter(q => q !== s);
+  const s = g.satchels.find(q => q.owner === p); if (!s) return; if (p.ent) p.ent.acted = g.t; g.satchels = g.satchels.filter(q => q !== s);
   g.explode(s, s.team, p.ent, { ...WEAP.satchel, radius: WEAP.satchel.radius!, low: true, own: true });
 }
 /** its owner is dead or gone, and so is his charge, without a bang. The wait for the next one starts */
