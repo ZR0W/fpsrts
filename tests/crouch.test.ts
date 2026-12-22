@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { aimDir, BTN, BTN_ALL, eyeHeight, newCtl, stepControl, type Ctl } from '../shared/control.ts';
-import { CROUCH, HQ_GUN, kitOf, PLAYER, STUCK, TOWER, WEAP, type SquadType, type WeaponKey } from '../shared/defs.ts';
+import { CROUCH, HQ_GUN, kitOf, PLAYER, PRONE, RECEIVED, TOWER, WEAP, type SquadType, type WeaponKey } from '../shared/defs.ts';
 import type { MapDef } from '../shared/map.ts';
 import { decodeSnapshot, encodeSnapshot, parseClient } from '../shared/protocol.ts';
 import { applyTuning } from '../shared/tuning.ts';
@@ -33,7 +33,7 @@ test('C goes down and up again: lower eyes, slower, and shift stands you up', ()
   const w = new World(EMPTY), c = newCtl(0, 0, 0), step = (b: number, n = 1, env = {}) => { for (let i = 0; i < n; i++) stepControl(c, { s: 1, b, y: 0, p: 0 }, w, { supp: false, kit: kitOf(null, c.wpn), ...env }); }, pace = (b: number, env = {}) => { const z = c.z; step(b, 60, env); return c.z - z; };
   const up = eyeHeight(c); assert.ok(Math.abs(pace(BTN.FWD) - PLAYER.speed) < 0.01); step(BTN.CROUCH); assert.ok(c.crouch); assert.equal(eyeHeight(c), CROUCH.eye); assert.ok(CROUCH.eye < up); step(0, 30); assert.ok(c.crouch, 'a toggle: no need to hold it');
   assert.ok(Math.abs(pace(BTN.FWD) - PLAYER.speed * CROUCH.speed) < 0.01); step(BTN.BACK | BTN.SPRINT, 5); assert.ok(c.crouch, 'nobody sprints backwards'); step(BTN.SPRINT); assert.ok(c.crouch, 'shift alone does nothing');
-  assert.ok(Math.abs(pace(BTN.FWD, { pin: true }) - PLAYER.speed * STUCK.crawl) < 0.01, 'pinned he is crawling already'); step(BTN.FWD | BTN.SPRINT); assert.ok(!c.crouch); step(BTN.CROUCH); step(BTN.CROUCH); assert.ok(!c.crouch); applyTuning({ 'crouch.eye': 0.7 }); step(BTN.CROUCH); assert.equal(eyeHeight(c), 0.7, 'read afresh each time');
+  assert.ok(Math.abs(pace(BTN.FWD, { pin: true }) - PLAYER.speed * PRONE.speed) < 0.01, 'pinned he is on the ground and crawls'); step(BTN.FWD | BTN.SPRINT); assert.ok(!c.crouch); step(0, 70); assert.equal(c.lie, 0); step(BTN.CROUCH); step(BTN.CROUCH); assert.ok(!c.crouch); applyTuning({ 'crouch.eye': 0.7 }); step(BTN.CROUCH); assert.equal(eyeHeight(c), 0.7, 'read afresh each time');
 });
 test('getting up or down takes a moment before the next shot', () => {
   const w = new World(EMPTY), c = newCtl(0, 0, 0, 'rifle'), kit = kitOf('rifle', 'rifle'), step = (b: number) => stepControl(c, { s: 1, b, y: 0, p: 0 }, w, { supp: false, kit }); step(0);
@@ -92,8 +92,8 @@ test('the computer: from behind, the flank, high ground and a tower he is hit', 
 test('a squad that has him in its sights loses him the moment he ducks', () => {
   const { g, me } = field(); put(me, BEHIND, 0); const q = last(g, 1, 'rifle', -18, 0); harm(g, me.ent!, 6); assert.ok(q.men.some(m => m.tgt === me.ent)); me.cmds.push({ s: seq++, b: BTN.CROUCH, y: 0, p: 0 }); for (const m of q.men) { m.rt = 9; m.cd = 0; } assert.equal(harm(g, me.ent!, 3), 0);
 });
-test('in the open he is only harder to hit', () => {
-  const total = (down: boolean) => { const { g, me } = field(EMPTY); put(me, 0, 0); if (down) duck(g, me); last(g, 1, 'rifle', -20, 0); return harm(g, me.ent!, 240); }, k = total(true) / total(false); assert.ok(Math.abs(k - CROUCH.hit) < 0.12, `${k.toFixed(2)} of the usual`);
+test('in the open he only receives less of the damage', () => {
+  const total = (down: boolean) => { const { g, me } = field(EMPTY); put(me, 0, 0); if (down) duck(g, me); last(g, 1, 'rifle', -20, 0); return harm(g, me.ent!, 240); }, k = total(true) / total(false); assert.ok(Math.abs(k - RECEIVED.crouch / RECEIVED.still) < 0.12, `${k.toFixed(2)} of the usual`);
 });
 test('mortar crews and the HQ guns lose him too', () => {
   const { g, me } = field(); put(me, BEHIND, 0); duck(g, me); last(g, 1, 'mortar', -35, 0); last(g, 1, 'rifle', -20, 0); go(g, 1); g.events = []; go(g, 15); assert.ok(!g.events.some(e => e.e === 'shell')); press(g, me, BTN.CROUCH); go(g, 15); assert.ok(g.events.some(e => e.e === 'shell'));

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { afterShot, BTN, newCtl, stepControl, type Cmd, type Ctl } from '../shared/control.ts';
-import { HMG, kitOf, LEAD, OFFICER, PINNED, PLAYER, SATCHEL, SQUAD, SQUAD_KEYS, STUCK, SUPPLY, TYPES, WEAP, wrapA, type SquadType, type Team } from '../shared/defs.ts';
+import { RECEIVED, HMG, kitOf, LEAD, OFFICER, PINNED, PLAYER, SATCHEL, SQUAD, SQUAD_KEYS, STUCK, SUPPLY, TYPES, WEAP, wrapA, type SquadType, type Team } from '../shared/defs.ts';
 import { gunArc } from '../shared/lead.ts';
 import type { MapDef } from '../shared/map.ts';
 import { decodeSnapshot, encodeSnapshot } from '../shared/protocol.ts';
@@ -39,7 +39,7 @@ test('he joins as one more man, where he stands, with his own health, and takes 
   }
 });
 test('hits do him the harm they do an officer, not a man of that squad', () => {
-  applyTuning({ 'units.sniper.takes.bullet': 0.5 }); const { g, me } = field(), q = squad(g, 'sniper'); join(g, me, q); const was = me.ent!.hp, esc = q.men[0], h = esc.hp; g.damage(me.ent!, 40, null); g.damage(esc, 40, null); near(was - me.ent!.hp, 40, 0.01); near(h - esc.hp, 20, 0.01);
+  applyTuning({ 'units.sniper.takes.bullet': 0.5 }); const { g, me } = field(), q = squad(g, 'sniper'); join(g, me, q); const was = me.ent!.hp, esc = q.men[0], h = esc.hp; me.ent!.moving = esc.moving = false; g.damage(me.ent!, 40, null); g.damage(esc, 40, null); near(was - me.ent!.hp, 40 * RECEIVED.still, 0.01); near(h - esc.hp, 20 * RECEIVED.still, 0.01);
   applyTuning({ 'units.sniper.hp': 150 }); g.retuned(); assert.equal(me.ent!.maxhp, OFFICER.hp); assert.equal(esc.maxhp, 150);
 });
 test('the gun he takes over is as its crew left it, and the crew gets it back as he leaves it', () => {

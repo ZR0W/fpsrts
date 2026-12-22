@@ -1,7 +1,7 @@
 // The three kinds of damage: any weapon may do any mix of them, and what is hit directly feels more than what stands near.
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { COMBAT, COVER, DAMAGE_KINDS, DUMP, hurt, HQ_GUN, OFFICER, PINNED, SQUAD_KEYS, STRIKE, TOWER, TYPES, WALLS, WEAP, WEAPON_KEYS, type Damage, type DamageKind, type SquadType, type WeaponKey } from '../shared/defs.ts';
+import { COMBAT, COVER, DAMAGE_KINDS, DUMP, hurt, HQ_GUN, OFFICER, RECEIVED, SQUAD_KEYS, STRIKE, TOWER, TYPES, WALLS, WEAP, WEAPON_KEYS, type Damage, type DamageKind, type SquadType, type WeaponKey } from '../shared/defs.ts';
 import type { MapDef } from '../shared/map.ts';
 import { parseClient } from '../shared/protocol.ts';
 import { applyTuning, FIELDS, readStat, type Tuning } from '../shared/tuning.ts';
@@ -43,20 +43,20 @@ test('a tank shell: all of it for what it hits, the explosion for those around i
 });
 test('cover, retreat and suppression each touch their own part of a mix', () => {
   mix('cannon', { bullet: 10, explosion: 100, piercing: 1 }); const g = make(), m = tough(one(g, 1, 'rifle', 0)), q = m.sq!, hit = () => { m.hp = m.maxhp; inside(g).explode({ x: 0, y: 1, z: 0 }, 0, null, WEAP.cannon, undefined, m); return lost(m); };
-  near(hit(), 111); q.supp = 2; near(hit(), 10 * PINNED.dmg + 101, 'lying down helps against the bullets'); q.order.k = 'retreat'; near(hit(), 111 * COMBAT.retreatDmg, 'half of everything'); q.order.k = 'idle'; q.supp = 0;
-  one(g, 1, 'jeep', 2); g.step(DT); q.supp = 0; near(hit(), 11 + 100 * COVER.blast, 'cover helps against the blast');
+  near(hit(), 10 * RECEIVED.still + 101); q.supp = 2; near(hit(), 10 * RECEIVED.prone + 101, 'lying down helps against the bullets'); q.order.k = 'retreat'; near(hit(), 10 * RECEIVED.retreat + 101 * COMBAT.retreatDmg, 'half of the rest'); q.order.k = 'idle'; q.supp = 0;
+  one(g, 1, 'jeep', 2); g.step(DT); q.supp = 0; near(hit(), 10 * RECEIVED.still * RECEIVED.wall + 1 + 100 * COVER.blast, 'cover helps against bullets and the blast, not the rocket');
 });
 test('a rifle with an explosion: it goes off where the bullet lands, for a player and for the computer', () => {
-  mix('rifle', { explosion: 50 }, { 'weapons.rifle.acc': 1, 'weapons.rifle.accFar': 1, 'combat.vary': 0 });
-  const g = make(), a = one(g, 0, 'rifle', -20), b = tough(one(g, 1, 'rifle', 0)), c = tough(one(g, 1, 'rifle', 0, 1)); inside(g).aiFire(a, b); near(lost(b), 90); near(lost(c), 50 * (1 - 0.8 / 2.5), 'the man beside him');
+  mix('rifle', { explosion: 50 }, { 'weapons.rifle.acc': 1, 'weapons.rifle.accFar': 1, 'combat.vary': 0, 'combat.most': 1 });
+  const g = make(), a = one(g, 0, 'rifle', -20), b = tough(one(g, 1, 'rifle', 0)), c = tough(one(g, 1, 'rifle', 0, 1)); inside(g).aiFire(a, b); near(lost(b), 40 * RECEIVED.still + 50); near(lost(c), 50 * (1 - 0.8 / 2.5), 'the man beside him');
   applyTuning({ 'weapons.rifle.dmg.explosion': 50, 'weapons.rifle.acc': 0 }); b.hp = b.maxhp; for (let i = 0; i < 20; i++) inside(g).aiFire(a, b); assert.ok(lost(b) > 20 * 50 * 0.3 && lost(b) < 20 * 50, 'near misses count now');
-  mix('rifle', { explosion: 50 }, { 'weapons.rifle.radius': 0 }); b.hp = b.maxhp; c.hp = c.maxhp; b.sq!.supp = 0; WEAP.rifle.acc = 5; inside(g).aiFire(a, b); assert.ok(lost(b) > 80); assert.equal(lost(c), 0, 'radius 0: only what it hits'); assert.ok(Number.isFinite(b.hp));
+  mix('rifle', { explosion: 50 }, { 'weapons.rifle.radius': 0, 'weapons.rifle.accFar': 1, 'combat.most': 1 }); b.hp = b.maxhp; c.hp = c.maxhp; b.sq!.supp = 0; WEAP.rifle.acc = 5; inside(g).aiFire(a, b); assert.ok(lost(b) > 69); assert.equal(lost(c), 0, 'radius 0: only what it hits'); assert.ok(Number.isFinite(b.hp));
   // a player, at a wall with somebody just in front of it
   mix('smg', { explosion: 40 }, { 'weapons.smg.spread': 0 }); const h = make({ ...EMPTY, buildings: [[0, 0, 1.2, 20, 1.15]] }, [{ id: 1, name: 'A', team: 0, role: 'officer', color: 1 }]), p = h.players.get(1)!, o = h.world.obs.find(w => w.low && w.z0 <= 0.2 && w.z1 > 0.2)!, foe = tough(one(h, 1, 'rifle', -1.4, 1.2));
   Object.assign(p.ent!, { x: -12, z: 0.2 }); Object.assign(p.c, { x: -12, z: 0.2, yaw: Math.PI / 2, wpn: 'smg' }); p.cmds.push({ s: 1, b: 16 | 256 | 64, y: Math.PI / 2, p: -0.07 }); (h as unknown as { playerFire(q: object): void }).playerFire(Object.assign(p, { c: { ...p.c, pitch: -0.07 } })); assert.ok(lost(foe) > 5, 'whoever stands by the wall'); assert.ok(o.hp < o.max, 'and it wears the wall');
 });
 test('a mortar shell with a bullet and an anti-armor part hits who it falls on, and vehicles within its reach', () => {
-  mix('mortar', { bullet: 200, piercing: 300 }, { 'weapons.mortar.reach': 1 }); const g = make(), on = tough(one(g, 1, 'rifle', 0.3)), by = tough(one(g, 1, 'rifle', 0, 1)); inside(g).explode({ x: 0, z: 0 }, 0, null, WEAP.mortar); near(lost(on), 500 + 95 * (1 - 0.8 * 0.3 / 5.5)); near(lost(by), 95 * (1 - 0.8 / 5.5));
+  mix('mortar', { bullet: 200, piercing: 300 }, { 'weapons.mortar.reach': 1 }); const g = make(), on = tough(one(g, 1, 'rifle', 0.3)), by = tough(one(g, 1, 'rifle', 0, 1)); inside(g).explode({ x: 0, z: 0 }, 0, null, WEAP.mortar); near(lost(on), 200 * RECEIVED.still + 300 + 95 * (1 - 0.8 * 0.3 / 5.5)); near(lost(by), 95 * (1 - 0.8 / 5.5));
   const t = tough(one(g, 1, 'tank', 0, 30)), r = TYPES.tank.drive!.hitR, at = (d: number) => { t.hp = t.maxhp; inside(g).explode({ x: r + d, z: 30 }, 0, null, WEAP.mortar); return lost(t); }; assert.ok(at(0.95) > 300); assert.ok(at(1.05) < 10);
 });
 test('satchel charges and bombs kill armor within reach of its hull, not beyond', () => {

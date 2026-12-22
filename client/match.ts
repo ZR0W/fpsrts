@@ -102,7 +102,7 @@ export class Match {
   /** What our side can see, worked out as the server does it: hills, houses and tall grass block the view. Men standing together share one lookout. */
   private fog(dt: number) {
     if ((this.fogT -= dt) > 0) return; this.fogT = 0.15; if (this.view !== 'cmd' || this.slow?.reveal) { this.stage.scenery.setFog(null); return; }
-    const h = this.world.map.hq[this.team], N = 72, at: { x: number; z: number; far: number; up: number }[] = []; for (const e of this.ents) if (e.alive && e.team === this.team) { const far = sightOf(e.w), up = e.crouch ? CROUCH.eye : 1.6; if (!at.some(a => a.far >= far && a.up >= up && Math.abs(a.x - e.x) + Math.abs(a.z - e.z) < 3)) at.push({ x: e.x, z: e.z, far, up }); }
+    const h = this.world.map.hq[this.team], N = 72, at: { x: number; z: number; far: number; up: number }[] = []; for (const e of this.ents) if (e.alive && e.team === this.team) { const far = sightOf(e.w), up = e.crouch || (e.prone && e.player) ? CROUCH.eye : 1.6; if (!at.some(a => a.far >= far && a.up >= up && Math.abs(a.x - e.x) + Math.abs(a.z - e.z) < 3)) at.push({ x: e.x, z: e.z, far, up }); }
     this.stage.scenery.setFog([{ x: h.x, z: h.z, r: Array(N).fill(h.r) }, ...at.map(({ x, z, far, up }) => ({ x, z, r: Array.from({ length: N }, (_, i) => this.world.reach(x, z, Math.sin(i / N * TAU), Math.cos(i / N * TAU), far, up)) }))]);
   }
   private frame = (now: number) => {

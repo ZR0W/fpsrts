@@ -4,7 +4,7 @@ import {
   ECONOMY, CAP_R, clamp, COLORS, confirms, dd2, DIFFICULTY, FIRE, FOLLOW_R, HMG, JOIN_RANGE, kitOf, lerp, MAX_QUEUE, PINNED, mulberry, OFFICER, other, PING_TIME, SPOT_RANGE,
   SQUAD, REPAIR, sightOf, SMOKE, STRIKE, STUCK, SUPPLY, TAU, turn, TYPES, unitName, COVER, vehicleOf, WADE, WEAP, whyNoFire, wrapA, AI_STYLES, type AiStyle, type StyleChoice,
   type Difficulty, type PingKind, type Rng, type SquadType, type Team, type WeaponKey, COMBAT, HQ_GUN, type Damage, type WeaponDef,
-  hurt, parts, share, DUMP, MORTAR, MORTAR_PIT, PIECES, TOWER, CROUCH,
+  hurt, parts, share, DUMP, MORTAR, MORTAR_PIT, PIECES, TOWER,
 } from '../shared/defs.ts';
 import { afterShot, aimDir, BTN, eyeHeight, mortarAim, newCtl, spreadOf, stepControl, type Cmd, type Ctl } from '../shared/control.ts';
 import { mortarShot, thrownShot, type Shot } from '../shared/flight.ts';
@@ -12,9 +12,11 @@ import { favor, ranged, scatterAt, type Ranged } from './mortar.ts';
 import { LEAD_NOTE } from '../shared/lead.ts';
 import type { Probe } from '../shared/probe.ts';
 import type { GameEvent, Target } from '../shared/protocol.ts';
+import { onFeet } from '../shared/stance.ts';
 import { DECK, rayPost, World, type Obstacle, type Piece, type Vec2, type Vec3 } from '../shared/world.ts';
 import { commanderAI, depth, type Brain } from './ai.ts';
-import { behindWall, crouches, ducked, sightTo, tall } from './crouch.ts';
+import { behindWall, ducked, sightTo } from './crouch.ts';
+import { heightOf, lowBody, rayMan, received, type Pose } from './stance.ts';
 import { fought, medics, rest } from './medic.ts';
 import { playerHit, shakenAim, soldiersOf, steady, stepIn, stepOut } from './lead.ts';
 import { detonate, loseSatchel, type Satchel } from './satchel.ts';
@@ -80,7 +82,7 @@ export class Game {
   private vehicles: Soldier[] = [];
   /** the supply truck, if the map has one. t: seconds until the next. post: the point it is driving to */ supply: { t: number; sq: Squad | null; post: number; think: number; manT: number } = { t: SUPPLY.first, sq: null, post: -1, think: 0, manT: 0 };
   /** for each of the map's set pieces: who mans it, and which sides know where it is */ pieces: { sqs: Squad[]; seen: [boolean, boolean] }[] = [];
-  private history: { t: number; pos: Map<number, Vec2 & { low: boolean }> }[] = [];
+  private history: { t: number; pos: Map<number, Pose> }[] = [];
   /** cheats: a side that sees everything, and a computer commander that does nothing */ reveal: [boolean, boolean] = [false, false]; freezeAI = false;
 
   /** measures each part of step() for the performance log; null: nothing is measured */ probe: Probe | null = null;
@@ -295,11 +297,11 @@ export class Game {
   // ---------- combat ----------
   /** the share of each kind of damage that gets through to this soldier or vehicle */
   private takes(t: Soldier) { return (t.sq && !t.officer ? TYPES[t.sq.type] : OFFICER).takes; }
-  /** hurts one soldier or vehicle. A plain number is bullet damage */
-  damage(t: Soldier, by: Damage | number, src: Soldier | null, from: Vec2 = src ?? t) {
+  /** Hurts one soldier or vehicle. A plain number is bullet damage. `from`: where it came from, `up`: how far above the ground there. How he stands and what covers him counts for bullets only: see received() */
+  damage(t: Soldier, by: Damage | number, src: Soldier | null, from: Vec2 = src ?? t, up = src?.vehicle ? 2 : 1.3) {
     if (!t.alive || this.over !== null) return;
     if (typeof by === 'number') by = { bullet: by, explosion: 0, piercing: 0 };
-    const dmg = hurt(by, this.takes(t), this.pinned(t) && !this.world.wading(t.x, t.z) ? PINNED.dmg : 1) * (t.sq?.order.k === 'retreat' ? COMBAT.retreatDmg : 1); // pinned() leaves out men who retreat
+    const dmg = hurt(by, this.takes(t), by.bullet > 0 ? received(this, t, from, up) : 1, t.sq?.order.k === 'retreat' ? COMBAT.retreatDmg : 1);
     t.lastCombat = this.t; t.hp -= dmg;
     if (t.ctl) this.events.push({ e: 'hurt', player: t.ctl.id, d: dmg / 60, x: from.x, z: from.z });
     const killed = t.hp <= 0;
@@ -314,7 +316,7 @@ export class Game {
     if (s.w === 'truck') { const t = other(s.team); this.teams[t].mp = Math.min(ECONOMY.most, this.teams[t].mp + SUPPLY.loot); this.say(`Enemy supply truck destroyed: +${SUPPLY.loot} manpower`, { team: t }); this.say('Our supply truck has been destroyed', { team: s.team }); }
     const owner = [...this.players.values()].find(p => p.ent === s);
     if (owner) {
-      owner.dead = true; owner.respawn = OFFICER.respawn; owner.deaths++; owner.epoch++; owner.c.crouch = false; loseSatchel(this, owner);
+      owner.dead = true; owner.respawn = OFFICER.respawn; owner.deaths++; owner.epoch++; onFeet(owner.c); loseSatchel(this, owner);
       this.releaseSquad(owner); s.ctl = null; owner.ent = owner.officer;
     }
     const sq = s.sq; if (!sq) return;
@@ -370,29 +372,27 @@ export class Game {
     const w = WEAP[s.w], d = Math.hypot(t.x - s.x, t.z - s.z), gs = this.world.stand(s.x, s.z), gt = this.world.stand(t.x, t.z);
     if (w.speed) { // aim where a vehicle will be; at a man's feet, where a blast gets him even if it misses, or at the middle of him if only a direct hit counts
       const was = this.past(t, this.t - 0.3), lead = d / w.speed / 0.3, e = (w.miss! + d * w.missPer!) * (this.pinned(s) ? PINNED.wild : 1), y = s.vehicle ? 1.95 : 1.3;
-      const to = { x: t.x + (t.x - was.x) * lead + this.rnd(-e, e), y: gt + (t.vehicle ? 1 : w.dmg.explosion > 0 ? 0.2 : tall(crouches(t)) / 2), z: t.z + (t.z - was.z) * lead + this.rnd(-e, e) };
+      const to = { x: t.x + (t.x - was.x) * lead + this.rnd(-e, e), y: gt + (t.vehicle ? 1 : w.dmg.explosion > 0 ? 0.2 : heightOf(lowBody(this.world, t)) / 2), z: t.z + (t.z - was.z) * lead + this.rnd(-e, e) };
       this.launch(s, { x: s.x, y: gs + y, z: s.z }, to, s.w); s.lastCombat = this.t; s.cd = 1 / w.rof; if (--s.ammo <= 0) s.rel = w.reload * this.rnd(1, 1.25); return;
     }
-    let p = w.acc * (1 - (1 - w.accFar!) * d / w.range);
-    if (t.vehicle) p *= COMBAT.atVehicle; else { const c = this.cover(t.x, t.z, t.team); if (c) p *= c === 'house' ? COVER.houseHit : COVER.hit; }
+    let p = Math.min(COMBAT.most, w.acc) * (1 - (1 - w.accFar!) * d / w.range); // what the target does changes the damage, not this: see damage()
+    if (t.vehicle) p *= COMBAT.atVehicle; if (t.ctl) p *= playerHit(t);
     if (s.vehicle && s.moving) p *= COMBAT.fromMovingVehicle; if (this.onTower(s)) p *= TOWER.aim;
-    if (t.moving) p *= COMBAT.atMoving;
     if (s.sq && s.sq.supp > PINNED.at) p *= shakenAim(s.sq);
-    if (t.ctl) p *= playerHit(t) * (crouches(t) ? CROUCH.hit : 1); if (this.world.wading(t.x, t.z)) p *= WADE.hit; else if (this.pinned(t)) p *= PINNED.hit;
-    const hit = this.rng() < p, off = () => (hit ? 0 : this.rnd(-1.2, 1.2));
-    const fy = s.vehicle ? s.tyaw : s.yaw, reach = s.vehicle ? 1 : 0.85, back = s.vehicle ? 0.9 : 0;
-    const a: Vec3 = { x: s.x + Math.sin(fy) * reach - Math.sin(s.yaw) * back, y: gs + (s.vehicle ? 2 : s.w === 'hmg' ? 1.15 : 1.27), z: s.z + Math.cos(fy) * reach - Math.cos(s.yaw) * back };
-    const b: Vec3 = { x: t.x + off(), y: gt + (hit ? (crouches(t) ? CROUCH.height - 0.2 : 1.1) : this.rnd(0, 1.2)), z: t.z + off() };
+    const low = lowBody(this.world, t), hit = this.rng() < Math.min(COMBAT.most, p), off = () => (hit ? 0 : this.rnd(-1.2, 1.2));
+    const lies = lowBody(this.world, s) === 2, fy = s.vehicle ? s.tyaw : s.yaw, reach = s.vehicle ? 1 : 0.85, back = s.vehicle ? 0.9 : 0;
+    const a: Vec3 = { x: s.x + Math.sin(fy) * reach - Math.sin(s.yaw) * back, y: gs + (s.vehicle ? 2 : lies ? 0.4 : s.w === 'hmg' ? 1.15 : 1.27), z: s.z + Math.cos(fy) * reach - Math.cos(s.yaw) * back };
+    const b: Vec3 = { x: t.x + off(), y: gt + (hit ? (low ? heightOf(low) - 0.2 : 1.1) : this.rnd(0, 1.2)), z: t.z + off() };
     this.events.push({ e: 'shot', src: s.id, a, b, team: s.team, big: s.vehicle || s.w === 'hmg', hit, dust: this.rng() < 0.6 });
     s.lastCombat = this.t; s.cd = 1 / w.rof * this.rnd(0.85, 1.3); if (--s.ammo <= 0) s.rel = w.reload;
     this.impact(w, b, s.team, s, hit ? t : null, null, hit ? falloff(w, d) * this.rnd(1 - COMBAT.vary, 1 + COMBAT.vary) : 1);
     if (s.w === 'hmg') this.spray(s.team, t, t.sq, w.supp); else this.rattle(w, t.sq, w.supp);
   }
   /** A bullet ends here, in a man or vehicle (`hit`), in a wall, or in neither. `k`: what distance and luck leave of the direct hit. If it carries an explosion, that goes off */
-  private impact(w: WeaponDef | typeof HQ_GUN, at: Vec3, team: Team, src: Soldier | null, hit: Soldier | null, wall: Obstacle | null, k = 1) {
+  private impact(w: WeaponDef | typeof HQ_GUN, at: Vec3, team: Team, src: Soldier | null, hit: Soldier | null, wall: Obstacle | null, k = 1, from?: Vec2, up?: number) {
     const dmg = parts(w.dmg, k, 1);
     if (dmg.explosion > 0) this.explode(at, team, src, { dmg, radius: w.radius, edge: w.edge, low: true }, undefined, hit, wall);
-    else if (hit) this.damage(hit, dmg, src); else if (wall && this.world.wear(wall, dmg)) this.fell(wall, src);
+    else if (hit) this.damage(hit, dmg, src, from, up); else if (wall && this.world.wear(wall, dmg)) this.fell(wall, src);
   }
   private fireShell(src: Soldier, s: Shot, w: Shell['w'] = 'mortar') {
     this.shells.push({ ...s.b, t: 0, T: s.T, team: src.team, src, w }); this.events.push({ e: 'shell', w, src: src.id, team: src.team, ...s });
@@ -405,7 +405,7 @@ export class Game {
   private flyProjectile(q: Projectile, dt: number) {
     const go = Math.min(q.left, WEAP[q.w].speed! * dt), wall = this.world.rayHit(q.p, q.d, go); let best = wall.t, direct: Soldier | null = null;
     for (const s of this.soldiers) {
-      if (!s.alive || s.inactive || s.team === q.team) continue; const V = vehicleOf(s.w), t = rayPost(q.p, q.d, s.x, s.z, V?.hitR ?? 0.4, V?.h ?? tall(crouches(s)), this.world.stand(s.x, s.z)); if (t >= 0 && t < best) { best = t; direct = s; }
+      if (!s.alive || s.inactive || s.team === q.team) continue; const V = vehicleOf(s.w), t = V ? rayPost(q.p, q.d, s.x, s.z, V.hitR, V.h, this.world.stand(s.x, s.z)) : rayMan(this.world, q.p, q.d, { x: s.x, z: s.z, yaw: s.yaw, low: lowBody(this.world, s) }, 0.4); if (t >= 0 && t < best) { best = t; direct = s; }
     }
     const end = direct !== null || best < go || q.left <= go, at = Math.max(0, end && !direct ? best - 0.3 : best); // go off just in front of a wall, not inside it
     q.p.x += q.d.x * at; q.p.y += q.d.y * at; q.p.z += q.d.z * at; q.left -= go;
@@ -422,19 +422,19 @@ export class Game {
       const hit = s === direct || (landed && solid && Math.hypot(Math.max(0, far - (vehicleOf(s.w)?.hitR ?? 0.4)), gap) <= (s.vehicle ? w.reach! : 0)), blast = D.explosion > 0 && (s === direct || d < R); if (!hit && !blast) continue;
       if ((w.speed || w.low) && s !== direct && (!this.world.los(x, z, s.x, s.z, 1, 1) || behindWall(this.world, x, z, Math.max(0.3, up), s))) continue; // a wall shields those behind it
       let k = !blast ? 0 : s === direct ? 1 : 1 - (1 - (w.edge ?? 0)) * d / R; if (k && !s.vehicle) { const c = this.cover(s.x, s.z, s.team); if (c) k *= c === 'house' ? COVER.houseBlast : COVER.blast; }
-      const T = this.takes(s); this.suppress(s.sq, Math.min(1, Math.max(blast ? T.explosion : 0, hit && D.bullet > 0 ? T.bullet : 0, hit && D.piercing > 0 ? T.piercing : 0))); this.damage(s, parts(D, hit ? 1 : 0, k), src?.team === s.team ? null : src, at);
+      const T = this.takes(s); this.suppress(s.sq, Math.min(1, Math.max(blast ? T.explosion : 0, hit && D.bullet > 0 ? T.bullet : 0, hit && D.piercing > 0 ? T.piercing : 0))); this.damage(s, parts(D, hit ? 1 : 0, k), src?.team === s.team ? null : src, at, Math.max(0.3, up));
     }
     if (this.over === null) for (const o of this.world.blast(x, z, R, D, wall, landed)) this.fell(o, src);
   }
 
   // ---------- a human pulling the trigger ----------
-  /** where a soldier was at an earlier moment, so players hit what they saw on their own screen. low: he was crouching */
-  private past(s: Soldier, t: number): Vec2 & { low: boolean } {
-    const now = { x: s.x, z: s.z, low: crouches(s) };
+  /** where a soldier was at an earlier moment, and how he held himself, so players hit what they saw on their own screen */
+  private past(s: Soldier, t: number): Pose {
+    const now = { x: s.x, z: s.z, yaw: s.yaw, low: lowBody(this.world, s) };
     const H = this.history;
     for (let i = H.length - 1; i > 0; i--) if (H[i - 1].t <= t && t <= H[i].t) {
       const a = H[i - 1].pos.get(s.id), b = H[i].pos.get(s.id); if (!a || !b) return now;
-      const u = (t - H[i - 1].t) / (H[i].t - H[i - 1].t || 1); return { x: lerp(a.x, b.x, u), z: lerp(a.z, b.z, u), low: a.low };
+      const u = (t - H[i - 1].t) / (H[i].t - H[i - 1].t || 1); return { x: lerp(a.x, b.x, u), z: lerp(a.z, b.z, u), yaw: a.yaw, low: a.low };
     }
     return now;
   }
@@ -451,7 +451,7 @@ export class Game {
     const when = clamp(p.viewTime, this.t - 0.4, this.t);
     for (const s of this.soldiers) {
       if (!s.alive || s.inactive || s.team === e.team) continue;
-      const q = this.past(s, when), V = vehicleOf(s.w), t = rayPost(o, d, q.x, q.z, V?.hitR ?? (this.world.wading(q.x, q.z) ? WADE.body : 0.38), V?.h ?? tall(q.low), this.world.stand(q.x, q.z)); if (t < 0 || t >= best) continue;
+      const q = this.past(s, when), V = vehicleOf(s.w), t = V ? rayPost(o, d, q.x, q.z, V.hitR, V.h, this.world.stand(q.x, q.z)) : rayMan(this.world, o, d, q, this.world.wading(q.x, q.z) ? WADE.body : 0.38); if (t < 0 || t >= best) continue;
       best = t; hit = s;
     }
     const b: Vec3 = { x: o.x + d.x * best, y: o.y + d.y * best, z: o.z + d.z * best };
@@ -655,7 +655,7 @@ export class Game {
       if (!best) continue;
       const hit = this.rng() < HQ_GUN.acc; tm.hqCd = HQ_GUN.gap;
       this.events.push({ e: 'shot', src: 0, a: { x: this.hqX(t, -5), y: this.world.ground(this.hqX(t, -5), h.z) + 6, z: h.z }, b: { x: best.x + (hit ? 0 : this.rnd(-1, 1)), y: this.world.ground(best.x, best.z) + 1.1, z: best.z }, team: t, big: true, hit, dust: !hit });
-      this.impact(HQ_GUN, { x: best.x, y: this.world.stand(best.x, best.z) + 1.1, z: best.z }, t, null, hit ? best : null, null);
+      this.impact(HQ_GUN, { x: best.x, y: this.world.stand(best.x, best.z) + 1.1, z: best.z }, t, null, hit ? best : null, null, 1, { x: this.hqX(t, -5), z: h.z }, 6);
     }
     const d = this.vps(0) - this.vps(1); if (d) this.teams[d > 0 ? 1 : 0].tickets -= Math.abs(d) * 0.5 * dt;
     for (const t of BOTH) if (this.teams[t].tickets <= 0 && this.over === null) { this.teams[t].tickets = 0; this.over = other(t); }
@@ -766,7 +766,7 @@ export class Game {
     P?.lap('ai');
     const officers = new Set([...this.players.values()].map(p => p.officer));
     this.soldiers = this.soldiers.filter(s => s.alive || (s.deadT += dt) < 20 || officers.has(s));
-    this.history.push({ t: this.t, pos: new Map(this.soldiers.map(s => [s.id, { x: s.x, z: s.z, low: crouches(s) }])) }); if (this.history.length > 20) this.history.shift();
+    this.history.push({ t: this.t, pos: new Map(this.soldiers.map(s => [s.id, { x: s.x, z: s.z, yaw: s.yaw, low: lowBody(this.world, s) }])) }); if (this.history.length > 20) this.history.shift();
     P?.lap('cleanup');
   }
 }

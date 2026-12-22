@@ -1,7 +1,8 @@
 // The officer's first-person view. Your own movement runs here immediately, using the same code as the server; each
 // snapshot then replaces it with the server's version plus whatever you've done since, so the two can't drift apart.
-import { CAP_R, clamp, COLORS, compass, CROUCH, GRENADE, isThrown, kitOf, PIECES, PINGS, lerp, OFFICER, SATCHEL, SMOKE, SPOT_RANGE, TAU, TYPES, unitName, vehicleOf, WEAP, wrapA, type PingKind, type WeaponKey } from '../shared/defs.ts';
+import { CAP_R, clamp, COLORS, compass, CROUCH, GRENADE, isThrown, kitOf, PIECES, PINGS, PRONE, lerp, OFFICER, SATCHEL, SMOKE, SPOT_RANGE, TAU, TYPES, unitName, vehicleOf, WEAP, wrapA, type PingKind, type WeaponKey } from '../shared/defs.ts';
 import { afterShot, aimDir, BTN, CMD_DT, drivePace, eyeHeight, mortarAim, spreadOf, stepControl, type Cmd, type Ctl } from '../shared/control.ts';
+import { lowOf, shifting } from '../shared/stance.ts';
 import type { SelfInfo } from '../shared/protocol.ts';
 import { rayPost } from '../shared/world.ts';
 import { snd } from './audio.ts';
@@ -45,7 +46,7 @@ export class Field {
   exit() { this.unlock(); this.release(); show('mapov', false); }
   release() { this.fire = this.aim = false; }
   reset() { this.seq = 0; this.pending = []; this.unsent = []; this.ep = -1; }
-  key(code: string) { const e: Record<string, number> = { KeyE: BTN.USE, KeyR: BTN.RELOAD, KeyQ: BTN.SWITCH, Digit1: BTN.SLOT1, Digit2: BTN.SLOT2, Digit3: BTN.SLOT3, Digit4: BTN.SLOT4, Digit5: BTN.SLOT5, KeyC: BTN.CROUCH }; if (e[code]) this.edges |= e[code]; }
+  key(code: string) { const e: Record<string, number> = { KeyE: BTN.USE, KeyR: BTN.RELOAD, KeyQ: BTN.SWITCH, Digit1: BTN.SLOT1, Digit2: BTN.SLOT2, Digit3: BTN.SLOT3, Digit4: BTN.SLOT4, Digit5: BTN.SLOT5, KeyC: BTN.CROUCH, KeyZ: BTN.PRONE }; if (e[code]) this.edges |= e[code]; }
 
   // ---------- server corrections ----------
   correct(me: SelfInfo) {
@@ -83,7 +84,7 @@ export class Field {
   hud() {
     const c = this.c, me = this.me; if (!c || !me) return; const w = WEAP[c.wpn], sq = me.sq; show('dead', me.dead); if (me.dead) text('dead', `You were killed\nA new officer arrives at HQ in ${Math.ceil(me.wait)}…`);
     text('role', c.drive ? (c.wpn === 'cannon' ? 'Tank · you drive and fire the gun' : 'Jeep · you drive, the gunner shoots') : sq ? `${TYPES[sq.type].name} · you and ${sq.n} ${sq.n === 1 ? 'man' : 'men'}${sq.lead ? ' · you lead' : ''}` : 'Officer (no squad)'); text('hpname', c.drive ? 'Health of the vehicle' : `Your own health: ${Math.ceil(me.hp * OFFICER.hp)} of ${OFFICER.hp}`); $('hp').style.width = `${me.hp * 100}%`; $('hp').style.background = hpColor(me.hp);
-    text('tags', [me.rep && 'Repairing', me.pin ? 'PINNED' : me.supp && 'SUPPRESSED', c.crouch && !me.dead && 'Crouching', me.fast && 'SUPPLIED: faster fire', me.heal && 'HEALING', me.hq && 'In HQ zone'].filter(Boolean).join(' · '));
+    text('tags', [me.rep && 'Repairing', me.pin ? 'PINNED' : me.supp && 'SUPPRESSED', !me.dead && (shifting(c) ? (c.prone ? 'Getting down…' : 'Getting up…') : ['', 'Crouching', 'Prone'][lowOf(c)]), me.fast && 'SUPPLIED: faster fire', me.heal && 'HEALING', me.hq && 'In HQ zone'].filter(Boolean).join(' · '));
     const jeep = c.wpn === 'jeepmg'; text('wname', jeep ? 'Jeep — driving' : w.name); text('ammo', c.wpn === 'binoc' ? `${this.magnify.toFixed(1)}×` : jeep ? `${Math.round(Math.abs(drivePace(c, this.m.world)) * 3.6)} km/h` : c.wpn === 'satchel' ? (c.laid ? 'Planted' : c.satch > 0 ? 'None left' : '1 / 1') : c.rel > 0 ? 'Reloading…' : `${c.ammo[c.wpn]} / ${w.mag}`);
     text('wsub', c.wpn === 'cannon' ? `${Math.round(Math.abs(drivePace(c, this.m.world)) * 3.6)} km/h · W/S drive · A/D turn · the circle shows where the gun points` : c.wpn === 'binoc' ? 'Click: red ping · right-click: green ping · wheel zooms' : c.wpn === 'grenade' ? (c.ammo.grenade < w.mag ? `Next one in ${Math.ceil(GRENADE.again - c.nade)} s` : 'Click to throw · look up to throw further') : c.wpn === 'smoke' ? (c.ammo.smoke > 0 ? 'Click to throw · marks a target for an airstrike' : `Next one in ${Math.ceil(SMOKE.again - c.smk)} s`) : c.wpn === 'satchel' ? (c.laid ? 'Right-click to detonate, from anywhere' : c.satch > 0 ? `Next one in ${Math.ceil(c.satch)} s` : c.plant > 0 ? `Planting… ${Math.floor(c.plant / SATCHEL.plant * 100)}% · keep still` : 'Hold click to plant it at your feet') : c.wpn === 'sniper' ? 'Right-click: scope · wheel zooms' : c.wpn === 'bazooka' && !c.setting ? (c.set < 1 ? 'Right-click to kneel and aim' : 'Kneeling — click to fire, right-click to stand') : c.drive ? 'W/S throttle · A/D steer · Space brake · mouse looks around' : w.setup ? (c.setting ? (c.setTo ? 'Setting up…' : 'Packing up…') : c.set < 1 ? 'Right-click to set up' : c.wpn === 'mortar' ? `Range ${Math.round(mortarAim(c).r)} m — look up/down to adjust` : 'Set up — right-click to pack up') : '');
     this.status(c, me);
@@ -120,7 +121,7 @@ export class Field {
     if (b) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, hq = [0, 1].find(i => W.inHQ(x, z, i)); name = b.piece >= 0 ? PIECES[W.pieces[b.piece].kind] : b.hedge ? 'Tank trap' : b.house >= 0 ? (b.low ? 'Window' : 'House') : b.low ? 'Low wall' : hq === undefined ? 'House' : hq === this.m.team ? 'Your HQ' : 'Enemy HQ'; }
     for (const p of W.map.points) { const k = rayPost(o, d, p.x, p.z, 0.5, p.vp ? 8 : 6, W.ground(p.x, p.z)); if (k >= 0 && k < t) { t = k; name = 'Flag'; } }
     for (const e of this.m.ents) { // a little generous, so a distant man isn't hard to pick out
-      if (!e.alive || e.id === this.me?.ent) continue; const V = vehicleOf(e.w), more = Math.hypot(e.x - o.x, e.z - o.z) * 0.004, k = rayPost(o, d, e.x, e.z, (V?.hitR ?? 0.4) + more, (V?.h ?? (e.crouch ? CROUCH.height : 1.9)) + more, W.stand(e.x, e.z)); if (k >= 0 && k < t + 0.5) { t = k; name = `${e.team === this.m.team ? 'Friendly' : 'ENEMY'} ${unitName(e.w)}`; }
+      if (!e.alive || e.id === this.me?.ent) continue; const V = vehicleOf(e.w), more = Math.hypot(e.x - o.x, e.z - o.z) * 0.004, k = rayPost(o, d, e.x, e.z, (V?.hitR ?? 0.4) + more, (V?.h ?? (e.prone ? PRONE.height : e.crouch ? CROUCH.height : 1.9)) + more, W.stand(e.x, e.z)); if (k >= 0 && k < t + 0.5) { t = k; name = `${e.team === this.m.team ? 'Friendly' : 'ENEMY'} ${unitName(e.w)}`; }
     }
     if (!name) return null; const x = o.x + d.x * t, z = o.z + d.z * t, near = W.map.points.find(p => Math.hypot(p.x - x, p.z - z) < 20); return { text: `${name}${near ? ` · ${near.name}` : ''} · ${Math.round(t)} m`, x, z };
   }

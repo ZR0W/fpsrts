@@ -1,27 +1,27 @@
 // One player's body: walking, aiming, reloading, setting up, driving. The server runs this for real; the client runs the
 // very same code ahead of time so your own movement feels instant, then replays it on top of each server correction.
-import { CROUCH, GRENADE, SATCHEL, SMOKE, isThrown, SUPPLY, PINNED, STUCK, clamp, lerp, PLAYER, turn, vehicleOf, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
+import { CROUCH, GRENADE, PRONE, SATCHEL, SMOKE, isThrown, SUPPLY, PINNED, STUCK, clamp, lerp, PLAYER, turn, vehicleOf, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
 import { gunArc, loadRate, setupTime, type Led } from './lead.ts';
+import { eyesOf, onFeet, shifting, stepStance, type Stance } from './stance.ts';
 import type { Vec3, World } from './world.ts';
 
 export const CMD_DT = 1 / 60;
-export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, TRIG: 64, ADS: 128, SETUP: 256, RELOAD: 512, SWITCH: 1024, USE: 2048, BRAKE: 4096, DRIVE: 8192, SLOT1: 16384, SLOT2: 32768, SLOT3: 65536, SLOT4: 131072, /** pressed once: down, or up again */ CROUCH: 262144, SLOT5: 524288 } as const;
-export const BTN_ALL = 1048575;
+export const BTN = { FWD: 1, BACK: 2, LEFT: 4, RIGHT: 8, SPRINT: 16, FIRE: 32, TRIG: 64, ADS: 128, SETUP: 256, RELOAD: 512, SWITCH: 1024, USE: 2048, BRAKE: 4096, DRIVE: 8192, SLOT1: 16384, SLOT2: 32768, SLOT3: 65536, SLOT4: 131072, /** pressed once: down, or up again */ CROUCH: 262144, SLOT5: 524288, /** pressed once: flat on the ground, or up again */ PRONE: 1048576 } as const;
+export const BTN_ALL = 2097151;
 /** s: sequence number, b: buttons, y: yaw (or the look offset while driving), p: pitch */
 export interface Cmd { s: number; b: number; y: number; p: number }
-export interface Ctl {
+export interface Ctl extends Stance {
   x: number; z: number; yaw: number; pitch: number; wpn: WeaponKey; ammo: Record<WeaponKey, number>;
   cd: number; rel: number; ads: number; set: number; setting: boolean; setTo: boolean; setDir: number;
   drive: boolean; vel: number; steer: number; look: number; moving: boolean; kick: number;
   /** tank: where the gun points, relative to the hull; it trails behind where you look */ tur: number;
   /** seconds spent so far on getting the next grenade, and the next smoke canister */ nade: number; smk: number;
-  /** ducking, on foot */ crouch: boolean;
   /** satchel charge. plant: seconds spent so far on planting one; laid: one is on the ground; satch: seconds until the next can be planted */ plant: number; laid: boolean; satch: number;
 }
 export const fullAmmo = () => Object.fromEntries(WEAPON_KEYS.map(k => [k, WEAP[k].mag])) as Record<WeaponKey, number>;
 export const newCtl = (x: number, z: number, yaw: number, wpn: WeaponKey = 'smg'): Ctl => ({
   x, z, yaw, pitch: 0, wpn, ammo: fullAmmo(), cd: 0, rel: 0, ads: 0, set: 0, setting: false, setTo: false, setDir: 0,
-  drive: false, vel: 0, steer: 0, look: 0, moving: false, kick: 0, tur: 0, nade: 0, smk: 0, crouch: false, plant: 0, laid: false, satch: 0,
+  drive: false, vel: 0, steer: 0, look: 0, moving: false, kick: 0, tur: 0, nade: 0, smk: 0, crouch: false, prone: false, lie: 0, plant: 0, laid: false, satch: 0,
 });
 export type FireResult = 'fire' | 'setup' | /** a satchel charge has been planted here */ 'plant' | /** or set off */ 'detonate' | null;
 
@@ -29,20 +29,20 @@ export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean
   const dt = CMD_DT, b = cmd.b, on = (m: number) => (b & m) !== 0;
   c.pitch = clamp(cmd.p, -1.35, 1.35);
   if (c.drive) {
-    c.crouch = false; c.plant = 0; stepDrive(c, cmd, world); if (c.wpn !== 'cannon') return null;
+    onFeet(c); c.plant = 0; stepDrive(c, cmd, world); if (c.wpn !== 'cannon') return null;
     c.pitch = clamp(c.pitch, -0.3, 0.35); tickGun(c, env.fast); return on(BTN.DRIVE) && on(BTN.TRIG | BTN.FIRE) ? pull(c) : null;
   }
   if (on(BTN.DRIVE)) return null; // sent before we stepped out of the jeep
-  const w = WEAP[c.wpn], low = c.crouch;
+  const w = WEAP[c.wpn];
   c.yaw = wrapA(cmd.y);
   if (on(BTN.SETUP) && w.setup && !c.setting && c.rel <= 0) { c.setTo = c.set < 0.5; c.setting = true; if (c.setTo) c.setDir = c.yaw; }
   if (c.setting) { c.set = clamp(c.set + (c.setTo ? 1 : -1) * dt / setupTime(env.led), 0, 1); if (c.set === (c.setTo ? 1 : 0)) c.setting = false; }
   if (c.set >= 1 && c.wpn === 'hmg') c.yaw = wrapA(c.setDir + clamp(wrapA(c.yaw - c.setDir), -gunArc(env.led === 'hmg'), gunArc(env.led === 'hmg')));
   let mx = +on(BTN.RIGHT) - +on(BTN.LEFT), mz = +on(BTN.FWD) - +on(BTN.BACK);
   if (c.set > 0 || c.setting) mx = mz = 0;
-  // a set-up weapon has its own height, and the water is too deep to duck in; running stands you up
-  if (on(BTN.CROUCH)) c.crouch = !c.crouch; if (c.set > 0 || c.setting || (on(BTN.SPRINT) && mz > 0) || world.wading(c.x, c.z)) c.crouch = false; if (c.crouch !== low) c.cd = Math.max(c.cd, CROUCH.time);
-  const spd = PLAYER.speed * (on(BTN.SPRINT) && mz > 0 ? PLAYER.sprint : 1) * (c.ads > 0.5 ? PLAYER.aimSpeed : 1) * (env.pin ? STUCK.crawl : (env.supp ? PINNED.walk : 1) * (c.crouch ? CROUCH.speed : 1));
+  // a set-up weapon has its own height, and the water is too deep to duck in; running stands you up. Space is the brake of a vehicle
+  stepStance(c, on(BTN.CROUCH), on(BTN.PRONE), on(BTN.SPRINT) && mz > 0, on(BTN.BRAKE), c.set > 0 || c.setting, world.wading(c.x, c.z), !!env.pin, dt); const low = c.lie > 0 ? PRONE.speed : c.crouch ? CROUCH.speed : 1;
+  const spd = PLAYER.speed * (on(BTN.SPRINT) && mz > 0 && !c.lie ? PLAYER.sprint : 1) * (c.ads > 0.5 ? PLAYER.aimSpeed : 1) * (env.pin ? Math.min(STUCK.crawl, low) : (env.supp ? PINNED.walk : 1) * low);
   const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), vx = fx * mz - fz * mx, vz = fz * mz + fx * mx, l = Math.hypot(vx, vz);
   c.moving = l > 0;
   if (l) { const go = spd * world.climb(c.x, c.z, vx / l, vz / l) * dt; c.x += vx / l * go; c.z += vz / l * go; }
@@ -51,10 +51,10 @@ export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean
   tickGun(c, env.fast, loadRate(env.led));
   const i = env.kit.indexOf(c.wpn), want = on(BTN.SLOT1) ? env.kit[0] : on(BTN.SLOT2) ? env.kit[1] : on(BTN.SLOT3) ? env.kit[2] : on(BTN.SLOT4) ? env.kit[3] : on(BTN.SLOT5) ? env.kit[4] : on(BTN.SWITCH) && i >= 0 ? next(env.kit, i) : undefined;
   if (want && want !== c.wpn) { c.wpn = want; c.ads = c.rel = c.kick = c.plant = 0; c.cd = 0.35; return null; }
-  if (c.wpn === 'satchel') return satchel(c, on(BTN.FIRE), on(BTN.SETUP));
+  if (c.wpn === 'satchel') return satchel(c, on(BTN.FIRE) && !shifting(c), on(BTN.SETUP));
   if (on(BTN.RELOAD)) startReload(c);
   c.ads = clamp(c.ads + ((on(BTN.ADS) || c.wpn === 'binoc') && !w.setup && !isThrown(c.wpn) && c.rel <= 0 ? 1 : -1) * dt * 6, 0, 1);
-  if (!((w.auto && on(BTN.FIRE)) || on(BTN.TRIG))) return null;
+  if (!((w.auto && on(BTN.FIRE)) || on(BTN.TRIG)) || shifting(c)) return null;
   return pull(c);
 }
 /** the next weapon for Q, which leaves out the satchel charge: that one is only taken in hand on purpose */
@@ -99,8 +99,8 @@ function stepDrive(c: Ctl, cmd: Cmd, world: World) {
   c.moving = Math.abs(c.vel) > 0.5;
 }
 
-/** a tank's commander looks out of the hatch; a set-up HMG sits high enough to clear the 1.15 m low walls; the others kneel. Crouching without one, a player's eyes are below those walls */
-export const eyeHeight = (c: Ctl) => (c.drive ? 2.95 : c.set > 0.5 ? (c.wpn === 'hmg' ? 1.45 : 1.25) : c.crouch ? CROUCH.eye : 1.62);
+/** a tank's commander looks out of the hatch; a set-up HMG sits high enough to clear the 1.15 m low walls; the others kneel. Without one, a player who crouches has his eyes below those walls, and one who lies down close to the ground */
+export const eyeHeight = (c: Ctl) => (c.drive ? 2.95 : c.set > 0.5 ? (c.wpn === 'hmg' ? 1.45 : 1.25) : eyesOf(c));
 export function aimDir(c: Ctl, spreadX = 0, spreadY = 0, spreadZ = 0): Vec3 {
   const p = c.pitch + c.kick, yaw = c.yaw + c.tur, d = { x: Math.sin(yaw) * Math.cos(p) + spreadX, y: Math.sin(p) + spreadY, z: Math.cos(yaw) * Math.cos(p) + spreadZ }, l = Math.hypot(d.x, d.y, d.z);
   d.x /= l; d.y /= l; d.z /= l; return d;

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { clamp, CROUCH, isThrown, lerp, PLAYER, WEAP, type WeaponKey } from '../../shared/defs.ts';
 import { aimDir, eyeHeight, type Ctl } from '../../shared/control.ts';
 import { aimedShot } from '../../shared/flight.ts';
+import { shifting } from '../../shared/stance.ts';
 import type { World } from '../../shared/world.ts';
 import { GpuTimer } from '../perf.ts';
 import { AimArc } from './arc.ts';
@@ -64,14 +65,14 @@ export class Stage {
   gunDot(c: Ctl) { const o = { x: this.fps.position.x, y: this.fps.position.y, z: this.fps.position.z }, d = aimDir(c), n = this.world.rayWorld(o, d); return this.toScreen(o.x + d.x * n, o.y + d.y * n, o.z + d.z * n, this.fps); }
   /** the view through a player's eyes; x/z are smoothed, yaw/pitch come straight from the mouse */
   poseFps(c: Ctl, x: number, z: number, yaw: number, pitch: number, dead: boolean, dt: number, zoom: number) {
-    this.recoil = Math.max(0, this.recoil - dt * 8); const speed = c.moving ? (c.drive ? 0 : PLAYER.speed * 1.3) : 0; this.bob += dt * speed * 2.2; const sway = c.moving && !c.drive ? Math.sin(this.bob) : 0;
+    this.recoil = Math.max(0, this.recoil - dt * 8); const speed = c.moving ? (c.drive ? 0 : PLAYER.speed * (c.lie ? 0.5 : 1.3)) : 0; this.bob += dt * speed * 2.2; const sway = c.moving && !c.drive ? Math.sin(this.bob) : 0;
     for (const k in this.guns) this.guns[k as WeaponKey].visible = !dead && !c.drive && k === c.wpn && (!isThrown(c.wpn) || c.ammo[c.wpn] > 0) && !(WEAP[c.wpn].scope && c.ads > 0.8);
     const scoped = !dead && WEAP[c.wpn].scope ? c.ads : 0; this.fogF.near = lerp(45, 110, scoped); this.fogF.far = lerp(250, 420, scoped); const gy = this.world.ground(x, z);
     if (c.drive && c.wpn === 'cannon') { this.fps.position.set(x, gy + eyeHeight(c), z); this.fps.rotation.set(pitch + c.kick, yaw + c.look + Math.PI, 0); this.setFov(70); }
     else if (c.drive) { const lx = Math.cos(yaw), lz = -Math.sin(yaw), b = 0.2; this.fps.position.set(x + lx * 0.42 - Math.sin(yaw) * b, gy + 1.95 + Math.random() * 0.004 * Math.min(1, Math.abs(c.vel) / 8), z + lz * 0.42 - Math.cos(yaw) * b); this.fps.rotation.set(pitch, yaw + c.look + Math.PI, 0); this.setFov(85); }
     else {
       const want = eyeHeight(c), go = dt * 0.62 / CROUCH.time; this.eye = dead || Math.abs(want - this.eye) > 0.9 ? want : clamp(want, this.eye - go, this.eye + go); // down and up smoothly, and there by the time he can shoot again
-      this.fps.position.set(x, gy + (dead ? 0.9 : this.eye + sway * (c.crouch ? 0.02 : 0.04)), z); this.fps.rotation.set(pitch + c.kick, yaw + Math.PI, dead ? 0.25 : 0); this.setFov(scoped ? lerp(85, zoomFov(zoom), c.ads) : c.wpn === 'bazooka' ? lerp(85, 50, c.set) : lerp(85, c.wpn === 'rifle' ? 45 : 60, c.ads)); const rel = c.rel > 0 ? Math.sin(Math.PI * (1 - c.rel / WEAP[c.wpn].reload)) : 0, g = this.gun;
+      this.fps.position.set(x, gy + (dead ? 0.9 : this.eye + sway * (c.lie ? 0.012 : c.crouch ? 0.02 : 0.04)), z); this.fps.rotation.set(pitch + c.kick, yaw + Math.PI, dead ? 0.25 : 0); this.setFov(scoped ? lerp(85, zoomFov(zoom), c.ads) : c.wpn === 'bazooka' ? lerp(85, 50, c.set) : lerp(85, c.wpn === 'rifle' ? 45 : 60, c.ads)); const rel = c.rel > 0 ? Math.sin(Math.PI * (1 - c.rel / WEAP[c.wpn].reload)) : shifting(c) ? Math.sin(Math.PI * c.lie) : 0, g = this.gun; // he can't fire while he gets down or up, so the weapon dips
       if (c.wpn === 'bazooka') g.position.set(0.2, -0.2 - rel * 0.2, -0.15 + this.recoil * 0.08); else if (c.wpn === 'hmg' || c.wpn === 'mortar') g.position.set(0.12, -0.32 + c.set * 0.06 - rel * 0.1, -0.15 + this.recoil * 0.05); else if (c.wpn === 'satchel') { // set down in front of him, and pushed into place
         const k = Math.min(1, c.plant / 0.35), push = k * Math.sin(c.plant * 11) * 0.012, [bag, plunger] = this.guns.satchel.children; bag.visible = !c.laid; plunger.visible = c.laid; g.position.set(lerp(0.16, 0.08, k) + push, -0.24 - k * 0.12 + sway * 0.012, -0.15 - k * 0.22 + this.recoil * 0.05);
       } else g.position.set(lerp(0.22, 0, c.ads), lerp(-0.22, -0.11, c.ads) - rel * 0.2 + sway * 0.012, -0.3 + this.recoil * 0.06);

@@ -3,11 +3,12 @@
 import type { Damage, WeaponKey } from '../defs.ts';
 
 // dmg          damage of each kind, in any mix. Bullet and anti-armor (piercing) damage hurts only what is hit directly, explosion
-//              damage everything within `radius`. A unit's `takes` in units.ts says what share of each kind gets through
+//              damage everything within `radius`. A unit's `takes` in units.ts says what share of each kind gets through, and RECEIVED
+//              in rules.ts what share of a bullet's damage a target receives: a man standing still gets 60% of the number here
 // radius, edge the explosion: how far it reaches, and the share of it left at the very edge. Without explosion damage they do nothing
 // reach        for what lands instead of hitting something: vehicles whose hull is this near (metres) get the bullet and anti-armor damage too
 // range, min   metres at which the computer's men open fire
-// acc, accFar  chance to hit for the computer's men: up close, and the share of it left at full range
+// acc, accFar  chance to hit for the computer's men, whatever the target does: up close, and the share of it left at full range
 // miss, missPer  how far off the computer's rockets and tank shells land: metres, plus metres for each metre of distance. A mortar's: MORTAR in rules.ts
 // fallFrom, fallTo, fallMin  bullets do full damage up to `fallFrom` metres, dropping to `fallMin` of it at `fallTo`
 // rof          shots a second. crewGap: seconds between shots of a computer crew, where that differs
@@ -21,23 +22,23 @@ export interface WeaponDef {
 }
 export const WEAP: Record<WeaponKey, WeaponDef> = {
   rifle: {
-    name: 'Rifle', dmg: { bullet: 40, explosion: 0, piercing: 0 }, range: 38, acc: 0.55, accFar: 0.55, fallFrom: 60.8, fallTo: 60.8, fallMin: 0.6, radius: 2.5, edge: 0.2,
+    name: 'Rifle', dmg: { bullet: 40, explosion: 0, piercing: 0 }, range: 38, acc: 0.79, accFar: 0.55, fallFrom: 60.8, fallTo: 60.8, fallMin: 0.6, radius: 2.5, edge: 0.2,
     rof: 0.8, mag: 5, reload: 2.2, supp: 0.04, spread: 0.003, adsSpread: 0.3, kick: 0.05, auto: false,
   },
   smg: {
-    name: 'Submachine gun', dmg: { bullet: 14, explosion: 0, piercing: 0 }, range: 20, acc: 0.5, accFar: 0.55, fallFrom: 32, fallTo: 32, fallMin: 0.6, radius: 2.5, edge: 0.2,
+    name: 'Submachine gun', dmg: { bullet: 14, explosion: 0, piercing: 0 }, range: 20, acc: 0.72, accFar: 0.55, fallFrom: 32, fallTo: 32, fallMin: 0.6, radius: 2.5, edge: 0.2,
     rof: 10, mag: 30, reload: 2, supp: 0.03, spread: 0.03, adsSpread: 0.3, kick: 0.012, auto: true,
   },
   hmg: {
-    name: 'Heavy MG', dmg: { bullet: 16, explosion: 0, piercing: 0 }, range: 48, acc: 0.38, accFar: 0.55, fallFrom: 76.8, fallTo: 76.8, fallMin: 0.6, radius: 2.5, edge: 0.2,
+    name: 'Heavy MG', dmg: { bullet: 16, explosion: 0, piercing: 0 }, range: 48, acc: 0.54, accFar: 0.55, fallFrom: 76.8, fallTo: 76.8, fallMin: 0.6, radius: 2.5, edge: 0.2,
     rof: 9, mag: 100, reload: 4.5, supp: 0.3, setup: 2.2, spread: 0.012, adsSpread: 0.3, kick: 0.006, auto: true,
   },
   jeepmg: {
-    name: 'Mounted MG', dmg: { bullet: 10, explosion: 0, piercing: 0 }, range: 34, acc: 0.35, accFar: 0.55, fallFrom: 54.4, fallTo: 54.4, fallMin: 0.6, radius: 2.5, edge: 0.2,
+    name: 'Mounted MG', dmg: { bullet: 10, explosion: 0, piercing: 0 }, range: 34, acc: 0.5, accFar: 0.55, fallFrom: 54.4, fallTo: 54.4, fallMin: 0.6, radius: 2.5, edge: 0.2,
     rof: 7, mag: 60, reload: 3, supp: 0.09, spread: 0.02, adsSpread: 0.3, kick: 0, auto: true,
   },
   sniper: {
-    name: 'Sniper rifle', dmg: { bullet: 170, explosion: 0, piercing: 0 }, range: 75, acc: 0.8, accFar: 0.55, fallFrom: 120, fallTo: 120, fallMin: 0.6, radius: 2.5, edge: 0.2,
+    name: 'Sniper rifle', dmg: { bullet: 170, explosion: 0, piercing: 0 }, range: 75, acc: 0.95, accFar: 0.55, fallFrom: 120, fallTo: 120, fallMin: 0.6, radius: 2.5, edge: 0.2,
     rof: 0.5, mag: 5, reload: 3.2, supp: 0.5, spread: 0.035, adsSpread: 0.01, kick: 0.06, auto: false, scope: [2, 8],
   },
   mortar: {
