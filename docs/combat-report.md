@@ -4,6 +4,8 @@ Nothing in the game was changed for this report. It describes the game as it was
 
 **How to read the numbers.** **[R]** = read from the code. **[W]** = worked out from those numbers. **[M]** = measured by running the real game rules without graphics, with the number of runs. All tests used flat, open ground. *Computer's men* means everybody whom no player controls, on both sides. *Escorts* are the computer's men in a squad led by a player. File names stand in brackets: `game` is `sim/game.ts`, `control` is `shared/control.ts`, `rules`, `weapons`, `units` and `setpieces` are in `shared/config/`. Ranges and sight are in [unit-ranges.md](unit-ranges.md) and are not repeated here.
 
+**Changed since: the mortar.** Crews now start wide and range in, and an officer's shells land exactly where he aims. Section 2 has the new numbers for that. Fights and times to kill with a mortar in the other tables were measured before the change.
+
 ## 1. Short answer
 
 - **An officer gives a squad no bonus today.** No number improves for his men. What he adds is his own aim, and the computer hits him 30% less often. What he takes away: the squad can't retreat, takes no orders, and he gives up his own 220-health body.
@@ -91,11 +93,11 @@ For a rifle or sniper rifle a player's penalties are too small to notice. **Lowe
 
 | Penalty | Computer's crew | Player | Config name, where |
 |---|---|---|---|
-| Mortar scatter: furthest off (average is half) | 2 m + 6% of the distance: 5 m at 50 m | 1 m + 3%: 2.5 m at 50 m | `miss`, `missPer` game:585; the player's is fixed in the code, game:433 |
+| Mortar scatter: furthest off (average is half) | 12 m for the first shell on a place, then 8.4, 5.9, 4.1, 2.9 and 2 m, at any distance | none | `MORTAR` in rules, `sim/mortar.ts` |
 | Mortar shell's flight | 1.3 s + 1 s for each 28 m: 3.1 s at 50 m | same | fixed in the code, game:385 |
 | Mortar crews don't aim ahead of walking men | always | he can | game:586 |
 | Rocket and tank shell scatter | up to 0.3 m + 2.5% to either side: 1.05 m at 30 m | tiny; his aim | game:366 |
-| Suppressed or pinned: mortar scatter | × 2.5 | × 2.5 | `PINNED.wild` |
+| Suppressed or pinned: mortar scatter | × 2.5 | none | `PINNED.wild` |
 | Suppressed or pinned: rocket scatter | × 2.5 | spread × 1.6 | same |
 | Suppressed: reload of mortar and bazooka | half speed | **no penalty** | `PINNED.reload`, game:578, :593 |
 | Time between mortar shells | 5.5 s | 3.3 s | `crewGap`, `rof` |
@@ -110,15 +112,15 @@ For a rifle or sniper rifle a player's penalties are too small to notice. **Lowe
 
 Seconds from standing still to the first shot of the main weapon, target already in range [M, 60 runs each]: riflemen 0.3, bazooka 1.2, sniper 1.1, mortar 2.0, HMG 2.2, tank 2.8 (reaching the spot includes turning).
 
-What scatter and movement do to a mortar crew's shell on a rifle squad [M, 12 runs of 120 s each]:
+What scatter and movement do to a mortar crew's shell on a rifle squad: average of the first 10 shells, all five men in the open and none dying [M, 40 runs each]:
 
 | Distance | Squad stands: damage a shell | Squad walks: damage a shell | Crew suppressed, squad stands |
 |---|---|---|---|
-| 30 m | 222 | 23 | 128 |
-| 50 m | 202 | 18 | 99 |
-| 70 m | 174 | 17 | 79 |
+| 30 m | 219 | 32 | 145 |
+| 50 m | 201 | 16 | 135 |
+| 70 m | 196 | 9 | 133 |
 
-Walking makes a computer's mortar about ten times less harmful. A crew bazooka hits a still tank nearly always (99% at 45 m), a driving jeep at 40 m 56% of the time, and drops to 55% against a tank at 45 m when suppressed [M, 12 runs each].
+Against a standing squad the first shell does about 100, the third 180 to 200, and from the sixth on 230 to 260. Walking makes a computer's mortar 7 to 20 times less harmful, because it always shells the place where the men were. A crew bazooka hits a still tank nearly always (99% at 45 m), a driving jeep at 40 m 56% of the time, and drops to 55% against a tank at 45 m when suppressed [M, 12 runs each].
 
 ### Target choice
 
@@ -179,7 +181,7 @@ Walking makes a computer's mortar about ten times less harmful. A crew bazooka h
 | Suppression | shared by the whole squad, leader too. Same limits, same fading | same |
 | Pinned | escorts lie still and silent; the leader crawls and **can still fire** | nobody moves or fires |
 | Set-up / turning an HMG | 1.4 s / 3.4 s | 2.2 s / 4.6 s |
-| Mortar | half the scatter, 1.6 × the shells, can aim ahead; but only sees what he sees himself | shoots at what anybody on the side sees |
+| Mortar | no scatter, 1.6 × the shells, can aim ahead; but only sees what he sees himself | shoots at what anybody on the side sees |
 | Points and healing at HQ | same | same |
 | Driving under fire | suppression does not slow a jeep or tank he drives | slows to 0.8 |
 
@@ -270,7 +272,7 @@ A squad of five that can't be killed, in the open, 60 s of fire [M, 60 runs each
 | Computer's men shoot | hits × 0.2; mortar and bazooka scatter × 2.5, reload at half speed | not at all; no reloading, no new targets, an HMG can't turn. Set-up time does go on |
 | Computer's squad moves | × 0.8 | stays where it is |
 | Retreat | allowed, full 1.5 × speed | allowed, full speed |
-| The leader | pace × 0.7, spread × 1.6, mortar × 2.5 | crawls at × 0.35 (1.5 m/s sprinting [M]), still fires and reloads |
+| The leader | pace × 0.7, spread × 1.6 | crawls at × 0.35 (1.5 m/s sprinting [M]), still fires and reloads |
 | His escorts | as the computer's men | as the computer's men; they don't follow him |
 | Orders | all | accepted, carried out once it lifts; retreat at once |
 | Points | captures as usual | captures as usual |
@@ -430,7 +432,7 @@ A house loses its roof, and its cover, once half its walls are gone. High solid 
 
 - **Don't take suppression away faster.** Fading twice as fast cost riflemen wins: 89% down to 71% against an HMG, 93% down to 82% in a two-squad fight (250 runs each). They lose the protection and stand up into the next burst.
 - **Better aim for suppressed escorts does little alone**, because under an HMG they are mostly pinned and don't fire at all.
-- **Halving a player's mortar scatter does almost nothing** (+3 to 4% damage), because his own aiming error is larger.
+- **Halving a player's mortar scatter does almost nothing** (+3 to 4% damage), because his own aiming error is larger. (It has none any more.)
 
 ### The table
 

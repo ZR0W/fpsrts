@@ -12,6 +12,10 @@ export const PINNED = { at: 1, fade: 0.4, hit: 0.6, dmg: 0.4, aim: 0.2, move: 0.
 /** Sustained HMG fire goes further and pins a squad: above `at` it cannot advance (retreat still works) and the computer's men stop shooting; a player only crawls, and can still shoot.
  *  Nothing but an HMG raises the meter past `at`; `most` is where it ends, high enough to last through a reload. Each HMG round shakes every enemy squad within `near` metres of where it lands */
 export const STUCK = { at: 2.5, most: 4.5, crawl: 0.35, near: 8 };
+/** A mortar crew ranges in. Its first shell on a place lands up to `first` metres off, and `shells` shells later up to `best` metres; an officer's shells land exactly where he aims.
+ *  A place is not a man: when the aim moves, it keeps the share of its progress that is left of `keep` metres. A target near the place counts as `stay` metres nearer, so the crew does not hop between two squads.
+ *  Moving, packing up, or `quiet` seconds ready to fire without firing, and it starts again */
+export const MORTAR = { first: 12, best: 2, shells: 5, keep: 16, stay: 12, quiet: 12 };
 /** A set-up HMG fires only `arc` radians to either side of where it was laid. A computer crew with enemies only outside that waits `wait` seconds, then
  *  spends `pack` seconds packing up before it sets up again facing them. After `calm` quiet seconds it turns back to the way it was told to face */
 export const HMG = { arc: 0.42, wait: 1, pack: 1.4, calm: 5 };

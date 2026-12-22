@@ -5,7 +5,7 @@ import type { DamageKind, WeaponKey } from '../defs.ts';
 // kind         how it hurts: a unit's `takes` in units.ts says what share of each kind gets through
 // range, min   metres at which the computer's men open fire
 // acc, accFar  chance to hit for the computer's men: up close, and the share of it left at full range
-// miss, missPer  how far off the computer's shells land: metres, plus metres for each metre of distance
+// miss, missPer  how far off the computer's rockets and tank shells land: metres, plus metres for each metre of distance. A mortar's: MORTAR in rules.ts
 // fallFrom, fallTo, fallMin  bullets do full damage up to `fallFrom` metres, dropping to `fallMin` of it at `fallTo`
 // radius, edge blasts: how far they reach, and the share of the damage left at the very edge
 // av           damage multiplier against vehicles
@@ -40,7 +40,7 @@ export const WEAP: Record<WeaponKey, WeaponDef> = {
     rof: 0.5, mag: 5, reload: 3.2, supp: 0.5, spread: 0.035, adsSpread: 0.01, kick: 0.06, auto: false, scope: [2, 8],
   },
   mortar: {
-    name: 'Mortar', kind: 'explosion', dmg: 95, range: 75, min: 14, acc: 0, miss: 2, missPer: 0.06, radius: 5.5, edge: 0.2,
+    name: 'Mortar', kind: 'explosion', dmg: 95, range: 75, min: 14, acc: 0, radius: 5.5, edge: 0.2,
     rof: 0.3, crewGap: 5.5, mag: 1, reload: 3, supp: 1, setup: 2, spread: 0, kick: 0.08, auto: false,
   },
   grenade: { // mag: how many an officer carries. They come back one at a time: see GRENADE in rules.ts
