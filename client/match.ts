@@ -76,7 +76,7 @@ export class Match {
       case 'hurt': this.field.hurt(e.d, e.x, e.z); break;
       case 'hit': this.field.hit(e.kill); break;
       case 'shot': this.stage.units.fired(e.src); if (f && e.src === mine && !this.head?.me?.c.drive) break; if (e.big) fx.streak(e.a, e.b, e.team); else fx.tracer(e.a, e.b, e.team); fx.flash(e.a.x, e.a.y, e.a.z, e.big ? 0.9 : 0.6); if (e.dust) fx.dust(e.b, e.hit); snd(this.gunOf(e.src) ?? (e.big ? 'hmg' : 'rifle'), e.a.x, e.a.z); this.foley.impact(e.b, e.hit, this.ents); break;
-      case 'shell': this.stage.units.fired(e.src); fx.shell(e.a, e.b, e.T, e.apex, e.team === this.team, e.w); if (!(f && e.src === mine)) snd(e.w, e.a.x, e.a.z); break;
+      case 'shell': this.stage.units.fired(e.src); fx.shell(e, e.team === this.team, e.w); if (!(f && e.src === mine)) snd(e.w, e.a.x, e.a.z); break;
       case 'proj': this.stage.units.fired(e.src); fx.projectile(e.id, e.a, e.d, e.v); if (!(f && e.src === mine)) { fx.flash(e.a.x + e.d.x * 2, e.a.y, e.a.z + e.d.z * 2, 1.4); snd(e.w, e.a.x, e.a.z); } break;
       case 'boom': if (e.id) fx.endProjectile(e.id); fx.boom(e.x, e.z, e.k, e.y); if (e.fire) fx.fire(e.x, e.z, 40, 0.8); snd('boom', e.x, e.z, false, e.k); if (f) this.field.shake(e.x, e.z); break;
       case 'strike': fx.strike(e.x, e.z, e.dir, e.T, e.team === this.team || this.view === 'spec', e.team); setTimeout(() => { if (this.alive) snd('plane', e.x, e.z); }, Math.max(0, e.T - 3.5) * 1000); toast(e.team === this.team ? `Airstrike in ${Math.round(e.T)} seconds — watch for the red smoke` : 'ENEMY AIRSTRIKE — get away from the red smoke!'); break;

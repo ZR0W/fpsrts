@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FIRE, lerp, STRIKE, SUPPLY, TAU, TEAMS, wrapA, type Team } from '../../shared/defs.ts';
-import type { Vec2, Vec3, World } from '../../shared/world.ts';
+import { alongPath, pathOf, type Path, type Shot } from '../../shared/flight.ts';
+import type { Vec3, World } from '../../shared/world.ts';
 import { FLYING, painted } from './parts.ts';
 import { canvasTexture } from './scenery.ts';
 
@@ -49,10 +50,11 @@ class Flock {
   }
   done() { const { im, n } = this; im.count = n; im.visible = n > 0; if (n) im.instanceMatrix.needsUpdate = im.instanceColor!.needsUpdate = true; }
 }
+const HERE: Vec3 = { x: 0, y: 0, z: 0 }, AHEAD: Vec3 = { x: 0, y: 0, z: 0 }; // scratch, for shells in flight
 const WHITE = new THREE.Color(0xffffff), WING = [0x6b7562, 0x6e6a5c].map(c => new THREE.Color(c)), FLAME = new THREE.Color(0xffa040), SOOT = new THREE.Color(0x2c2825), SIGNAL = new THREE.Color(0xd8352a), MARKED = TEAMS.map(t => new THREE.Color(t.smoke)), VALID = new THREE.Color(0x7dffb0), DANGER = new THREE.Color(0xff4a3a), PLASTER = new THREE.Color(0xb5a68c), BLOOD = new THREE.Color(0x5a2a22), EARTH = new THREE.Color(0xb8a27a), BLAST = [0x2f2b28, 0x45403a, 0x6a6258].map(c => new THREE.Color(c)), BITS = [0x3a332c, 0x8a7c62].map(c => new THREE.Color(c));
 
 export class Fx {
-  private scene: THREE.Scene; private world: World; private streaks: { a: Vec3; d: Vec3; len: number; at: number; team: Team }[] = []; private streakMesh: THREE.InstancedMesh; private box: THREE.Mesh; private timed: Timed[] = []; private fires: Fire[] = []; private shells: { a: Vec2; b: Vec2; t: number; T: number; apex: number; own: boolean; w: Thrown }[] = [];
+  private scene: THREE.Scene; private world: World; private streaks: { a: Vec3; d: Vec3; len: number; at: number; team: Team }[] = []; private streakMesh: THREE.InstancedMesh; private box: THREE.Mesh; private timed: Timed[] = []; private fires: Fire[] = []; private shells: { path: Path; t: number; own: boolean; w: Thrown }[] = [];
   private planes: { x: number; y: number; z: number; dir: number; /** seconds since its first bomb landed */ t: number; team: Team; /** where it is drawn */ px: number; py: number; pz: number }[] = []; private bombs: { x: number; y: number; z: number; tx: number; ty: number; tz: number; t: number; T: number }[] = []; private laid: { id: number; x: number; z: number; team: Team }[] = [];
   private tracers: { a: Vec3; b: Vec3; life: number; team: Team }[] = []; private projs = new Map<number, { m: THREE.Mesh; d: Vec3; v: number; life: number; puff: number }>(); private projGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.6, 6).rotateX(Math.PI / 2);
   private lineGeo = new THREE.BufferGeometry(); private wpGeo = new THREE.BufferGeometry(); private dotGeo = new THREE.BufferGeometry(); private wp: THREE.LineSegments; private dots: THREE.Points;
@@ -99,7 +101,7 @@ export class Fx {
   /** a ball of smoke that grows, drifts and fades */
   private cloud(x: number, y: number, z: number, vx: number, vy: number, vz: number, size: number, grow: number, color: THREE.Color, solid: number, life: number) { this.add(null, life, (u, dt) => { x += vx * dt; y += vy * dt; z += vz * dt; const w = size + grow * u; this.mixed = true; this.smoke.add(x, y, z, w, w, color, solid * (1 - u)); }); }
   /** a mortar shell, or something thrown */
-  shell(a: Vec2, b: Vec2, T: number, apex: number, own: boolean, w: Thrown = 'mortar') { this.shells.push({ a, b, t: 0, T, apex, own, w }); }
+  shell(s: Shot, own: boolean, w: Thrown) { this.shells.push({ path: pathOf(s, this.world), t: 0, own, w }); }
   /** A bomb leaves the plane now, and hits x, z in T seconds. It falls from where that plane is drawn; if we never heard of the plane, from where it must be */
   bomb(x: number, z: number, dir: number, T: number) {
     let px = NaN, py = 0, pz = 0, near = STRIKE.len; for (const q of this.planes) { const d = Math.hypot(q.x - x, q.z - z); if (d < near && Math.abs(wrapA(q.dir - dir)) < 0.01) { near = d; px = q.px; py = q.py; pz = q.pz; } }
@@ -195,8 +197,8 @@ export class Fx {
     for (const [id, p] of this.projs) { p.m.position.x += p.d.x * p.v * dt; p.m.position.y += p.d.y * p.v * dt; p.m.position.z += p.d.z * p.v * dt; const { x, y, z } = p.m.position; if ((p.puff -= dt) <= 0) { p.puff = 0.03; this.flash(x, y, z, 0.5, 0.06); this.dust({ x, y, z }, false); } if ((p.life -= dt) <= 0) this.endProjectile(id); }
     const FL = this.flocks; for (const k in FL) FL[k as keyof typeof FL].start(); const big = field ? 1 : 2.2; // seen from high up, small things are drawn larger
     this.shells = this.shells.filter(s => {
-      s.t += dt; const u = s.t / s.T; if (u >= 1) return false; if (!field && !s.own && u <= 0.7) return true; const ya = this.y(s.a.x, s.a.z) + 1.2, yb = this.y(s.b.x, s.b.z) + 0.1, thrown = s.w !== 'mortar';
-      FL[s.w].add(lerp(s.a.x, s.b.x, u), lerp(ya, yb, u) + 4 * s.apex * u * (1 - u), lerp(s.a.z, s.b.z, u), s.b.x - s.a.x, yb - ya + 4 * s.apex * (1 - 2 * u), s.b.z - s.a.z, big * (thrown ? 1.3 : 1.5), thrown ? s.t * 11 : 0); return true;
+      s.t += dt; const u = s.t / s.path.T; if (u >= 1) return false; if (!field && !s.own && u <= 0.7) return true; const p = alongPath(s.path, s.t, HERE), q = alongPath(s.path, s.t + 0.02, AHEAD), thrown = s.w !== 'mortar';
+      FL[s.w].add(p.x, p.y + 0.1, p.z, q.x - p.x, q.y - p.y, q.z - p.z, big * (thrown ? 1.3 : 1.5), thrown ? s.t * 11 : 0); return true;
     });
     this.planes = this.planes.filter(p => {
       p.t += dt; if (p.t > PLANE.shown) return false; const s = p.t * PLANE.speed - PLANE.behind, sx = Math.sin(p.dir), cx = Math.cos(p.dir), climb = Math.max(0, p.t - 1.2); p.px = p.x + sx * s; p.py = p.y + climb * climb * 3; p.pz = p.z + cx * s;

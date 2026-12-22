@@ -8,8 +8,9 @@ import { BTN_ALL, type Cmd, type Ctl } from './control.ts';
 import type { Summary } from './probe.ts';
 import { FIELDS, readStat, type StatValue, type Tuning } from './tuning.ts';
 import type { Vec2, Vec3 } from './world.ts';
+import type { Shot } from './flight.ts';
 
-export const PROTOCOL = 19;
+export const PROTOCOL = 20;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -107,7 +108,7 @@ export type ServerMsg =
 /** things that happen at a moment; `player` / `team` limit who may hear of them */
 export type GameEvent =
   | { e: 'shot'; src: number; a: Vec3; b: Vec3; team: Team; big: boolean; hit: boolean; dust: boolean }
-  | { e: 'shell'; w: 'mortar' | 'grenade' | 'smoke'; src: number; a: Vec2; b: Vec2; T: number; apex: number; team: Team }
+  | { e: 'shell'; w: 'mortar' | 'grenade' | 'smoke'; src: number; team: Team } & Shot
   | { e: 'proj'; id: number; src: number; a: Vec3; d: Vec3; v: number; team: Team; w: WeaponKey }
   | { e: 'boom'; x: number; z: number; k: number; fire: boolean; /** the projectile that ends here */ id?: number; /** where, if that is well above the ground */ y?: number }
   /** an airstrike was called: bombs fall in T seconds, flying towards `dir` */
@@ -121,13 +122,13 @@ export type GameEvent =
   | { e: 'mark'; x: number; z: number; name: string; c: PingKind; team: Team; spot: boolean; /** what was spotted, or '' for open ground */ what: string };
 
 export interface SquadInfo {
-  id: number; type: SquadType; n: number; hp: number; x: number; z: number; o: string; path: number[]; q: number[]; nq: number;
+  id: number; type: SquadType; /** soldiers alive, without officers */ n: number; /** officers in it on foot */ off: number; hp: number; x: number; z: number; o: string; path: number[]; q: number[]; nq: number;
   supp: boolean; pin: boolean; setup: boolean; moving: boolean; cov: string; rep: boolean; lead: number; hq: boolean;
   /** getting men back at HQ: how far along the next one is (0 to 1), or -1 */ fill: number; /** near a supply truck */ fast: boolean; /** its medics are healing somebody in the squad */ heal: boolean;
 }
 export interface SelfInfo {
-  ent: number; hp: number; dead: boolean; wait: number; ep: number; seq: number; c: Ctl; supp: boolean; pin: boolean; cov: string; hq: boolean; rep: boolean; /** near a supply truck */ fast: boolean; /** its medics are healing you, or somebody in your squad */ heal: boolean;
-  sq: { type: SquadType; n: number; lead: boolean; state: 'hold' | 'follow' | 'fight'; hp: number[] } | null; near: SquadType | null;
+  ent: number; hp: number; dead: boolean; wait: number; ep: number; seq: number; c: Ctl; supp: boolean; pin: boolean; cov: string; hq: boolean; rep: boolean; /** near a supply truck */ fast: boolean; /** you are getting better out of combat, or its medics are healing you or somebody in your squad */ heal: boolean;
+  /** n, hp: its soldiers, or the vehicle; officers on foot are not among them */ sq: { type: SquadType; n: number; lead: boolean; state: 'hold' | 'follow' | 'fight'; hp: number[] } | null; near: SquadType | null;
 }
 /** refreshed a few times a second rather than in every snapshot */
 export interface SlowInfo {

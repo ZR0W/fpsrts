@@ -1,19 +1,25 @@
 # Combat report: squad penalties, suppression, damage, and what an officer could improve
 
-Nothing in the game was changed for this report. It describes the game as it was just before the supply truck's medics were added (commit be026f7), so line numbers in `sim/game.ts` may be a few lines off. **Two things have changed since, and sections 2, 4 and 5 describe the game with both:** every weapon has three damage numbers (bullet, explosion, anti-armor) in place of one with a type, and a bullet's damage now depends on how its target stands, lies or runs, while the computer's chance to hit depends on the shooter. **Not run again:** the fights in section 3 and the tests behind section 6, so their winning chances are those of the old rules. The ideas in section 6 have **not been built**. References to lines of code have not been updated.
+This page describes the game's present rules. It began as a report on the game before the supply truck's medics (commit be026f7). Since then:
+
+- every weapon has three damage numbers (bullet, explosion, anti-armor) in place of one with a type;
+- how a target stands, lies or runs decides what share of a bullet's damage it receives, and the chance to hit is up to the shooter;
+- officers join a squad as an extra man with their own health, and give riflemen, HMG, mortar, sniper and bazooka teams a bonus;
+- mortar crews start wide and range in, and an officer's shells land exactly where he aims.
+
+**Still from the old game:** the table marked "Before" in section 3, the tests behind section 6, fights and times to kill with a mortar crew, and the line numbers behind `game:`.
 
 **How to read the numbers.** **[R]** = read from the code. **[W]** = worked out from those numbers. **[M]** = measured by running the real game rules without graphics, with the number of runs. All tests used flat, open ground. *Computer's men* means everybody whom no player controls, on both sides. *Escorts* are the computer's men in a squad led by a player. File names stand in brackets: `game` is `sim/game.ts`, `control` is `shared/control.ts`, `rules`, `weapons`, `units` and `setpieces` are in `shared/config/`. Ranges and sight are in [unit-ranges.md](unit-ranges.md) and are not repeated here.
 
 ## 1. Short answer
 
-- **An officer gives a squad no bonus today.** No number improves for his men. What he adds is his own aim, the computer hits him 30% less often, and he can crouch and lie down. What he takes away: the squad can't retreat, takes no orders, and he gives up his own 220-health body.
+- **When this was measured, an officer gave a squad no bonus.** What he added was his own aim, the computer hits him 30% less often, and he can crouch and lie down. What he took away: the squad can't retreat, takes no orders, and he gave up his own 220-health body. He now keeps his body, and gives a bonus (section 3).
 - **His own aim is worth a lot.** A computer's rifle does 10 damage a second to a standing man at half range, a player's up to 17. One rifle squad against its equal at 30 m won 55% unled and 76% with an average scripted player in it [M, 250 runs, old rules].
-- **But next to riflemen he is worth more than as their leader.** The same player beside the unled squad, with his own 220 health and submachine gun, won 100%. Snipers gain nothing from an average leader either. An HMG, a tank and a mortar do gain from being led.
+- **But next to riflemen he was worth more than as their leader** (no longer so). The same player beside the unled squad, with his own 220 health and submachine gun, won 100%. Snipers gain nothing from an average leader either. An HMG, a tank and a mortar do gain from being led.
 - **The computer's men miss because of a dice roll; a player's bullets are real.** So accuracy bonuses only help escorts. Suppression costs a computer's man five sixths of his hits and a player with a rifle or sniper rifle almost none.
 - **Only the heavy MG pins**, in 1.3 s. Mortar and tank shells suppress for a second or two at a time. Three rifle squads firing at one squad together never even suppress it.
 - **Suppression protects only because men lie down.** They receive half the bullet damage of a standing man, the same as a player who lies down. Before, it was a quarter.
 - **Damage is simple:** each of a weapon's three damage numbers × what the target's type lets through × distance. A bullet's part is then multiplied by how the target stands (60% standing still, 50% moving, 45% crouching, 30% lying or retreating) and by his cover. Bullets do 3% to a tank, 35% to a jeep.
-- **Build first:** riflemen whose escorts keep firing while pinned. It runs on the server only.
 
 ## 2. Squad penalties
 
@@ -89,11 +95,11 @@ For a rifle or sniper rifle a player's penalties are too small to notice. **Lowe
 
 | Penalty | Computer's crew | Player | Config name, where |
 |---|---|---|---|
-| Mortar scatter: furthest off (average is half) | 2 m + 6% of the distance: 5 m at 50 m | 1 m + 3%: 2.5 m at 50 m | `miss`, `missPer` game:585; the player's is fixed in the code, game:433 |
+| Mortar scatter: furthest off (average is half) | 12 m for the first shell on a place, then 8.4, 5.9, 4.1, 2.9 and 2 m, at any distance | none | `MORTAR` in rules, `sim/mortar.ts` |
 | Mortar shell's flight | 1.3 s + 1 s for each 28 m: 3.1 s at 50 m | same | fixed in the code, game:385 |
 | Mortar crews don't aim ahead of walking men | always | he can | game:586 |
 | Rocket and tank shell scatter | up to 0.3 m + 2.5% to either side: 1.05 m at 30 m | tiny; his aim | game:366 |
-| Suppressed or pinned: mortar scatter | × 2.5 | × 2.5 | `PINNED.wild` |
+| Suppressed or pinned: mortar scatter | × 2.5 | none | `PINNED.wild` |
 | Suppressed or pinned: rocket scatter | × 2.5 | spread × 1.6 | same |
 | Suppressed: reload of mortar and bazooka | half speed | **no penalty** | `PINNED.reload`, game:578, :593 |
 | Time between mortar shells | 5.5 s | 3.3 s | `crewGap`, `rof` |
@@ -108,15 +114,15 @@ For a rifle or sniper rifle a player's penalties are too small to notice. **Lowe
 
 Seconds from standing still to the first shot of the main weapon, target already in range [M, 60 runs each]: riflemen 0.3, bazooka 1.2, sniper 1.1, mortar 2.0, HMG 2.2, tank 2.8 (reaching the spot includes turning).
 
-What scatter and movement do to a mortar crew's shell on a rifle squad [M, 12 runs of 120 s each]:
+What scatter and movement do to a mortar crew's shell on a rifle squad: average of the first 10 shells, all five men in the open and none dying [M, 40 runs each]:
 
 | Distance | Squad stands: damage a shell | Squad walks: damage a shell | Crew suppressed, squad stands |
 |---|---|---|---|
-| 30 m | 222 | 23 | 128 |
-| 50 m | 202 | 18 | 99 |
-| 70 m | 174 | 17 | 79 |
+| 30 m | 219 | 32 | 145 |
+| 50 m | 201 | 16 | 135 |
+| 70 m | 196 | 9 | 133 |
 
-Walking makes a computer's mortar about ten times less harmful. A crew bazooka hits a still tank nearly always (99% at 45 m), a driving jeep at 40 m 56% of the time, and drops to 55% against a tank at 45 m when suppressed [M, 12 runs each].
+Against a standing squad the first shell does about 100, the third 180 to 200, and from the sixth on 230 to 260. Walking makes a computer's mortar 7 to 20 times less harmful, because it always shells the place where the men were. A crew bazooka hits a still tank nearly always (99% at 45 m), a driving jeep at 40 m 56% of the time, and drops to 55% against a tank at 45 m when suppressed [M, 12 runs each].
 
 ### Target choice
 
@@ -161,31 +167,50 @@ Walking makes a computer's mortar about ten times less harmful. A crew bazooka h
 
 ## 3. What an officer changes today
 
-**Joining (E, within 4.5 m, game:194–210).** He takes over the man with the heavy weapon if there is one, otherwise the nearest man, with **that man's health**, ammunition, reload and set-up. His own body disappears with its health kept. The squad does not get an extra man. A retreating squad can't be joined.
+**Joining (E, within 4.5 m, `sim/lead.ts`).** He is **one man more**, standing where he is, with **his own body and health** (220 at most). He takes the special weapon with its rounds, reload and set-up; the soldier who had it carries a rifle. With riflemen he has a rifle and his submachine gun. The rest of his own gear waits until he leaves. A gun more than 3 m away has to be set up again. A second officer is one more rifleman, without a bonus. A retreating squad can't be joined.
 
 | | Led by a player | Unled |
 |---|---|---|
 | Orders | none; the commander can't move it, even to safety | all |
 | Retreat (1.5 × speed, half damage: bullets 30% instead of 60%) | **impossible**, also when pinned. He must leave first | yes |
 | Main weapon | the player's real aim | dice |
-| Being hit by the computer's bullets | leader × 0.7, escorts as usual. A jeep or tank he drives also × 0.7 | as usual |
-| Escorts' accuracy, damage, health, reload | the same | the same |
+| Being hit by the computer's bullets | leader × 0.7, **with snipers × 0.45**, escorts as usual. A jeep or tank he drives also × 0.7 | as usual |
+| Escorts' accuracy, damage, health, reload | the same, but **suppressed riflemen hit × 0.4** | the same, suppressed × 0.2 |
 | Escorts' targets | they choose their own, nearest first | same |
 | Do escorts shoot while walking? | Yes, as often and as well as standing: 21 shots in 8 s both ways [M, 40 runs] | yes |
 | Cover | **escorts step into cover** within about 6 m once in a fight (game:562) | never look for it in a fight; only the computer commander picks spots in cover for support teams |
 | Spread out | 7.7 m after following | 2.4 to 4.8 m |
 | Speed | leader 3.2 m/s, sprint 4.3; HMG and mortar teams gain most | 2.7 (HMG, mortar), 3.0 (bazooka), 3.2 |
 | Suppression | shared by the whole squad, leader too. Same limits, same fading | same |
-| Pinned | escorts lie still and silent; the leader is thrown to the ground, crawls and **can still fire** | nobody moves or fires |
-| Set-up / turning an HMG | 1.4 s / 3.4 s | 2.2 s / 4.6 s |
-| Mortar | half the scatter, 1.6 × the shells, can aim ahead; but only sees what he sees himself | shoots at what anybody on the side sees |
+| Pinned | escorts lie still and silent, but **riflemen keep firing**; the leader is thrown to the ground, crawls and can still fire | nobody moves or fires |
+| Set-up / turning an HMG | **0.8 s** / 2.2 s [W] | 2.2 s / 4.6 s |
+| Arc of an HMG | **32°** to either side | 24° |
+| Bazooka reload | **3.9 s** | 5.5 s |
+| Mortar | no scatter, 1.6 × the shells, can aim ahead; but only sees what he sees himself | shoots at what anybody on the side sees |
 | Points and healing at HQ | same | same |
+| Healing elsewhere | the officer alone: 3 health a second after 8 quiet seconds | none, but for the supply truck |
 | Driving under fire | suppression does not slow a jeep or tank he drives | slows to 0.8 |
 
-**If he dies,** the squad loses that man, somebody else picks up the heavy weapon, and the next player in it leads. Otherwise the squad stops and is the commander's again. The player is back at HQ after 6 s with 220 health, for nothing (game:304).
-**If he leaves,** his old body steps out with its old health and is never suppressed. That also works as an escape from a pinned squad.
+**If he dies,** the squad keeps all its soldiers, one of them picks up the special weapon, and the next player in it leads. Otherwise the squad stops and is the commander's again. The player is back at HQ after 6 s with 220 health, for nothing (game:304).
+**If he leaves,** he steps out with the health he has, the weapon goes back to a soldier, and he is no longer suppressed. That also works as an escape from a pinned squad.
+**If all the soldiers die,** the squad lives on through him, and can be filled up at HQ to its usual number of soldiers. If he leaves it then, it is gone.
 
 ### Is a led squad stronger? [M]
+
+**Now,** compared with leading as it was, both under the present rules for hits and damage. The scripted "average" player described below, 200 runs each (random error up to ±7 points):
+
+| Fight | Unled | Led, old way | Led now | Beside the squad | Leader killed, old way → now |
+|---|---|---|---|---|---|
+| Riflemen v riflemen, 30 m | 56% | 78% | 100% | 100% | 73% → 4% |
+| Two rifle squads, one led, v HMG + riflemen, 32 m | 0% | 27% | 100% | 1% | 90% → 0% |
+| Sniper v rifle squad from 72 m | 53% | 40% | 100% | 77% | 84% → 6% |
+| Sniper v sniper, 65 m | 41% | 42% | 95% | 48% | 91% → 35% |
+| HMG v rifle squad from the side, 32 m | – | 57% | 100% | – | 60% → 0% |
+| HMG v rifle squad from 35° to the side, 45 m | – | 54% | 93% | – | 7% → 0% |
+
+Most of this comes from the extra man and his 220 health, not from the bonuses: without its bonus the sniper leader still wins 96% and 90%. Even a leader who does nothing wins 98% with riflemen, where it was 46%.
+
+**Before,** as measured for this report:
 
 **These are fights under the old rules** (see the top of this page). A scripted player is not a human. "Average" needs 0.6 s for a new target and has an aim that wobbles by about 40 cm at 30 m; "good" 0.35 s and 18 cm. He stands still, uses the squad's weapon and never uses cover, so real players will differ. 100 runs each (random error up to ±10 points).
 
@@ -203,8 +228,8 @@ Walking makes a computer's mortar about ten times less harmful. A crew bazooka h
 Shown: how often the squad won. What to take from it:
 
 - An unled HMG holds an attack but hardly ever kills it, because the crew lets go of pinned men beyond 27.7 m. A player doesn't.
-- **A sniper team needs a good shot**: an average player makes it worse than the computer does.
-- A leader who does nothing makes any squad worse: one gun is silent.
+- **A sniper team needed a good shot**: an average player made it worse than the computer does.
+- A leader who did nothing made any squad worse: one gun was silent.
 - **The officer's own body is the strongest thing he brings.** Over 250 runs, riflemen v riflemen: led 76%; led with the submachine gun instead of the rifle 90%; led, if he kept his 220 health, 96%; beside the squad 100%. An average officer alone beat a full rifle squad at 25 m in 30 of 100 runs.
 
 A jeep is not in the table: its gunner always fires by himself, and the script didn't drive.
@@ -270,7 +295,7 @@ A squad of five that can't be killed, in the open, 60 s of fire [M, 60 runs each
 | Computer's men shoot | hits × 0.17; mortar and bazooka scatter × 2.5, reload at half speed | not at all; no reloading, no new targets, an HMG can't turn. Set-up time does go on |
 | Computer's squad moves | × 0.8, crawling | stays where it is |
 | Retreat | allowed, full 1.5 × speed, on their feet, and also at 30% | the same |
-| The leader | **stays on his feet if he likes**, and is hit accordingly; pace × 0.7, spread × 1.6, mortar × 2.5 | thrown to the ground (not at a set-up weapon), crawls at × 0.25, still fires and reloads. He has to get up himself afterwards |
+| The leader | **stays on his feet if he likes**, and is hit accordingly; pace × 0.7, spread × 1.6 | thrown to the ground (not at a set-up weapon), crawls at × 0.25, still fires and reloads. He has to get up himself afterwards |
 | His escorts | as the computer's men | as the computer's men; they don't follow him |
 | Orders | all | accepted, carried out once it lifts; retreat at once |
 | Points | captures as usual | captures as usual |
@@ -469,13 +494,13 @@ A house loses its roof, and its cover, once half its walls are gone. High solid 
 
 ## 6. Ideas: what an officer could improve, by unit
 
-**None of this is built**, and it was tried under the old rules, when suppressed men received a quarter of the normal bullet damage. I tried most of it in a throw-away copy of the game, with the average scripted player as leader.
+**Riflemen, HMG (with the wider arc), sniper and bazooka are built**, with the start values below. Jeep and tank are not. The effects in the table were measured in a throw-away copy of the game, with the average scripted player as leader who still took over a soldier's body; section 3 has the results of the finished rules.
 
 ### Three lessons from trying it
 
 - **Don't take suppression away faster.** Fading twice as fast cost riflemen wins: 89% down to 71% against an HMG, 93% down to 82% in a two-squad fight (250 runs each). They lost the protection and stood up into the next burst. Suppression protects much less now, so this may no longer hold.
 - **Better aim for suppressed escorts does little alone**, because under an HMG they are mostly pinned and don't fire at all.
-- **Halving a player's mortar scatter does almost nothing** (+3 to 4% damage), because his own aiming error is larger.
+- **Halving a player's mortar scatter does almost nothing** (+3 to 4% damage), because his own aiming error is larger. (It has none any more.)
 
 ### The table
 
@@ -495,7 +520,7 @@ Small extras, only if a bonus feels thin: HMG arc 24° → 32° (wins against a 
 
 ### Something bigger than any bonus: the officer's body
 
-Leading costs him 120 health (220 → 100, or 75 with snipers) and takes one gun off the field. Letting the leader **keep his 220 health** raised riflemen v riflemen from 76% to 96% [M, 250]. That is stronger than every bonus above, and nearly as good as standing beside the squad. If you want players to lead, a middle way (say 150 health) may matter more than the bonuses. It should be decided together with them.
+**Built: he keeps his body and his 220 health, and is an extra man.** Before, leading cost him 120 health (220 → 100, or 75 with snipers) and took one gun off the field. In the test, letting the leader **keep his 220 health** raised riflemen v riflemen from 76% to 96% [M, 250]. That is stronger than every bonus above.
 
 ### Keeping it fair for the computer's side
 
@@ -516,11 +541,11 @@ Leading costs him 120 health (220 → 100, or 75 with snipers) and takes one gun
 ## 7. Odd things and questions for you
 
 1. **HMG crews let go of pinned men beyond 27.7 m** (already in [unit-ranges.md](unit-ranges.md)). The effect is large: against one attacking rifle squad, an unled HMG had no result after 90 s in 100 of 100 runs. With the new damage table it wins 98% within three minutes [M]. *Keep it as a "holds but doesn't kill" weapon?*
-2. **Riflemen do better with the officer beside them than leading them** (section 3). *Is that what you want?*
+2. ~~Riflemen do better with the officer beside them than leading them.~~ No longer so (section 3).
 3. **Rifles can't suppress.** Their setting (0.04) is far below what fades away. *Should several squads firing together suppress?* At 0.15 a shot one full squad would need about 11 s to do it [W].
 4. **An officer alone can't be suppressed.** *Intended?*
 5. **Led squads can't retreat**, not even when pinned. *Should the leader be able to order it?*
-6. **Set-up time in the stat editor counts only for the computer.** A player always needs 1.4 s, so a bazooka is slower to set up for him than for the crew (1.2 s).
+6. **Set-up time in the stat editor counts only for the computer.** A player always needs 1.4 s (0.8 s for the leader of an HMG team, which is a setting), so a bazooka is slower to set up for him than for the crew (1.2 s).
 7. **Settings that do nothing:** suppression of all blast weapons (section 4); "share of spread when aiming" for the HMG, bazooka and tank gun; spread, recoil and "fully automatic" of the jeep's MG, which no player fires; recoil at today's values.
 8. **The heavy MG is slower than its setting.** It says 9 rounds a second. A crew fires 7.6 and a player 8.6 during a belt, because the game counts in steps of 1/30 and 1/60 s [M, W].
 9. **A near miss by a player** counts only where the bullet lands, not where it passes. Firing just over men's heads does nothing if there is open field behind them. HMGs too.
