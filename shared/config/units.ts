@@ -31,7 +31,7 @@ export const TYPES: Record<SquadType, SquadDef> = {
     vehicle: true, drive: { max: 7, rev: 3, acc: 4, turn: 1.2, aiTurn: 1.5, r: 1.6, hitR: 1.7, h: 2.7 },
   },
 };
-/** an officer on his own. In a squad he takes over one of its men, with that man's health */
-export const OFFICER = { hp: 220, heal: 10, respawn: 6, takes: flesh() };
+/** An officer, on his own or with a squad on foot. `heal`: health a second at HQ; `rest`: anywhere else, once he and his squad have been out of combat for `quiet` seconds and are not suppressed. The faster one counts */
+export const OFFICER = { hp: 220, heal: 10, rest: 3, quiet: 8, respawn: 6, takes: flesh() };
 /** any player on foot */
 export const PLAYER = { speed: 3.2, sprint: 1.35, aimSpeed: 0.55, moveSpread: 1.8, suppSpread: 1.6, hit: 0.7 };

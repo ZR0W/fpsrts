@@ -94,13 +94,13 @@ test('officers join squads, take the crew weapon, share a squad and hand it over
   warp(b, q.px, q.pz); g.joinSquad(b); assert.equal(b.c.wpn, 'rifle'); assert.equal(q.leader, a);
   g.leaveSquad(a); assert.equal(q.leader, b); assert.equal(a.ent, a.officer); assert.equal(a.c.wpn, 'smg'); g.leaveSquad(b); assert.equal(q.leader, null);
 });
-test('an officer who joins takes over the man as he is, and hands him back the same way', () => {
+test('an officer who joins takes over the gun as it is, and hands it back the same way', () => {
   const g = quiet(), p = g.players.get(2)!, q = g.spawnSquad(0, 'hmg', -60, 30), gun = q.men.find(m => m.w === 'hmg')!; run(g, WEAP.hmg.setup! + 2); const arc = q.arc!; assert.ok(q.arc !== null);
-  gun.ammo = 17; p.c.ammo.smg = 5; warp(p, q.px, q.pz); g.joinSquad(p); assert.equal(p.ent, gun); assert.equal(p.c.ammo.hmg, 17); assert.equal(p.c.set, 1, 'the gun stays set up'); assert.equal(p.c.setDir, arc); run(g, 0.5); assert.equal(p.c.set, 1);
-  p.c.ammo.hmg = 9; const at = { x: gun.x, z: gun.z }; g.leaveSquad(p); assert.equal(gun.ammo, 9); assert.equal(p.c.ammo.smg, 5, 'his own weapon is as he left it'); run(g, 0.5);
+  gun.ammo = 17; p.c.ammo.smg = 5; warp(p, q.px, q.pz); g.joinSquad(p); assert.equal(p.ent, p.officer); assert.equal(gun.w, 'rifle'); assert.equal(p.c.ammo.hmg, 17); assert.equal(p.c.set, 1, 'the gun stays set up'); assert.equal(p.c.setDir, arc); run(g, 0.5); assert.equal(p.c.set, 1);
+  p.c.ammo.hmg = 9; const at = { x: gun.x, z: gun.z }; warp(p, gun.x + 1, gun.z); g.leaveSquad(p); assert.equal(gun.w, 'hmg'); assert.equal(gun.ammo, 9); assert.equal(p.c.ammo.smg, 5, 'his own weapon is as he left it'); run(g, 0.5);
   assert.ok(q.setupT >= WEAP.hmg.setup! && q.arc !== null && Math.abs(q.arc - arc) < 0.01, 'still set up'); assert.ok(Math.hypot(gun.x - at.x, gun.z - at.z) < 0.4);
   // half-way through a reload, and through setting up
-  const r = g.spawnSquad(0, 'rifle', -60, 45); run(g, 1); for (const m of r.men) { m.ammo = 0; m.rel = 1.5; } warp(p, r.px, r.pz); g.joinSquad(p); assert.equal(p.c.ammo.rifle, 0); assert.equal(p.c.rel, 1.5); g.leaveSquad(p); assert.equal(r.men[0].ammo, 0);
+  const r = g.spawnSquad(0, 'rifle', -60, 45); run(g, 1); for (const m of r.men) { m.ammo = 0; m.rel = 1.5; } warp(p, r.px, r.pz); g.joinSquad(p); assert.equal(p.c.ammo.rifle, WEAP.rifle.mag, 'he has a rifle of his own'); p.c.ammo.rifle = 0; g.leaveSquad(p); g.joinSquad(p); assert.equal(p.c.ammo.rifle, 0); assert.ok(p.c.rel > 0); g.leaveSquad(p); assert.equal(r.men[0].ammo, 0);
   const n = g.spawnSquad(0, 'hmg', -60, 58); run(g, 0.5); n.setupT = WEAP.hmg.setup! / 2; warp(p, n.px, n.pz); g.joinSquad(p); assert.ok(Math.abs(p.c.set - 0.5) < 0.01 && p.c.setting); run(g, 0.1);
 });
 test('a mortar crew keeps its set-up and its wait for the next shell', () => {
@@ -207,11 +207,11 @@ test('a flood of commands cannot make a player faster', () => {
 });
 test('death in a squad: the squad survives, the officer returns at HQ', () => {
   const g = quiet(), p = g.players.get(2)!, q = g.spawnSquad(0, 'rifle', -40, 30); run(g, 1); warp(p, q.px, q.pz); g.joinSquad(p); g.damage(p.ent!, 999, null);
-  assert.ok(p.dead); assert.ok(q.alive); assert.equal(q.leader, null); assert.equal(aliveMen(q).length, 4); run(g, OFFICER.respawn + 0.5); assert.ok(!p.dead); assert.ok(world.inHQ(p.ent!.x, p.ent!.z, 0));
+  assert.ok(p.dead); assert.ok(q.alive); assert.equal(q.leader, null); assert.equal(aliveMen(q).length, 5, 'he was one more'); run(g, OFFICER.respawn + 0.5); assert.ok(!p.dead); assert.ok(world.inHQ(p.ent!.x, p.ent!.z, 0));
 });
-test('a dropped officer: AI takes the body, reconnecting takes it back', () => {
+test('a dropped officer steps out of the squad, the computer runs him, and reconnecting takes him back', () => {
   const g = quiet(), p = g.players.get(2)!, q = g.spawnSquad(0, 'rifle', -40, 30); run(g, 1); warp(p, q.px, q.pz); g.joinSquad(p); const body = p.ent;
-  g.setConnected(p, false); assert.equal(q.leader, null); g.order(q, 'move', -50, 20); run(g, 3); g.setConnected(p, true); assert.equal(p.ent, body); assert.equal(q.leader, p); assert.ok(Math.abs(p.c.x - body!.x) < 0.01);
+  g.setConnected(p, false); assert.equal(q.leader, null); g.order(q, 'move', -50, 20); run(g, 3); g.setConnected(p, true); assert.equal(p.ent, body); assert.equal(body, p.officer); assert.equal(body!.sq, null); assert.equal(q.leader, null); assert.ok(Math.abs(p.c.x - body!.x) < 0.01);
   g.setConnected(p, false); g.kill(body!); assert.ok(p.dead); run(g, 7); g.setConnected(p, true); assert.equal(p.ent, p.officer); assert.equal(p.ent!.ctl, p);
   g.removePlayer(2); assert.ok(!g.soldiers.includes(p.officer!)); run(g, 1);
 });

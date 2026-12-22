@@ -22,6 +22,10 @@ export const MORTAR = { first: 12, best: 2, shells: 5, keep: 16, stay: 12, quiet
 /** A set-up HMG fires only `arc` radians to either side of where it was laid. A computer crew with enemies only outside that waits `wait` seconds, then
  *  spends `pack` seconds packing up before it sets up again facing them. After `calm` quiet seconds it turns back to the way it was told to face */
 export const HMG = { arc: 0.42, wait: 1, pack: 1.4, calm: 5 };
+/** What a player who leads a squad on foot changes, besides his own aim. Riflemen: his men fire on while pinned, and when suppressed hit `aim` times as often as usual instead of PINNED.aim.
+ *  HMG: he sets up or packs in within `setup` seconds instead of 1.4, and covers `arc` radians to either side instead of HMG.arc. Sniper: the computer hits him `hidden` times as often instead of PLAYER.hit.
+ *  Bazooka: he reloads `load` times as fast, which makes 3.9 s of 5.5. Jeeps and tanks gain nothing. The rules are in shared/lead.ts and sim/lead.ts */
+export const LEAD = { aim: 0.4, setup: 0.8, arc: 0.56, hidden: 0.45, load: 1.41 };
 /** an officer's grenades. `again`: seconds until a thrown one is replaced; `speed`, `fall`, `lift`: how it flies, and how far above the sight it is thrown (radians) */
 export const GRENADE = { again: 12, speed: 18, fall: 12, lift: 0.22 };
 /** An officer's smoke canisters, thrown like a grenade. Where one lands it marks a confirmed target. `again`: seconds until a thrown one is replaced; `last`: seconds it smokes */
