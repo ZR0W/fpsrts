@@ -67,7 +67,7 @@ export const man = (): Man => ({ p: BODY.stand.slice(), phase: 0, go: 0, vf: 0, 
 const to = new Float64Array(N);
 /** the pose for what he is doing goes to `to` */
 function aim(m: Man, d: Doing) {
-  const still = d.speed < 0.35, stuck = d.pin && still, set = d.up && !!(WAYS[d.w] ?? RIFLE).up; let b: BodyName, h: Hold; const W = WAYS[d.w] ?? RIFLE;
+  const still = d.speed < 0.35, stuck = d.pin && still && !d.firing, set = d.up && !!(WAYS[d.w] ?? RIFLE).up; let b: BodyName, h: Hold; const W = WAYS[d.w] ?? RIFLE;
   if (!d.alive) b = d.front ? 'onFace' : 'onBack'; else if (set) b = stuck ? 'duck' : d.w === 'hmg' ? 'gunner' : d.w === 'mortar' ? 'server' : 'kneel'; else if (stuck) b = d.cramped ? 'duck' : 'cower'; else if (d.low) b = d.cramped ? 'kneel' : 'prone'; else if (d.crouch) b = 'crouch'; else b = d.kneel && still ? 'kneel' : 'stand';
   if (d.low && d.cramped && !still) b = 'crouch'; h = set ? W.up! : b === 'prone' ? W.low ?? W.rest : d.firing && d.speed < 4 ? W.aim : still ? (b === 'kneel' || b === 'crouch' ? W.aim : W.rest) : W.carry;
   to.set(BODY[b]); to[TWIST] += h.twist * (b === 'stand' || b === 'kneel' || b === 'crouch' ? 1 : 0.5); for (let i = 0; i < 6; i++) to[GUN + i] = h.at[i]; to[LAID] = h.laid ? 1 : 0; to[FREER] = h.r ? 0 : 1; to[FREEL] = h.l ? 0 : 1; to[SWING] = 1; if (h.r) m.gripR = h.r; if (h.l) m.gripL = h.l; m.hold = h;

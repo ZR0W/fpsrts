@@ -1,6 +1,7 @@
 // One player's body: walking, aiming, reloading, setting up, driving. The server runs this for real; the client runs the
 // very same code ahead of time so your own movement feels instant, then replays it on top of each server correction.
-import { CROUCH, GRENADE, SATCHEL, SMOKE, isThrown, SUPPLY, HMG, PINNED, STUCK, clamp, lerp, PLAYER, turn, vehicleOf, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
+import { CROUCH, GRENADE, SATCHEL, SMOKE, isThrown, SUPPLY, PINNED, STUCK, clamp, lerp, PLAYER, turn, vehicleOf, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
+import { gunArc, loadRate, setupTime, type Led } from './lead.ts';
 import type { Vec3, World } from './world.ts';
 
 export const CMD_DT = 1 / 60;
@@ -24,7 +25,7 @@ export const newCtl = (x: number, z: number, yaw: number, wpn: WeaponKey = 'smg'
 });
 export type FireResult = 'fire' | 'setup' | /** a satchel charge has been planted here */ 'plant' | /** or set off */ 'detonate' | null;
 
-export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean; pin?: boolean; /** near a supply truck */ fast?: boolean; kit: readonly WeaponKey[] }): FireResult {
+export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean; pin?: boolean; /** near a supply truck */ fast?: boolean; /** the kind of squad he leads, if he leads one */ led?: Led; kit: readonly WeaponKey[] }): FireResult {
   const dt = CMD_DT, b = cmd.b, on = (m: number) => (b & m) !== 0;
   c.pitch = clamp(cmd.p, -1.35, 1.35);
   if (c.drive) {
@@ -35,8 +36,8 @@ export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean
   const w = WEAP[c.wpn], low = c.crouch;
   c.yaw = wrapA(cmd.y);
   if (on(BTN.SETUP) && w.setup && !c.setting && c.rel <= 0) { c.setTo = c.set < 0.5; c.setting = true; if (c.setTo) c.setDir = c.yaw; }
-  if (c.setting) { c.set = clamp(c.set + (c.setTo ? 1 : -1) * dt / 1.4, 0, 1); if (c.set === (c.setTo ? 1 : 0)) c.setting = false; }
-  if (c.set >= 1 && c.wpn === 'hmg') c.yaw = wrapA(c.setDir + clamp(wrapA(c.yaw - c.setDir), -HMG.arc, HMG.arc));
+  if (c.setting) { c.set = clamp(c.set + (c.setTo ? 1 : -1) * dt / setupTime(env.led), 0, 1); if (c.set === (c.setTo ? 1 : 0)) c.setting = false; }
+  if (c.set >= 1 && c.wpn === 'hmg') c.yaw = wrapA(c.setDir + clamp(wrapA(c.yaw - c.setDir), -gunArc(env.led === 'hmg'), gunArc(env.led === 'hmg')));
   let mx = +on(BTN.RIGHT) - +on(BTN.LEFT), mz = +on(BTN.FWD) - +on(BTN.BACK);
   if (c.set > 0 || c.setting) mx = mz = 0;
   // a set-up weapon has its own height, and the water is too deep to duck in; running stands you up
@@ -47,7 +48,7 @@ export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean
   if (l) { const go = spd * world.climb(c.x, c.z, vx / l, vz / l) * dt; c.x += vx / l * go; c.z += vz / l * go; }
   world.pushOut(c, 0.35);
   // weapon
-  tickGun(c, env.fast);
+  tickGun(c, env.fast, loadRate(env.led));
   const i = env.kit.indexOf(c.wpn), want = on(BTN.SLOT1) ? env.kit[0] : on(BTN.SLOT2) ? env.kit[1] : on(BTN.SLOT3) ? env.kit[2] : on(BTN.SLOT4) ? env.kit[3] : on(BTN.SLOT5) ? env.kit[4] : on(BTN.SWITCH) && i >= 0 ? next(env.kit, i) : undefined;
   if (want && want !== c.wpn) { c.wpn = want; c.ads = c.rel = c.kick = c.plant = 0; c.cd = 0.35; return null; }
   if (c.wpn === 'satchel') return satchel(c, on(BTN.FIRE), on(BTN.SETUP));
@@ -64,11 +65,11 @@ function satchel(c: Ctl, hold: boolean, fire: boolean): FireResult {
   if (!hold || c.moving || c.laid || c.satch > 0) { c.plant = 0; return null; }
   if ((c.plant += CMD_DT) < SATCHEL.plant) return null; c.plant = 0; c.laid = true; return 'plant';
 }
-function tickGun(c: Ctl, fast = false) {
+function tickGun(c: Ctl, fast = false, load = 1) {
   const dt = CMD_DT * (fast ? SUPPLY.rate : 1); c.cd = Math.max(0, c.cd - dt); if (c.ammo.grenade >= WEAP.grenade.mag) c.nade = 0; else if ((c.nade += dt) >= GRENADE.again) { c.nade = 0; c.ammo.grenade++; }
   if (c.ammo.smoke >= WEAP.smoke.mag) c.smk = 0; else if ((c.smk += dt) >= SMOKE.again) { c.smk = 0; c.ammo.smoke++; }
   c.satch = Math.max(0, c.satch - dt);
-  c.kick = Math.max(0, c.kick - CMD_DT * 0.35); if (c.rel > 0) { c.rel -= dt; if (c.rel <= 0) { c.rel = 0; c.ammo[c.wpn] = WEAP[c.wpn].mag; } }
+  c.kick = Math.max(0, c.kick - CMD_DT * 0.35); if (c.rel > 0) { c.rel -= dt * load; if (c.rel <= 0) { c.rel = 0; c.ammo[c.wpn] = WEAP[c.wpn].mag; } }
 }
 function pull(c: Ctl): FireResult {
   const w = WEAP[c.wpn]; if (c.cd > 0 || c.rel > 0 || !w.mag) return null;

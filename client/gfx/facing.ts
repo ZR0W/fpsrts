@@ -1,8 +1,9 @@
 // The commander's view of set-up machine guns: a fan on the ground showing the arc each one can fire in, in its side's color.
 // All the fans are one mesh, rebuilt each frame to follow the ground.
 import * as THREE from 'three';
-import { HMG, TEAMS } from '../../shared/defs.ts';
+import { TEAMS } from '../../shared/defs.ts';
 import type { Team } from '../../shared/defs.ts';
+import { gunArc } from '../../shared/lead.ts';
 import type { Ent } from '../../shared/protocol.ts';
 import type { World } from '../../shared/world.ts';
 
@@ -20,9 +21,9 @@ export class Facing {
   update(ents: Ent[], plan: { x: number; z: number; tyaw: number; team: Team } | null = null) {
     const guns = ents.filter(e => e.alive && e.up && e.w === 'hmg').slice(0, plan ? MOST - 1 : MOST), all = plan ? [...guns, plan] : guns; let n = 0;
     for (const e of all) {
-      const c = e === plan ? PLAN : this.tint[e.team];
+      const c = e === plan ? PLAN : this.tint[e.team], arc = gunArc(e !== plan && (e as Ent).player);
       for (let r = 0; r < RINGS.length; r++) for (let a = 0; a < RAYS; a++) {
-        const i = n * EACH + r * RAYS + a, side = a / (RAYS - 1) * 2 - 1, yaw = e.tyaw + side * HMG.arc, x = e.x + Math.sin(yaw) * RINGS[r], z = e.z + Math.cos(yaw) * RINGS[r], fade = 1 - r / (RINGS.length - 1);
+        const i = n * EACH + r * RAYS + a, side = a / (RAYS - 1) * 2 - 1, yaw = e.tyaw + side * arc, x = e.x + Math.sin(yaw) * RINGS[r], z = e.z + Math.cos(yaw) * RINGS[r], fade = 1 - r / (RINGS.length - 1);
         this.pos.set([x, this.world.ground(x, z) + 0.25, z], i * 3); this.col.set([c.r, c.g, c.b, fade * (Math.abs(side) > 0.99 ? 1 : 0.42)], i * 4); // brightest along the two edges
       }
       n++;

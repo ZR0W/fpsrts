@@ -1,7 +1,7 @@
 // Which balance values the host can change while playing (a cheat), what each one means, and its limits. The values
 // themselves are in config/. Every number there must be listed here or skipped on purpose: starting the game checks it.
 import { clamp, DAMAGE_KINDS } from './defs.ts';
-import { COMBAT, COVER, CROUCH, ECONOMY, FIRE, GRENADE, GROUND, HMG, HQ_GUN, PINNED, REPAIR, SATCHEL, SIGHT, SLOPE, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, WADE } from './config/rules.ts';
+import { COMBAT, COVER, CROUCH, ECONOMY, FIRE, GRENADE, GROUND, HMG, HQ_GUN, LEAD, PINNED, REPAIR, SATCHEL, SIGHT, SLOPE, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, WADE } from './config/rules.ts';
 import { DUMP, MORTAR_PIT, TOWER } from './config/setpieces.ts';
 import { OFFICER, PLAYER, TYPES } from './config/units.ts';
 import { WEAP } from './config/weapons.ts';
@@ -29,7 +29,7 @@ const WEAPON: Record<string, Spec> = {
 const TAKES = { 'takes.bullet': UNIT['takes.bullet'], 'takes.explosion': UNIT['takes.explosion'], 'takes.piercing': UNIT['takes.piercing'] };
 const BLAST = { radius: WEAPON.radius, edge: WEAPON.edge, av: WEAPON.av };
 const RULES: Record<string, [title: string, values: object, specs: Record<string, Spec>]> = {
-  officer: ['Officer', OFFICER, { hp: ['Health', 1, 10000], heal: ['Healing at HQ (health/s)', 0, 1000], respawn: ['Seconds until a new one arrives', 0.5, 120], 'takes.bullet': UNIT['takes.bullet'], 'takes.explosion': UNIT['takes.explosion'], 'takes.piercing': UNIT['takes.piercing'] }],
+  officer: ['Officer', OFFICER, { hp: ['Health', 1, 10000], heal: ['Healing at HQ (health/s)', 0, 1000], rest: ['Healing anywhere, out of combat (health/s)', 0, 1000], quiet: ['That healing starts after quiet seconds', 0, 120], respawn: ['Seconds until a new one arrives', 0.5, 120], 'takes.bullet': UNIT['takes.bullet'], 'takes.explosion': UNIT['takes.explosion'], 'takes.piercing': UNIT['takes.piercing'] }],
   player: ['Any player on foot', PLAYER, { speed: ['Walking speed (m/s)', 0.5, 20], sprint: ['Sprinting (×)', 1, 5], aimSpeed: ['Speed while aiming (×)', 0.05, 2], moveSpread: ['Spread while moving (×)', 0, 10], suppSpread: ['Spread while suppressed (×)', 0, 10], hit: ['How often the computer hits you (×)', 0, 3] }],
   grenade: ['Throwing grenades', GRENADE, { again: ['Seconds until the next one', 0.5, 120], speed: ['Throwing speed (m/s)', 4, 40], fall: ['Gravity', 2, 40], lift: ['Thrown above the sight by (rad)', -0.5, 1] }],
   smoke: ['Smoke canisters', SMOKE, { again: ['Seconds until the next one', 0.5, 300], last: ['Smokes and marks a target for (s)', 1, 600] }],
@@ -42,6 +42,7 @@ const RULES: Record<string, [title: string, values: object, specs: Record<string
   pinned: ['Suppressed squads', PINNED, { at: ['Suppressed above', 0.1, 20], fade: ['Suppression lost each second', 0, 5], hit: ['Bullets hit them (×)', 0, 2], dmg: ['Bullet damage to them (×)', 0, 2], aim: ['Their own accuracy (×)', 0, 2], move: ['Squad speed (×)', 0, 2], walk: ['Player speed (×)', 0, 2], reload: ['Bazooka and mortar reload speed (×)', 0.05, 3], wild: ['Bazooka and mortar scatter (×)', 0, 10] }],
   stuck: ['Pinned squads (heavy MG only)', STUCK, { at: ['Pinned above', 0.1, 20], most: ['Suppression goes no higher than', 0.1, 40], crawl: ['Player speed (×)', 0, 2], near: ['Each round suppresses squads within (m)', 0, 50] }],
   hmg: ['Heavy MG crews', HMG, { arc: ['Arc to either side (rad)', 0.05, 3.14], wait: ['Seconds before they turn', 0, 30], pack: ['Seconds to pack up', 0, 30], calm: ['Quiet seconds before they turn back', 0, 120] }],
+  lead: ['Leading a squad', LEAD, { aim: ['Riflemen: accuracy while suppressed (×)', 0, 2], setup: ['HMG: seconds to set up or pack in', 0.1, 20], arc: ['HMG: arc to either side (rad)', 0.05, 3.14], hidden: ['Sniper: how often the computer hits him (×)', 0, 3], load: ['Bazooka: reload speed (×)', 0.1, 5] }],
   wade: ['In water', WADE, { hit: ['Bullets hit them (×)', 0, 5], body: ['Width to a player’s bullets (m)', 0.1, 3] }],
   sight: ['Sight', SIGHT, { man: ['Men and vehicles see (m)', 5, 300], sniper: ['Snipers see (m)', 5, 300] }],
   squad: ['Squads', SQUAD, { retreat: ['Retreating speed (×)', 0.5, 5], reinforceCost: ['Reinforcing: manpower a man', 0, 500, true], reinforceTime: ['Reinforcing: seconds a man', 0.1, 60], heal: ['Healing at HQ (health/s)', 0, 1000] }],
