@@ -60,7 +60,7 @@ function self(g: Game, p: Player): SelfInfo {
   const s = p.ent!, sq = s.sq, near = g.nearSquadMan(p);
   return {
     ent: p.dead ? 0 : s.id, hp: p.dead ? 0 : s.hp / s.maxhp, dead: p.dead, wait: p.respawn, ep: p.epoch, seq: p.lastSeq, c: p.c, supp: !!sq && sq.supp > PINNED.at, pin: g.stuck(sq),
-    cov: cov(g, s.vehicle, s.x, s.z, s.team), fast: s.fast, hq: g.world.inHQ(s.x, s.z, p.team), rep: s.vehicle && s.hp < s.maxhp && g.t - s.lastCombat > REPAIR.after,
+    cov: cov(g, s.vehicle, s.x, s.z, s.team), fast: s.fast, heal: sq ? sq.men.some(m => m.mended) : s.mended, hq: g.world.inHQ(s.x, s.z, p.team), rep: s.vehicle && s.hp < s.maxhp && g.t - s.lastCombat > REPAIR.after,
     sq: sq && !p.dead ? { type: sq.type, n: aliveMen(sq).length, lead: sq.leader === p, state: g.squadState(sq), hp: sq.men.map(m => Math.round(m.hp / m.maxhp * 100) / 100) } : null, near: near ? near.sq!.type : null,
   };
 }
@@ -72,7 +72,7 @@ function squadInfo(g: Game, q: Squad, known: Set<number>): SquadInfo {
   return {
     id: q.id, type: q.type, n: men.length, hp: men.reduce((a, m) => a + m.hp / m.maxhp, 0) / T.men, x: r1(q.px), z: r1(q.pz), o: o.k, path,
     q: q.queue.flatMap(n => (n.k === 'attack' ? at(n.sq) : [r1(n.x), r1(n.z)])), nq: q.queue.length, supp: q.supp > PINNED.at && q.order.k !== 'retreat', pin: g.stuck(q), setup: !!T.heavy && q.setupT >= (WEAP[T.heavy].setup ?? 0), moving: q.moving,
-    cov: cov(g, !!v, q.px, q.pz, q.team), fill: q.refill && !!men.length ? Math.min(1, q.fillT / SQUAD.reinforceTime) : -1, fast: men.some(m => m.fast), rep: !!v && v.hp < v.maxhp && g.t - v.lastCombat > REPAIR.after, lead: q.leader?.id ?? -1, hq: g.world.inHQ(q.px, q.pz, q.team),
+    cov: cov(g, !!v, q.px, q.pz, q.team), fill: q.refill && !!men.length ? Math.min(1, q.fillT / SQUAD.reinforceTime) : -1, fast: men.some(m => m.fast), heal: men.some(m => m.mended), rep: !!v && v.hp < v.maxhp && g.t - v.lastCombat > REPAIR.after, lead: q.leader?.id ?? -1, hq: g.world.inHQ(q.px, q.pz, q.team),
   };
 }
 function slowInfo(g: Game, p: Player, view: SnapHead['view'], known: Set<number>): SlowInfo {
