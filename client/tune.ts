@@ -5,7 +5,7 @@ import { FIELDS, ownerOf, ruleTitle, showStat, sourceOf, statNow, type Field, ty
 import type { Net } from './net.ts';
 import { $, el, show } from './ui.ts';
 
-const ORDER: SquadType[] = ['rifle', 'hmg', 'mortar', 'sniper', 'bazooka', 'jeep', 'tank', 'truck'], RULE_PAGES: [string, string[]][] = [['Combat rules', ['received', 'combat', 'walls', 'cover', 'pinned', 'stuck', 'hmg', 'slope', 'ground', 'wade', 'sight']], ['HQ and economy', ['economy', 'squad', 'repair', 'hqGun']], ['Airstrike', ['strike', 'fire']], ['Set pieces', ['mortarPit', 'tower', 'dump']]];
+const ORDER: SquadType[] = ['rifle', 'hmg', 'mortar', 'sniper', 'bazooka', 'jeep', 'tank', 'truck'], RULE_PAGES: [string, string[]][] = [['Combat rules', ['received', 'combat', 'walls', 'cover', 'pinned', 'stuck', 'hmg', 'mortar', 'slope', 'ground', 'wade', 'sight']], ['HQ and economy', ['economy', 'squad', 'repair', 'hqGun']], ['Airstrike', ['strike', 'fire']], ['Set pieces', ['mortarPit', 'tower', 'dump']]];
 const armsOf = (t: SquadType): WeaponKey[] => (t === 'truck' ? [] : t === 'rifle' ? ['rifle', 'smg'] : TYPES[t].heavy ? [TYPES[t].heavy!, TYPES[t].weapon] : [TYPES[t].weapon]);
 const usersOf = (w: WeaponKey) => [...ORDER.filter(t => armsOf(t).includes(w)).map(t => TYPES[t].name), ...(w === 'smg' ? ['Officer'] : [])];
 /** page: the sections on it, each a heading, a note and the paths it shows */

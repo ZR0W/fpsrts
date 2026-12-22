@@ -26,7 +26,7 @@ const near = (a: number, b: number, why = '') => assert.ok(Math.abs(a - b) < 0.6
 const foot = SQUAD_KEYS.filter(t => !TYPES[t].vehicle), told = (g: Game, id: number) => decodeSnapshot(encodeSnapshot(viewFor(g, g.players.get(id)!, true)).buffer).head;
 
 test('every squad on foot and officers get better in the circle, but not outside it, and not the enemy', () => {
-  assert.equal(foot.length, 5); assert.ok(SUPPLY.heal < SQUAD.heal && SUPPLY.heal < OFFICER.heal, 'HQ is quicker');
+  applyTuning({ 'officer.rest': 0 }); /* what officers do by themselves: tests/lead.test.ts */ assert.equal(foot.length, 5); assert.ok(SUPPLY.heal < SQUAD.heal && SUPPLY.heal < OFFICER.heal, 'HQ is quicker');
   for (const type of foot) { const { g } = field(), a = squad(g, 0, type, 10), b = squad(g, 0, type, 0, SUPPLY.near + 8), e = squad(g, 1, type, -10); for (const m of [...a.men, ...b.men, ...e.men]) m.rel = 1e9; e.mortarCd = a.mortarCd = 1e9; go(g, 4); for (const h of hp(a)) near(h, 20 + 4 * SUPPLY.heal, type); assert.ok(hurt(b), `${type} outside`); assert.ok(hurt(e), `${type} of the enemy`); }
   const { g, me, foe } = field(), far = g.players.get(5)!; put(me, 5, 5); put(foe, 40, 40); put(far, -40, 40); for (const p of [me, foe, far]) p.ent!.hp = 50; go(g, 4); near(me.ent!.hp, 50 + 4 * SUPPLY.heal); assert.equal(foe.ent!.hp, 50); assert.equal(far.ent!.hp, 50);
   put(foe, 5, -5); foe.ent!.hp = 50; go(g, 4); assert.equal(foe.ent!.hp, 50, 'an enemy officer beside it');
@@ -49,7 +49,7 @@ test('players: shots, throws and the satchel charge count, and so does what they
   for (const [slot, why] of [[BTN.SLOT1, 'smg'], [BTN.SLOT2, 'grenade'], [BTN.SLOT3, 'smoke']] as const) { const { g, me } = field(); put(me, 10, 0); me.ent!.hp = 50; press(g, me, slot); press(g, me, 0, 1); press(g, me, BTN.TRIG | BTN.FIRE); assert.ok(g.t - me.ent!.lastCombat < 0.1, why); calm(g, me.ent!, why); }
   { const { g, me } = field(); put(me, -40, 0); press(g, me, BTN.SLOT5); press(g, me, BTN.FIRE, SATCHEL.plant + 0.1); assert.ok(me.c.laid); put(me, 10, 0); me.ent!.hp = 50; press(g, me, BTN.SETUP); assert.ok(!me.c.laid); assert.equal(me.ent!.lastCombat, -99, 'setting it off gives nobody away'); calm(g, me.ent!, 'satchel'); }
   const { g, me } = field(), q = squad(g, 0, 'rifle', 10); put(me, q.men[0].x, q.men[0].z); me.ent!.hp = 50; me.ent!.lastCombat = g.t; press(g, me, BTN.USE); assert.equal(me.ent!.sq, q); assert.equal(me.officer!.hp, 50); let was = hp(q); go(g, 3); assert.deepEqual(hp(q), was, 'he brings his fight along');
-  go(g, 4); assert.ok(q.men.every(m => m.hp > 20), 'a led squad, its leader too'); assert.equal(me.officer!.hp, 50, 'the body he left is not there'); me.ent!.lastCombat = g.t; press(g, me, BTN.USE); assert.equal(me.ent, me.officer); calm(g, me.officer!, 'and takes it with him');
+  go(g, 4); assert.ok(q.men.every(m => m.hp > 20), 'a led squad, its leader too'); assert.ok(me.officer!.hp > 50, 'and that is his own body'); me.ent!.lastCombat = g.t; press(g, me, BTN.USE); assert.equal(me.ent, me.officer); calm(g, me.officer!, 'and takes it with him');
 });
 test('it stops at full health, brings nobody back, and stops when the truck is gone', () => {
   const { g, truck } = field(), q = squad(g, 0, 'hmg', 10), most = TYPES.hmg.hp, dead = q.men[2]; q.men[0].hp = most - 1; g.supply.manT = -1e9; g.kill(dead); go(g, 1); assert.equal(q.men[0].hp, most); assert.ok(!q.men[0].mended); assert.ok(q.men[1].mended); assert.equal(dead.hp, 0); assert.ok(!dead.alive);

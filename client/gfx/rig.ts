@@ -67,7 +67,7 @@ export const man = (): Man => ({ p: BODY.stand.slice(), phase: 0, go: 0, vf: 0, 
 const to = new Float64Array(N);
 /** the pose for what he is doing goes to `to` */
 function aim(m: Man, d: Doing) {
-  const still = d.speed < 0.35, stuck = d.pin && still, set = d.up && !!(WAYS[d.w] ?? RIFLE).up; let b: BodyName, h: Hold; const W = WAYS[d.w] ?? RIFLE;
+  const still = d.speed < 0.35, stuck = d.pin && still && !d.firing, set = d.up && !!(WAYS[d.w] ?? RIFLE).up; let b: BodyName, h: Hold; const W = WAYS[d.w] ?? RIFLE;
   if (!d.alive) b = d.front ? 'onFace' : 'onBack'; else if (d.low) b = stuck && !d.firing ? 'cower' : 'prone'; else if (set) b = stuck ? 'duck' : d.w === 'hmg' ? 'gunner' : d.w === 'mortar' ? 'server' : 'kneel'; else if (stuck) b = 'duck'; else if (d.crouch) b = 'crouch'; else b = d.kneel && still ? 'kneel' : 'stand';
   const flat = b === 'prone' || b === 'cower'; h = set && !flat ? W.up! : set && W.flat ? W.flat : flat ? W.low ?? W.rest : d.firing && d.speed < 4 ? W.aim : still ? (b === 'kneel' || b === 'crouch' ? W.aim : W.rest) : W.carry;
   to.set(BODY[b]); if (flat && set && d.w === 'hmg') { to[HIPZ] += 0.4; to[FL + 2] += 0.4; to[FR + 2] += 0.4; } // up to the grips of his gun
