@@ -9,7 +9,7 @@ import type { Summary } from './probe.ts';
 import { FIELDS, readStat, type StatValue, type Tuning } from './tuning.ts';
 import type { Vec2, Vec3 } from './world.ts';
 
-export const PROTOCOL = 17;
+export const PROTOCOL = 18;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 

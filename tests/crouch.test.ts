@@ -97,7 +97,7 @@ test('in the open he is only harder to hit', () => {
 });
 test('mortar crews and the HQ guns lose him too', () => {
   const { g, me } = field(); put(me, BEHIND, 0); duck(g, me); last(g, 1, 'mortar', -35, 0); last(g, 1, 'rifle', -20, 0); go(g, 1); g.events = []; go(g, 15); assert.ok(!g.events.some(e => e.e === 'shell')); press(g, me, BTN.CROUCH); go(g, 15); assert.ok(g.events.some(e => e.e === 'shell'));
-  const hq = SMALL.hq[1], { g: h, me: m } = field({ ...EMPTY, buildings: [[hq.x - 12, 0, 1.2, 20, 1.15]] }); put(m, hq.x - 12.95, 0); assert.ok(harm(h, m.ent!, 5) > HQ_GUN.dmg); duck(h, m); assert.equal(harm(h, m.ent!, 5), 0); put(m, hq.x - 11, 0); assert.ok(harm(h, m.ent!, 5) > 0);
+  const hq = SMALL.hq[1], { g: h, me: m } = field({ ...EMPTY, buildings: [[hq.x - 12, 0, 1.2, 20, 1.15]] }); put(m, hq.x - 12.95, 0); assert.ok(harm(h, m.ent!, 5) > HQ_GUN.dmg.bullet); duck(h, m); assert.equal(harm(h, m.ent!, 5), 0); put(m, hq.x - 11, 0); assert.ok(harm(h, m.ent!, 5) > 0);
 });
 test('blasts on the ground: the wall shields him, once. What comes from above does not care', () => {
   const near = (w: 'grenade' | 'mortar', down: boolean) => { const { g, me, foe } = field(); put(me, BEHIND, 0); if (down) duck(g, me); const hp = me.ent!.hp; g.shells.push({ x: -1.2, z: 0, t: 0, T: 0, team: 1, src: foe.ent!, w }); g.step(DT); return hp - me.ent!.hp; };

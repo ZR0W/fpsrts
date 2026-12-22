@@ -42,13 +42,13 @@ test('men can be shot off a tower, by the computer and by a player looking up', 
   const lie = me.c.pitch; me.c.pitch = 0; (h as unknown as { playerFire(p: typeof me): void }).playerFire(me); assert.equal(left(), hp, 'a level shot passes under him'); assert.ok(lie > 0.2);
 });
 test('explosives bring a tower down, with everyone on it, and rockets hit its platform', () => {
-  const g = field({ kind: 'tower', ...mid }), W = g.world, p = W.pieces[0], men = g.pieces[0].sqs.flatMap(q => q.men), boom = (n: number) => { for (let i = 0; i < n; i++) (g as unknown as { explode(a: object, t: Team, s: null, w: object): void }).explode({ x: mid.x - 2.4, z: 0 }, 0, null, WEAP.bazooka); };
+  const g = field({ kind: 'tower', ...mid }), W = g.world, p = W.pieces[0], men = g.pieces[0].sqs.flatMap(q => q.men), boom = (n: number) => { for (let i = 0; i < n; i++) (g as unknown as { explode(a: object, t: Team, s: null, w: object): void }).explode({ x: mid.x - 2.4, z: 0 }, 0, null, WEAP.mortar); };
   assert.ok(Math.abs(W.rayWorld({ x: mid.x - 20, y: TOWER.height - 0.1, z: 0 }, { x: 1, y: 0, z: 0 }) - 17.8) < 0.1, 'the platform'); assert.equal(W.rayWorld({ x: mid.x - 20, y: 3, z: 0 }, { x: 1, y: 0, z: 0 }, 60), 60, 'air between the legs');
-  boom(1); assert.ok(men.every(m => m.hp === m.maxhp), 'a blast at its foot does not reach the platform'); assert.ok(g.standing(p)); boom(Math.ceil(TOWER.hp / WEAP.bazooka.dmg)); assert.ok(!g.standing(p)); assert.ok(men.every(m => !m.alive)); assert.equal(W.stand(mid.x, 0), W.ground(mid.x, 0)); assert.ok(W.clearPath(mid.x - 6, 0, mid.x + 6, 0), 'the way is free');
+  boom(1); assert.ok(men.every(m => m.hp === m.maxhp), 'a blast at its foot does not reach the platform'); assert.ok(g.standing(p)); boom(Math.ceil(TOWER.hp / WEAP.mortar.dmg.explosion)); assert.ok(!g.standing(p)); assert.ok(men.every(m => !m.alive)); assert.equal(W.stand(mid.x, 0), W.ground(mid.x, 0)); assert.ok(W.clearPath(mid.x - 6, 0, mid.x + 6, 0), 'the way is free');
 });
 test('a dump: blasts and enough bullets set it off, and it hurts both sides and the walls around it', () => {
   const g = field({ kind: 'dump', ...mid }), W = g.world, p = W.pieces[0], near = [g.spawnSquad(0, 'rifle', mid.x + 5, 0), g.spawnSquad(1, 'rifle', mid.x + 5, 0)], far = g.spawnSquad(0, 'rifle', mid.x + DUMP.radius + 8, 0), before = W.broken;
-  for (let i = 0, n = Math.ceil(DUMP.hp / (WEAP.rifle.dmg * DUMP.takes.bullet)); i < n; i++) { assert.ok(g.standing(p), `gone after ${i} shots`); if (W.wear(p.ob!, WEAP.rifle.dmg, 'bullet')) (g as unknown as { fell(o: object, s: null): void }).fell(p.ob!, null); }
+  for (let i = 0, n = Math.ceil(DUMP.hp / (WEAP.rifle.dmg.bullet * DUMP.takes.bullet)); i < n; i++) { assert.ok(g.standing(p), `gone after ${i} shots`); if (W.wear(p.ob!, WEAP.rifle.dmg)) (g as unknown as { fell(o: object, s: null): void }).fell(p.ob!, null); }
   assert.ok(!g.standing(p)); for (const q of near) assert.ok(q.men.every(m => !m.alive)); assert.ok(far.men.every(m => m.hp === m.maxhp)); assert.notEqual(W.broken, before); assert.ok(W.obs.filter(o => o.piece === 0 && !o.body && o.broken).length > 1, 'its own sandbags go too'); assert.ok(g.events.some(e => e.e === 'boom' && e.fire && e.k > 2));
   const h = field({ kind: 'dump', ...mid }); h.teams[0].strikeCd = 0; h.teams[0].mp = 1000; assert.match(h.airstrike(0, mid.x, 0, 0)!, /officer must mark/); mark(h); assert.equal(h.airstrike(0, mid.x, 0, 0), null); go(h, STRIKE.delay + 3); assert.ok(!h.standing(h.world.pieces[0]));
 });
@@ -63,7 +63,7 @@ test('with nobody playing an officer, squads that watch a tower confirm it for t
 });
 test('one dump sets off the next, and a config change reaches those already standing', () => {
   const g = field({ kind: 'dump', x: 20, z: 0 }, { kind: 'dump', x: 30, z: 0 }), [a, b] = g.world.pieces; a.ob!.hp = 1; b.ob!.hp /= 2; applyTuning({ 'dump.hp': DUMP.hp * 2 }); g.retuned(); assert.equal(b.ob!.hp, b.ob!.max / 2); applyTuning({}); g.retuned();
-  g.world.wear(a.ob!, 99, 'explosion'); (g as unknown as { fell(o: object, s: null): void }).fell(a.ob!, null); assert.ok(!g.standing(a) && !g.standing(b));
+  g.world.wear(a.ob!, { bullet: 0, explosion: 99, piercing: 0 }); (g as unknown as { fell(o: object, s: null): void }).fell(a.ob!, null); assert.ok(!g.standing(a) && !g.standing(b));
 });
 test('a side learns of a set piece by seeing it, or when an officer pings it, and then remembers', () => {
   const g = field({ kind: 'dump', ...mid }), [ada, bo, cy] = [1, 2, 3].map(i => g.players.get(i)!), slow = (p: typeof ada) => decodeSnapshot(encodeSnapshot(viewFor(g, p, true)).buffer).head.slow!.pieces; go(g, 0.5); assert.deepEqual([slow(bo), slow(cy)], [[0], [1]]);

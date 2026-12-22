@@ -1,6 +1,6 @@
 // Geometry over one map: ground height, line of sight, cover, collision, path finding and which walls still stand.
 // The server and every client build it from the same map, so they agree; only the list of broken walls is sent.
-import { clamp, DUMP, GROUND, lerp, SLOPE, TOWER, type DamageKind, type PieceKind } from './defs.ts';
+import { clamp, DUMP, GROUND, hurt, lerp, parts, SLOPE, TOWER, WALLS, type Damage, type PieceKind } from './defs.ts';
 import type { MapDef, SetPieceDef } from './map.ts';
 import type { Probe } from './probe.ts';
 
@@ -190,19 +190,20 @@ export class World {
   }
 
   // ---------- walls that break ----------
-  /** An explosion: wears down walls in reach and returns those that gave way. `raw`, `kind`: what it does to a tower or a dump, which are not walls */
-  blast(x: number, z: number, R: number, dmg: number, raw = dmg, kind: DamageKind = 'explosion') {
+  /** Something goes off here: wears down walls, towers and dumps in reach and returns those that gave way. `hit`: the one it struck, which gets the full hit.
+   *  `landed`: it came down here by itself, and so strikes whatever stands on this spot */
+  blast(x: number, z: number, R: number, dmg: Damage, hit: Obstacle | null = null, landed = false) {
     const P = this.probe, t0 = P ? P.now() : 0;
     const gone: Obstacle[] = [];
     for (const o of this.obs) {
-      if (o.broken || o.max === Infinity) continue; const d = Math.hypot(Math.max(o.x0 - x, 0, x - o.x1), Math.max(o.z0 - z, 0, z - o.z1)); if (d > R) continue;
-      o.hp -= (o.body ? raw * this.takes(o)[kind] : dmg) * (1 - 0.8 * d / R); if (o.hp <= 0) { o.broken = true; gone.push(o); }
+      if (o.broken || o.max === Infinity) continue; const d = Math.hypot(Math.max(o.x0 - x, 0, x - o.x1), Math.max(o.z0 - z, 0, z - o.z1)), full = o === hit || (landed && d === 0); if (!full && d >= R) continue;
+      o.hp -= hurt(parts(dmg, full ? 1 : 0, full ? 1 : 1 - 0.8 * d / R), this.takes(o)); if (o.hp <= 0) { o.broken = true; gone.push(o); }
     }
     if (gone.length) this.index(); P?.add('wall damage', P.now() - t0); return gone;
   }
-  private takes(o: Obstacle) { return (o.body === 'tower' ? TOWER : DUMP).takes; }
-  /** a direct hit on a tower or a dump. True: that was the end of it */
-  wear(o: Obstacle, dmg: number, kind: DamageKind) { if (o.broken || !o.body) return false; o.hp -= dmg * this.takes(o)[kind]; if (o.hp > 0) return false; o.broken = true; this.index(); return true; }
+  private takes(o: Obstacle) { return (o.body === 'tower' ? TOWER : o.body === 'dump' ? DUMP : WALLS).takes; }
+  /** a direct hit on a wall, a tower or a dump without an explosion. True: that was the end of it */
+  wear(o: Obstacle, dmg: Damage) { if (o.broken || o.max === Infinity) return false; o.hp -= hurt(dmg, this.takes(o)); if (o.hp > 0) return false; o.broken = true; this.index(); return true; }
   /** the balance values have changed: towers and dumps keep the share of their health they had */
   retuned() { for (const { ob: o } of this.pieces) if (o) { const most = (o.body === 'tower' ? TOWER : DUMP).hp; if (most !== o.max) { o.hp *= most / o.max; o.max = most; } } }
   /** client: take over the server's list. Returns the walls that changed */

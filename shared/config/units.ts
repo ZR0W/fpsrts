@@ -1,9 +1,9 @@
 // Every unit: what it costs, how tough it is, how it moves. Its weapons are in weapons.ts.
 // What each number means, and its limits: shared/tuning.ts.
-import type { DamageKind, SquadType, WeaponKey } from '../defs.ts';
+import type { Damage, SquadType, WeaponKey } from '../defs.ts';
 
 /** the share of each kind of damage that gets through: 1 is all of it, 0.1 a tenth */
-export type Takes = Record<DamageKind, number>;
+export type Takes = Damage;
 const flesh = (): Takes => ({ bullet: 1, explosion: 1, piercing: 1 });
 
 /** top speed forward and back, acceleration and turning for a player at the wheel; aiTurn: turning with the computer driving; r: hull for driving round things; hitR, h: how wide and tall it is to a shot */

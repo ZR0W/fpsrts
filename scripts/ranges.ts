@@ -98,7 +98,7 @@ export function odd(): string[] {
   return out;
 }
 export function md() {
-  const row = (name: string, who: string, w: WeaponKey) => { const d = WEAP[w]; return `| ${name} | ${who} | ${m(d.range)} | ${d.min ? m(d.min) : ''} | ${m(sightOf(w))} | ${d.fallMin === undefined ? '' : m(d.fallFrom!)} | ${d.fallMin === undefined ? '' : `${pc(d.fallMin)} from ${m(d.fallTo!)}`} | ${d.radius ? `${m(d.radius)}, ${pc(d.edge ?? 0)} at the edge` : ''} |`; }, rows: string[] = [];
+  const row = (name: string, who: string, w: WeaponKey) => { const d = WEAP[w]; return `| ${name} | ${who} | ${m(d.range)} | ${d.min ? m(d.min) : ''} | ${m(sightOf(w))} | ${d.fallMin === undefined ? '' : m(d.fallFrom!)} | ${d.fallMin === undefined ? '' : `${pc(d.fallMin)} from ${m(d.fallTo!)}`} | ${d.radius && d.dmg.explosion ? `${m(d.radius)}, ${pc(d.edge ?? 0)} at the edge` : ''} |`; }, rows: string[] = [];
   for (const u of units()) { rows.push(row(u.name, WEAP[u.w].name, u.w)); if (u.escort) rows.push(row('', `${WEAP[u.escort].name} (escort)`, u.escort)); }
   const G = WEAP.grenade; rows.splice(1, 0, `|  | ${G.name}, thrown | ${m(throwRange())} |  | ${m(sightOf('grenade'))} |  |  | ${m(G.radius!)}, ${pc(G.edge ?? 0)} at the edge |`);
   return `# How far every unit shoots and sees
@@ -115,7 +115,7 @@ ${rows.join('\n')}
 
 - **Opens fire at** is for the computer’s men. A player can shoot at any distance; bullets fly up to 150 m. The officer’s number counts only while no player is moving him.
 - **Sees** is how far a man uncovers the map for his commander. Hills, walls and tall grass shorten it. A player on the ground sees whatever isn’t hidden, up to 210 m.
-- An officer has ${n1(OFFICER.hp)} health; his grenades do ${n1(G.dmg)} damage in the middle of the blast.
+- An officer has ${n1(OFFICER.hp)} health; his grenades do ${n1(G.dmg.explosion)} damage in the middle of the blast.
 - The men on a **lookout tower** have the ranges of any sniper team. Standing ${n1(TOWER.height)} m up they also see and shoot over walls, and the computer’s shots from up there hit ${n1(TOWER.aim)} times as often.
 
 ## Odd things in these numbers

@@ -146,7 +146,7 @@ test('bullets barely scratch a tank; a kneeling player destroys it with four roc
 });
 test('a set-up HMG pins a squad within two seconds; pinned men shrug off bullets, not blasts', () => {
   const g = quiet(), h = g.spawnSquad(0, 'hmg', -70, 60), q = g.spawnSquad(1, 'rifle', -15, 57); g.order(q, 'amove', -70, 60); h.setupT = 9; let first = 0; while (q.supp <= PINNED.at && g.t < 30) { run(g, 0.1); if (!first && q.supp > 0) first = g.t; } const t = g.t - first; assert.ok(first && t < 2, `took ${t}`);
-  const m = q.men.find(x => x.alive)!, lost = (blast: boolean) => { m.hp = m.maxhp; g.damage(m, 20, null, { kind: blast ? 'explosion' : 'bullet' }); return m.maxhp - m.hp; }; q.supp = 2; const pinned = lost(false), blast = lost(true); q.supp = 0; const free = lost(false);
+  const m = q.men.find(x => x.alive)!, lost = (blast: boolean) => { m.hp = m.maxhp; g.damage(m, blast ? { bullet: 0, explosion: 20, piercing: 0 } : 20, null); return m.maxhp - m.hp; }; q.supp = 2; const pinned = lost(false), blast = lost(true); q.supp = 0; const free = lost(false);
   assert.ok(Math.abs(pinned - free * PINNED.dmg) < 0.01, `${pinned} of ${free}`); assert.equal(blast, 20);
 });
 test('a set-up HMG fires only inside its arc, and packs up to face a flank', () => {
@@ -183,11 +183,11 @@ test('pinned men hold their fire until it lifts; suppressed ones, and a pinned p
 });
 test('a pinned squad cannot advance but can retreat; only an HMG pins', () => {
   const g = quiet(), q = g.spawnSquad(1, 'rifle', 0, 0); g.order(q, 'move', -60, 0); run(g, 1); const hold = () => { const x = q.cx, z = q.cz; for (let i = 0; i < 30; i++) { q.supp = STUCK.most; g.step(DT); } return Math.hypot(q.cx - x, q.cz - z); }; assert.ok(hold() < 0.01); assert.ok(g.stuck(q)); assert.ok(viewFor(g, g.players.get(1)!, true).ents.filter(e => e.sq === q.id).every(e => e.pin)); g.order(q, 'retreat'); assert.ok(hold() > 2);
-  const r = g.spawnSquad(1, 'rifle', 20, 50); for (let i = 0; i < 8; i++) (g as unknown as { explode(a: object, team: number, src: null, w: object): void }).explode({ x: r.px, z: r.pz }, 0, null, { ...WEAP.mortar, dmg: 0 }); assert.ok(r.supp > PINNED.at && !g.stuck(r), `${r.supp}`);
+  const r = g.spawnSquad(1, 'rifle', 20, 50); for (let i = 0; i < 8; i++) (g as unknown as { explode(a: object, team: number, src: null, w: object): void }).explode({ x: r.px, z: r.pz }, 0, null, { ...WEAP.mortar, dmg: { bullet: 0, explosion: 1e-9, piercing: 0 } }); assert.ok(r.supp > PINNED.at && !g.stuck(r), `${r.supp}`);
   const t = g.spawnSquad(1, 'jeep', 30, 40); t.supp = STUCK.most; assert.ok(!g.stuck(t), 'vehicles keep moving');
 });
 test('mortars barely mark a tank or shake its crew; shells, rockets and bombs do', () => {
-  const g = quiet(), q = g.spawnSquad(1, 'tank', -20, 60), t = q.men[0], blow = (w: object) => { t.hp = t.maxhp; q.supp = 0; (g as unknown as { explode(a: object, team: number, src: null, w: object): void }).explode({ x: t.x, z: t.z }, 0, null, w); return t.maxhp - t.hp; };
+  const g = quiet(), q = g.spawnSquad(1, 'tank', -20, 60), t = q.men[0], blow = (w: object) => { t.hp = t.maxhp; q.supp = 0; (g as unknown as { explode(a: object, team: number, src: null, w: object, id?: number, direct?: object | null): void }).explode({ x: t.x, z: t.z }, 0, null, w, undefined, w === WEAP.bazooka || w === WEAP.cannon ? t : null); return t.maxhp - t.hp; };
   assert.ok(blow(WEAP.mortar) < t.maxhp / 100); assert.ok(q.supp < PINNED.at); for (const w of [WEAP.bazooka, WEAP.cannon, STRIKE]) assert.ok(blow(w) > t.maxhp / 4.5);
 });
 test('a player drives a tank; the gun swings round and its shell blasts a group', () => {

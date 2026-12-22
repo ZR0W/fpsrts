@@ -18,7 +18,7 @@ The same picture as a [PNG](unit-ranges.png).
 | Jeep | Mounted MG | 34 m |  | 45 m | 54.4 m | 60% from 54.4 m |  |
 | Sniper Team | Sniper rifle | 75 m |  | 70 m | 120 m | 60% from 120 m |  |
 |  | Rifle (escort) | 38 m |  | 45 m | 60.8 m | 60% from 60.8 m |  |
-| Bazooka Team | Bazooka | 45 m |  | 45 m |  |  | 2.5 m, 20% at the edge |
+| Bazooka Team | Bazooka | 45 m |  | 45 m |  |  |  |
 |  | Rifle (escort) | 38 m |  | 45 m | 60.8 m | 60% from 60.8 m |  |
 | Tank | Tank gun | 55 m |  | 45 m |  |  | 7 m, 20% at the edge |
 | Lookout tower | Sniper rifle | 75 m |  | 70 m | 120 m | 60% from 120 m |  |

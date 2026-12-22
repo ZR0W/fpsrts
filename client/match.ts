@@ -67,7 +67,7 @@ export class Match {
     this.ents = out; while (F.length > 2 && F[1].T < t - 0.5) F.shift();
   }
   /** what a shooter we can see is holding, so each gun sounds like itself */
-  private gunOf(id: number) { const w = this.ents.find(e => e.id === id)?.w; return w && WEAP[w].range > 0 && !WEAP[w].radius ? w : undefined; }
+  private gunOf(id: number) { const w = this.ents.find(e => e.id === id)?.w; return w && WEAP[w].fallMin !== undefined ? w : undefined; }
   private play(e: GameEvent) {
     const fx = this.stage.fx, mine = this.head?.me?.ent, f = this.isField;
     switch (e.e) {
