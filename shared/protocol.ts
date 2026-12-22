@@ -2,6 +2,7 @@
 // nothing a client sends is trusted or passed on unchecked. The server answers with JSON, plus a compact binary
 // snapshot of the battlefield 20 times a second.
 import { clamp, PINGS, SQUAD_KEYS, STYLE_CHOICES, TICKET_OPTIONS, WEAPON_KEYS, wrapA, type Difficulty, type PingKind, type StyleChoice, type SquadType, type Team, type WeaponKey } from './defs.ts';
+import { readOptions, type MapOptions } from './gen/options.ts';
 import { SEED_MAX } from './mapgen.ts';
 import { MAP_KEYS, type MapKey } from './maps.ts';
 import { BTN_ALL, type Cmd, type Ctl } from './control.ts';
@@ -10,7 +11,7 @@ import { FIELDS, readStat, type StatValue, type Tuning } from './tuning.ts';
 import type { Vec2, Vec3 } from './world.ts';
 import type { Shot } from './flight.ts';
 
-export const PROTOCOL = 20;
+export const PROTOCOL = 21;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -20,7 +21,7 @@ export type DebugKey = 'ally' | 'foe' | 'reveal' | 'freeze' | 'enemy';
 export type ClientMsg =
   | { t: 'hello'; v: number; name: string; host: string; token: string; takeover: boolean }
   | { t: 'set'; name?: string; team?: Team; role?: Role; color?: number; ready?: boolean }
-  | { t: 'cfg'; map?: MapKey; /** of a generated map */ seed?: number; difficulty?: Difficulty; style?: StyleChoice; tickets?: number; locked?: boolean; cheats?: boolean }
+  | { t: 'cfg'; map?: MapKey; /** of a generated map */ seed?: number; options?: MapOptions; difficulty?: Difficulty; style?: StyleChoice; tickets?: number; locked?: boolean; cheats?: boolean }
   | { t: 'start'; sandbox: boolean } | { t: 'end' } | { t: 'lobby' } | { t: 'pause'; on: boolean } | { t: 'kick'; id: number }
   | { t: 'chat'; text: string } | { t: 'loaded' } | { t: 'ping'; n: number } | { t: 'leave' }
   | { t: 'in'; rt: number; c: Cmd[] }
@@ -55,7 +56,7 @@ export function parseClient(raw: string): ClientMsg | null {
     switch (m.t) {
       case 'hello': return { t: 'hello', v: int(m.v, 0, 1e6), name: str(m.name, 16), host: str(m.host, 64), token: str(m.token, 64), takeover: bool(m.takeover) };
       case 'set': return { t: 'set', name: opt(m.name, v => str(v, 16)), team: opt(m.team, v => oneOf(v, [0, 1] as const)), role: opt(m.role, v => oneOf(v, ['commander', 'officer', 'spectator'] as const)), color: opt(m.color, v => int(v, 0, 7)), ready: opt(m.ready, bool) };
-      case 'cfg': return { t: 'cfg', map: opt(m.map, v => oneOf(v, MAP_KEYS)), seed: opt(m.seed, v => int(v, 1, SEED_MAX)), difficulty: opt(m.difficulty, v => oneOf(v, ['easy', 'normal', 'hard'] as const)), style: opt(m.style, v => oneOf(v, STYLE_CHOICES)), tickets: opt(m.tickets, v => oneOf(v, TICKET_OPTIONS)), locked: opt(m.locked, bool), cheats: opt(m.cheats, bool) };
+      case 'cfg': return { t: 'cfg', map: opt(m.map, v => oneOf(v, MAP_KEYS)), seed: opt(m.seed, v => int(v, 1, SEED_MAX)), options: opt(m.options, v => { const o = readOptions(v); if (!o) throw 0; return o; }), difficulty: opt(m.difficulty, v => oneOf(v, ['easy', 'normal', 'hard'] as const)), style: opt(m.style, v => oneOf(v, STYLE_CHOICES)), tickets: opt(m.tickets, v => oneOf(v, TICKET_OPTIONS)), locked: opt(m.locked, bool), cheats: opt(m.cheats, bool) };
       case 'start': return { t: 'start', sandbox: bool(m.sandbox) };
       case 'pause': return { t: 'pause', on: bool(m.on) };
       case 'kick': return { t: 'kick', id: int(m.id, 0, 65535) };
@@ -91,7 +92,7 @@ export type Phase = 'lobby' | 'loading' | 'countdown' | 'playing' | 'results';
 export interface LobbyPlayer { id: number; name: string; team: Team; role: Role; color: number; ready: boolean; connected: boolean; host: boolean; inMatch: boolean }
 export interface ResultRow { name: string; team: Team; role: Role; color: number; kills: number; deaths: number }
 export interface RoomState {
-  t: 'room'; phase: Phase; you: number; map: MapKey; /** of the generated map; 0 until one is chosen */ seed: number; locked: boolean; difficulty: Difficulty; style: StyleChoice; tickets: number; sandbox: boolean; cheats: boolean; /** how many balance values differ from the config files */ tuned: number;
+  t: 'room'; phase: Phase; you: number; map: MapKey; /** of the generated map; 0 until one is chosen */ seed: number; /** what the host asked of it */ options: MapOptions; locked: boolean; difficulty: Difficulty; style: StyleChoice; tickets: number; sandbox: boolean; cheats: boolean; /** how many balance values differ from the config files */ tuned: number;
   paused: '' | 'host' | 'hostgone'; count: number; players: LobbyPlayer[];
   results: { winner: Team | null; time: number; tickets: [number, number]; rows: ResultRow[] } | null;
 }

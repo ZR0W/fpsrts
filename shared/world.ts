@@ -1,5 +1,6 @@
 // Geometry over one map: ground height, line of sight, cover, collision, path finding and which walls still stand.
 // The server and every client build it from the same map, so they agree; only the list of broken walls is sent.
+import { BUILDING_KEYS, type BuildingKind } from './buildings.ts';
 import { BRIDGE, clamp, DUMP, GROUND, hurt, lerp, parts, SLOPE, TOWER, WALLS, type Damage, type PieceKind } from './defs.ts';
 import type { MapDef, SetPieceDef } from './map.ts';
 import type { Probe } from './probe.ts';
@@ -11,7 +12,7 @@ export interface Piece { i: number; kind: PieceKind; x: number; z: number; y: nu
 /** `at`: as in MapDef.bridges. (ux, uz): the way it runs, for `len` metres. rails: its sides, where it stands over water [x0, z0, x1, z1]: nobody climbs up or down there. ob: its health, and whether it still stands */
 export interface Bridge { at: number[]; len: number; ux: number; uz: number; rails: number[][]; ob: Obstacle }
 /** along: the axis the two door walls run along */
-export interface House { x0: number; x1: number; z0: number; z1: number; y: number; h: number; walls: Obstacle[]; along: 'x' | 'z' }
+export interface House { x0: number; x1: number; z0: number; z1: number; y: number; h: number; walls: Obstacle[]; along: 'x' | 'z'; /** what it looks like; null: a plain house */ kind: BuildingKind | null }
 export interface Vec2 { x: number; z: number }
 export interface Vec3 { x: number; y: number; z: number }
 /** distance along a ray to an upright cylinder standing at height `base` (a man, a vehicle, a flagpole), or -1 */
@@ -168,8 +169,8 @@ export class World {
     this.wall(x - back, z, 1.2, side * 2 + 1.2, 1.15, i); for (const s of [-side, side]) this.wall(x - back + 0.6 + len / 2, z + s, len, 1.2, 1.15, i);
   }
   /** walls in panels: a door in the middle of two opposite sides, windows (a low sill you can shoot over) in between */
-  private house([x, z, w, d, h]: number[]) {
-    const n = this.houses.length, y = this.ground(x, z), along = w >= d ? 'x' : 'z', H: House = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, y, h, walls: [], along }; this.houses.push(H);
+  private house([x, z, w, d, h, kind]: number[]) {
+    const n = this.houses.length, y = this.ground(x, z), along = w >= d ? 'x' : 'z', H: House = { x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, y, h, walls: [], along, kind: BUILDING_KEYS[kind] ?? null }; this.houses.push(H);
     const side = (alongX: boolean, at: number, a: number, b: number, window: boolean) => H.walls.push(alongX ? this.put(a, b, at - WALL / 2, at + WALL / 2, window ? SILL : h, window ? 100 : 150, n, y) : this.put(at - WALL / 2, at + WALL / 2, a, b, window ? SILL : h, window ? 100 : 150, n, y));
     for (const alongX of [true, false]) for (const s of [-1, 1]) {
       const at = alongX ? z + s * d / 2 : x + s * w / 2, c = alongX ? x : z, L = alongX ? w : d, door = alongX === (along === 'x');
@@ -384,7 +385,11 @@ export class World {
     let b = this.grids.get(gap); if (b) return b; b = new Uint8Array(this.gw * this.gh); this.grids.set(gap, b); const { gw, gh, hx, hz } = this;
     for (const o of this.obs) if (!o.broken && o.body !== 'bridge') for (let j = Math.max(0, Math.floor((o.z0 - gap + hz) / CELL)); j < gh && (j + 0.5) * CELL - hz < o.z1 + gap; j++) for (let i = Math.max(0, Math.floor((o.x0 - gap + hx) / CELL)); i < gw && (i + 0.5) * CELL - hx < o.x1 + gap; i++) if ((i + 0.5) * CELL - hx > o.x0 - gap && (j + 0.5) * CELL - hz > o.z0 - gap) b[i + j * gw] = 1;
     if (gap <= 1.15) { for (const r of this.rails) for (let j = 0, c = 0; j < gh; j++) for (let i = 0; i < gw; i++, c++) { const x = (i + 0.5) * CELL - hx, z = (j + 0.5) * CELL - hz; if (x > Math.min(r[0], r[2]) - 2 && x < Math.max(r[0], r[2]) + 2 && toLine(x, z, r[0], r[1], r[2], r[3]) < 1.01) b[c] = 1; } }
-    else if (this.ter.tanks) for (let j = 0, c = 0; j < gh; j++) for (let i = 0; i < gw; i++, c++) if (this.room((i + 0.5) * CELL - hx, (j + 0.5) * CELL - hz, gap) < gap) b[c] = 1;
+    else if (this.ter.tanks) {
+      const free = new Float32Array(gw * gh); for (let j = 0, c = 0; j < gh; j++) for (let i = 0; i < gw; i++, c++) if ((free[c] = this.room((i + 0.5) * CELL - hx, (j + 0.5) * CELL - hz, gap)) < gap) b[c] = 1;
+      // two free cells can still have a tight spot between them, beside the end of a small bridge say: the tighter of the two is closed
+      for (let j = 0, c = 0; j < gh; j++) for (let i = 0; i < gw; i++, c++) if (free[c] >= gap && free[c] < gap + 1.5) for (let q = 0; q < 8; q++) { const x = i + STEP_I[q], z = j + STEP_J[q], o = x + z * gw; if (x < 0 || z < 0 || x >= gw || z >= gh || free[o] < free[c]) continue; if ([0.25, 0.5, 0.75].some(u => this.room((lerp(i, x, u) + 0.5) * CELL - hx, (lerp(j, z, u) + 0.5) * CELL - hz, gap) < gap - 0.1)) { b[c] = 1; break; } }
+    }
     if (gap > 1) for (const H of this.houses) if (this.roofUp(H)) for (let j = Math.floor((H.z0 + hz) / CELL); j * CELL - hz < H.z1; j++) for (let i = Math.floor((H.x0 + hx) / CELL); i * CELL - hx < H.x1; i++) b[i + j * gw] = 1; // no parking in the parlour
     return b;
   }

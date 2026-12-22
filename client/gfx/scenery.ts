@@ -2,6 +2,7 @@
 // moves is merged into a few large meshes, so the whole scene costs a handful of draw calls.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { BUILDINGS } from '../../shared/buildings.ts';
 import { CAP_R, dd2, lerp, mulberry, TAU, TEAMS, type Team } from '../../shared/defs.ts';
 import { fileUrl } from '../files.ts';
 import { SetPieces } from './setpieces.ts';
@@ -14,6 +15,8 @@ const canvas = (w: number, h: number) => { const c = document.createElement('can
 export const canvasTexture = (c: HTMLCanvasElement) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
 const lambert = (color: number, extra: THREE.MeshLambertMaterialParameters = {}) => new THREE.MeshLambertMaterial({ color, ...extra });
 
+/** colors of doors and window sills */
+const TRIM = [0x6a5236, 0x3f5148, 0x5b3b34, 0x4a5561];
 /** a pitched roof, ridge along x */
 function gable(w: number, d: number, h: number) {
   const [x, z, t] = [w / 2, d / 2, 0.18], g = new THREE.BufferGeometry(), v = [[-x, 0, -z], [x, 0, -z], [x, h, 0], [-x, h, 0], [-x, 0, z], [x, 0, z], [-x, -t, -z], [x, -t, -z], [-x, -t, z], [x, -t, z]], f = [0, 3, 2, 0, 2, 1, 4, 5, 2, 4, 2, 3, 0, 4, 3, 1, 2, 5, 0, 1, 7, 0, 7, 6, 4, 8, 9, 4, 9, 5];
@@ -198,15 +201,19 @@ export class Scenery {
   private houses() {
     const box: { p: V3; s: V3; c: number; of: Obstacle | House }[] = [], lumps: { o: Obstacle; x: number; z: number; k: number }[] = [], r = (a: number, b: number) => this.r(a, b), q = new THREE.Quaternion(), e = new THREE.Euler();
     this.world.houses.forEach((H, n) => {
-      const tone = [0xb9ac93, 0xa89e8a, 0xc2b08c, 0x9d8f7e][n % 4], mid = (o: Obstacle): [number, number, number, number] => [(o.x0 + o.x1) / 2, (o.z0 + o.z1) / 2, o.x1 - o.x0, o.z1 - o.z0];
+      const type = H.kind && BUILDINGS[H.kind], tone = type ? type.walls[n % type.walls.length] : [0xb9ac93, 0xa89e8a, 0xc2b08c, 0x9d8f7e][n % 4], trim = type ? TRIM[n % TRIM.length] : 0x6a5236, mid = (o: Obstacle): [number, number, number, number] => [(o.x0 + o.x1) / 2, (o.z0 + o.z1) / 2, o.x1 - o.x0, o.z1 - o.z0];
       for (const o of H.walls) {
         const [x, z, w, d] = mid(o); box.push({ p: [x, o.y + o.h / 2 - 0.4, z], s: [w, o.h + 0.8, d], c: tone, of: o });
-        if (o.low) { const along = w > d; box.push({ p: [x, o.y + (LINTEL + H.h) / 2, z], s: [w, H.h - LINTEL, d], c: tone, of: o }, { p: [x, o.y + o.h + 0.03, z], s: [along ? w : w + 0.16, 0.07, along ? d + 0.16 : d], c: 0x6a5236, of: o }); }
+        if (o.low) { const along = w > d; box.push({ p: [x, o.y + (LINTEL + H.h) / 2, z], s: [w, H.h - LINTEL, d], c: tone, of: o }, { p: [x, o.y + o.h + 0.03, z], s: [along ? w : w + 0.16, 0.07, along ? d + 0.16 : d], c: trim, of: o }); if (type && H.h > 4.3 && H.kind !== 'barn') box.push({ p: [x, o.y + H.h - 1.1, z], s: [along ? Math.min(1.1, w * 0.6) : w + 0.08, 1.2, along ? d + 0.08 : Math.min(1.1, d * 0.6)], c: 0x343a40, of: o }); } // tall ones have a row of windows higher up
       }
       const c = [(H.x0 + H.x1) / 2, (H.z0 + H.z1) / 2], w = H.x1 - H.x0, d = H.z1 - H.z0;
-      for (const s of [-1, 1]) box.push(H.along === 'x' ? { p: [c[0], H.y + (2.2 + H.h) / 2, c[1] + s * d / 2], s: [DOOR, H.h - 2.2, WALL], c: 0x6a5236, of: H } : { p: [c[0] + s * w / 2, H.y + (2.2 + H.h) / 2, c[1]], s: [WALL, H.h - 2.2, DOOR], c: 0x6a5236, of: H });
+      for (const s of [-1, 1]) box.push(H.along === 'x' ? { p: [c[0], H.y + (2.2 + H.h) / 2, c[1] + s * d / 2], s: [DOOR, H.h - 2.2, WALL], c: trim, of: H } : { p: [c[0] + s * w / 2, H.y + (2.2 + H.h) / 2, c[1]], s: [WALL, H.h - 2.2, DOOR], c: trim, of: H });
+      if (type) for (let k = 0; k < type.chimneys; k++) { // up the outside of an end wall, and it falls with that wall
+        const s = k ? -1 : n % 2 ? 1 : -1, x = H.along === 'x', end = H.walls.filter(o => Math.abs((x ? (o.x0 + o.x1) / 2 - c[0] - s * w / 2 : (o.z0 + o.z1) / 2 - c[1] - s * d / 2)) < 0.01 && !o.low), o = end[end.length >> 1], top = H.h + 1.2 + type.pitch; if (o) box.push({ p: [x ? c[0] + s * (w / 2 + 0.2) : (o.x0 + o.x1) / 2, H.y + top / 2 - 0.4, x ? (o.z0 + o.z1) / 2 : c[1] + s * (d / 2 + 0.2)], s: [0.7, top + 0.8, 0.7], c: 0x7c6a5c, of: o });
+      }
+      if (H.kind === 'shop') for (const s of [-1, 1]) box.push({ p: H.along === 'x' ? [c[0], H.y + 2.5, c[1] + s * (d / 2 + 0.6)] : [c[0] + s * (w / 2 + 0.6), H.y + 2.5, c[1]], s: H.along === 'x' ? [w * 0.7, 0.1, 1.1] : [1.1, 0.1, d * 0.7], c: [0x8c3b32, 0x3f5d4a, 0x44566b][n % 3], of: H }); // an awning
     });
-    const all = this.world.houses; this.roofs = this.instances(gable(1, 1, 2), new THREE.MeshLambertMaterial({ flatShading: true, side: THREE.DoubleSide }), all.length, (i, m, c) => { const H = all[i], w = H.x1 - H.x0 + 0.9, d = H.z1 - H.z0 + 0.9, x = H.along === 'x'; m.compose(new THREE.Vector3((H.x0 + H.x1) / 2, H.y + H.h, (H.z0 + H.z1) / 2), q.setFromEuler(e.set(0, x ? 0 : Math.PI / 2, 0)), new THREE.Vector3(x ? w : d, H.h > 4 ? 1.6 : 1, x ? d : w)); c.setHex([0x7a4636, 0x6b5a48, 0x5d5f5a][i % 3]); }); this.roofs.frustumCulled = false; this.roofAt = (this.roofs.instanceMatrix.array as Float32Array).slice();
+    const all = this.world.houses; this.roofs = this.instances(gable(1, 1, 2), new THREE.MeshLambertMaterial({ flatShading: true, side: THREE.DoubleSide }), all.length, (i, m, c) => { const H = all[i], type = H.kind && BUILDINGS[H.kind], w = H.x1 - H.x0 + 0.9, d = H.z1 - H.z0 + 0.9, x = H.along === 'x'; m.compose(new THREE.Vector3((H.x0 + H.x1) / 2, H.y + H.h, (H.z0 + H.z1) / 2), q.setFromEuler(e.set(0, x ? 0 : Math.PI / 2, 0)), new THREE.Vector3(x ? w : d, type ? type.pitch : H.h > 4 ? 1.6 : 1, x ? d : w)); c.setHex(type ? type.roofs[(i * 7 >> 1) % type.roofs.length] : [0x7a4636, 0x6b5a48, 0x5d5f5a][i % 3]); }); this.roofs.frustumCulled = false; this.roofAt = (this.roofs.instanceMatrix.array as Float32Array).slice();
     for (const o of this.world.obs) if (o.max < Infinity && !o.body) for (let i = 0, n = o.house < 0 ? 2 : 4; i < n; i++) lumps.push({ o, x: r(o.x0 - 0.5, o.x1 + 0.5), z: r(o.z0 - 0.7, o.z1 + 0.7), k: r(0.22, 0.55) });
     this.breakable(this.instances(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), box.length, (i, m, c) => { m.compose(new THREE.Vector3(...box[i].p), q.identity(), new THREE.Vector3(...box[i].s)); c.setHex(box[i].c); }), box.map(b => b.of));
     const heap = this.instances(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ flatShading: true }), lumps.length, (i, m, c) => { const l = lumps[i]; m.compose(new THREE.Vector3(l.x, this.y(l.x, l.z) + l.k * 0.2, l.z), q.setFromEuler(e.set(r(0, 3), r(0, 3), r(0, 3))), new THREE.Vector3(l.k * 1.3, l.k * 0.7, l.k)); c.setHex([0x8f8676, 0xa89e8a, 0x6e5a48][i % 3]); }); heap.frustumCulled = false;
