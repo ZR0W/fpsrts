@@ -44,7 +44,8 @@ export const HQ_GUN = { dmg: 28, acc: 0.75, gap: 0.45, reach: 6 };
 /** manpower: at the start, the most a side can save up, a minute for nothing, a minute for each sector. `cap`: squads a side. `capture`: points a second towards 100 for one squad */
 export const ECONOMY = { start: 400, most: 1500, base: 225, sector: 28, cap: 12, capture: 7 };
 /** The supply truck of the side named in the map. The first comes after `first` seconds, the next `again` seconds after one is lost. Friends within `near` metres fire and reload
- *  `rate` times as fast, and every `every` seconds one of their squads gets a man back for nothing. Whoever destroys it gains `loot` manpower */
-export const SUPPLY = { first: 120, again: 150, near: 25, rate: 1.35, every: 10, loot: 300 };
+ *  `rate` times as fast, and every `every` seconds one of their squads gets a man back for nothing. Its medics heal men in the
+ *  circle by `heal` health a second, `quiet` seconds after anybody in their squad last fired or was hit, and never while it is suppressed. Whoever destroys it gains `loot` manpower */
+export const SUPPLY = { first: 120, again: 150, near: 25, rate: 1.35, every: 10, heal: 5, quiet: 6, loot: 300 };
 /** the commander's airstrike: bombs along a strip `len` by `wid` metres, `delay` seconds after the call */
 export const STRIKE = { kind: 'piercing' as const, cost: 200, cd: 75, first: 60, delay: 6, len: 40, wid: 11, bombs: 12, gap: 0.11, dmg: 170, radius: 7.5, edge: 0.2, av: 2.4 };
