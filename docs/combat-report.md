@@ -1,6 +1,6 @@
 # Combat report: squad penalties, suppression, damage, and what an officer could improve
 
-Nothing in the game was changed for this report. The ideas in section 6 have **not been built**.
+Nothing in the game was changed for this report. It describes the game as it was just before the supply truck's medics were added (commit be026f7), so line numbers in `sim/game.ts` may be a few lines off. The ideas in section 6 have **not been built**.
 
 **How to read the numbers.** **[R]** = read from the code. **[W]** = worked out from those numbers. **[M]** = measured by running the real game rules without graphics, with the number of runs. All tests used flat, open ground. *Computer's men* means everybody whom no player controls, on both sides. *Escorts* are the computer's men in a squad led by a player. File names stand in brackets: `game` is `sim/game.ts`, `control` is `shared/control.ts`, `rules`, `weapons`, `units` and `setpieces` are in `shared/config/`. Ranges and sight are in [unit-ranges.md](unit-ranges.md) and are not repeated here.
 
@@ -306,7 +306,7 @@ A squad of five that can't be killed, in the open, 60 s of fire [M, 60 runs each
 >
 > blast = damage × (1 − (1 − edge) × distance ÷ radius) × cover × takes × av × (0.5 retreating)
 
-Where: `aiFire` game:363, `falloff` game:59, `explode` game:404, `through` game:292, `damage` game:293. Cover and crouching change a bullet's **hit chance**, never its damage. A supply truck makes men fire and reload 1.35 × as fast within 25 m; it doesn't change damage. **There is no friendly fire**, except that a satchel charge hurts its owner and a dump hurts both sides.
+Where: `aiFire` game:363, `falloff` game:59, `explode` game:404, `through` game:292, `damage` game:293. Cover and crouching change a bullet's **hit chance**, never its damage. A supply truck makes men fire and reload 1.35 × as fast within 25 m; it doesn't change damage. Since this report its medics also give men in that circle 5 health a second, once their squad has been out of combat for 6 s. **There is no friendly fire**, except that a satchel charge hurts its owner and a dump hurts both sides.
 
 ### Weapons
 
