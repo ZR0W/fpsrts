@@ -263,11 +263,16 @@ export class Game {
     sq.setupT += dt; for (const m of men) { const t = m.tgt?.alive ? m.tgt : sq.mtgt; if (t && m.w !== 'mortar') m.yaw = turn(m.yaw, Math.atan2(t.x - m.x, t.z - m.z), 5 * dt); }
     sq.px = men.reduce((a, m) => a + m.x, 0) / men.length; sq.pz = men.reduce((a, m) => a + m.z, 0) / men.length; if (sq.type === 'mortar') this.updateMortar(sq, men, dt);
   }
-  /** a wall has given way. If it was a tower, everyone on it goes down with it; a dump blows up */
+  /** a wall has given way. If it was a tower, everyone on it goes down with it; a dump blows up; a bridge takes the vehicles on it into the river */
   private fell(o: Obstacle, src: Soldier | null) {
-    if (!o.body) return; const p = this.world.pieces[o.piece], { x, z } = p; this.lost(p);
+    if (o.body === 'bridge') { this.bridgeDown(o, src); return; } if (!o.body) return; const p = this.world.pieces[o.piece], { x, z } = p; this.lost(p);
     if (o.body === 'dump') { this.explode(p, null, src, { ...DUMP, big: true }); return; }
     for (const q of this.pieces[p.i].sqs) for (const m of q.men) this.damage(m, { bullet: 0, explosion: 1e6, piercing: 0 }, src?.team === m.team ? null : src, { x, z });
+  }
+  private bridgeDown(o: Obstacle, src: Soldier | null) {
+    const W = this.world, x = (o.x0 + o.x1) / 2, z = (o.z0 + o.z1) / 2, near = this.points.find(p => dd2(p.x, p.z, x, z) < 40 ** 2); for (const t of BOTH) this.say(`A bridge${near ? ` near ${near.name}` : ''} has been destroyed`, { team: t });
+    for (const s of [...this.soldiers]) if (s.alive && s.vehicle && W.inSpan(o, s.x, s.z) && W.wading(s.x, s.z)) this.damage(s, { bullet: 0, explosion: 1e6, piercing: 1e6 }, src?.team === s.team ? null : src, { x, z });
+    for (const q of this.squads) if (q.alive && q.path.length && W.crosses(o, { x: q.cx, z: q.cz }, q.path)) { if (q.order.k === 'attack') q.repath = 0; else q.path = this.route(q, q.order.x, q.order.z); } // whoever meant to cross it looks for another way
   }
   private lost(p: Piece) { const n = PIECES[p.kind]; this.pieces[p.i].seen[0] = true; this.say(`Enemy ${n.toLowerCase()} destroyed`, { team: 0 }); this.say(`${n} lost`, { team: 1 }); }
 

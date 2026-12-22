@@ -49,6 +49,7 @@ export class Match {
   private syncWalls(key: string, quiet: boolean) {
     const changed = this.world.setBroken(key || '0'.repeat(this.world.broken.length)); if (!changed.length) return; this.stage.scenery.walls(); if (quiet) return;
     for (const [i, o] of changed.slice(0, 12).entries()) { const x = (o.x0 + o.x1) / 2, z = (o.z0 + o.z1) / 2; this.stage.fx.crumble(x, z); if (i < 3) this.foley.crumble(x, z); }
+    for (const { at: [a, b, c, d], len, ob } of this.world.bridges) if (ob.broken && changed.includes(ob)) for (let t = 2; t < len; t += 4) this.stage.fx.crumble(lerp(a, c, t / len), lerp(b, d, t / len)); // all along it
   }
   reconnected() { this.offset = NaN; this.frames = []; this.field.reset(); }
   private switchView() {

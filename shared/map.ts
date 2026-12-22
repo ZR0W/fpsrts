@@ -22,7 +22,7 @@ export interface MapDef {
   roads: number[][][];
   /** water men can wade, slowly and in the open, and vehicles only cross on a bridge or at a ford: the middle line as [x, z] points, and half the width */
   rivers?: { line: number[][]; half: number }[];
-  /** crossings [x0, z0, x1, z1, half width], from bank to bank. A ford is shallow water: slow going */
+  /** crossings [x0, z0, x1, z1, half width], from bank to bank. A bridge can be destroyed (see BRIDGE). A ford is shallow water: slow going */
   bridges?: number[][]; fords?: number[][];
   /** circles of trees [x, z, radius]: hard to see into, cover for men, closed to vehicles */
   woods?: number[][];
