@@ -1,7 +1,7 @@
 // Which balance values the host can change while playing (a cheat), what each one means, and its limits. The values
 // themselves are in config/. Every number there must be listed here or skipped on purpose: starting the game checks it.
 import { clamp, DAMAGE_KINDS, type DamageKind } from './defs.ts';
-import { COMBAT, COVER, CROUCH, ECONOMY, FIRE, GRENADE, GROUND, HMG, HQ_GUN, PINNED, REPAIR, SATCHEL, SIGHT, SLOPE, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, WADE, WALLS } from './config/rules.ts';
+import { COMBAT, COVER, CROUCH, ECONOMY, FIRE, GRENADE, GROUND, HMG, HQ_GUN, MORTAR, PINNED, REPAIR, SATCHEL, SIGHT, SLOPE, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, WADE, WALLS } from './config/rules.ts';
 import { DUMP, MORTAR_PIT, TOWER } from './config/setpieces.ts';
 import { OFFICER, PLAYER, TYPES } from './config/units.ts';
 import { WEAP } from './config/weapons.ts';
@@ -37,6 +37,7 @@ const RULES: Record<string, [title: string, values: object, specs: Record<string
   smoke: ['Smoke canisters', SMOKE, { again: ['Seconds until the next one', 0.5, 300], last: ['Smokes and marks a target for (s)', 1, 600] }],
   satchel: ['Planting satchel charges', SATCHEL, { plant: ['Seconds to plant one', 0.1, 30], again: ['Seconds until the next one', 0, 600] }],
   crouch: ['Crouching players', CROUCH, { time: ['Seconds to get down or up', 0.02, 3], speed: ['Speed (×)', 0.05, 2], eye: ['Height of the eyes (m)', 0.3, 1.6], height: ['Hitbox: height (m)', 0.3, 1.9], hit: ['How often the computer hits them (×)', 0, 3] }],
+  mortar: ['Mortar crews', MORTAR, { first: ['Scatter of the first shell (m)', 0, 40], best: ['Scatter once ranged in (m)', 0, 40], shells: ['Shells until then', 1, 30, true], keep: ['Starts again if the target is further from the last one than (m)', 0.5, 100], stay: ['Another target has to be nearer by (m)', 0, 75], quiet: ['Starts again after this many quiet seconds', 1, 120] }],
   slope: ['Hills', SLOPE, { up: ['Uphill: speed lost for each metre of climb', 0, 10], down: ['Downhill: speed gained for each metre of drop', 0, 10], least: ['Uphill: never slower than (×)', 0.05, 1], most: ['Downhill: never faster than (×)', 1, 3] }],
   ground: ['Kinds of ground', GROUND, { 'men.road': ['Men on a road (×)', 0.1, 3], 'men.grass': ['Men in tall grass (×)', 0.1, 3], 'men.sand': ['Men on sand (×)', 0.1, 3], 'vehicle.road': ['Vehicles on a road (×)', 0.1, 3], 'vehicle.grass': ['Vehicles in tall grass (×)', 0.1, 3], 'vehicle.sand': ['Vehicles on sand (×)', 0.1, 3] }],
   combat: ['Hitting and damage', COMBAT, { vary: ['Computer: damage varies by (±)', 0, 1], atVehicle: ['Computer: accuracy against vehicles (×)', 0, 5], atMoving: ['Computer: accuracy against moving men (×)', 0, 5], fromMovingVehicle: ['Computer: accuracy from a moving vehicle (×)', 0, 5], retreatDmg: share('Damage taken while retreating (×)') }],

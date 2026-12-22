@@ -104,14 +104,14 @@ export function aimDir(c: Ctl, spreadX = 0, spreadY = 0, spreadZ = 0): Vec3 {
   const p = c.pitch + c.kick, yaw = c.yaw + c.tur, d = { x: Math.sin(yaw) * Math.cos(p) + spreadX, y: Math.sin(p) + spreadY, z: Math.cos(yaw) * Math.cos(p) + spreadZ }, l = Math.hypot(d.x, d.y, d.z);
   d.x /= l; d.y /= l; d.z /= l; return d;
 }
-/** Where a grenade or smoke canister thrown now comes down, and after how long. It flies in a plain curve, and drops where it meets a wall */
+/** Where a grenade or smoke canister thrown now comes down, and after how long it gets there. It flies in a plain curve, and drops where it meets a wall; `wall`: how high up that was, 0 for the ground */
 export function throwAim(c: Ctl, world: World) {
   const p = clamp(c.pitch + GRENADE.lift, -1.3, 1.3), dt = 0.05, o = { x: c.x, y: world.ground(c.x, c.z) + eyeHeight(c), z: c.z }, h = Math.cos(p) * GRENADE.speed, vx = Math.sin(c.yaw) * h, vz = Math.cos(c.yaw) * h; let vy = Math.sin(p) * GRENADE.speed, T = 0;
   while (T < 5) {
     const y = vy - GRENADE.fall * dt / 2, v = Math.hypot(vx, y, vz), go = v * dt, n = world.rayWorld(o, { x: vx / v, y: y / v, z: vz / v }, go), k = n < go ? Math.max(0, n - 0.25) / v : dt;
     o.x += vx * k; o.y += y * k; o.z += vz * k; T += k; vy -= GRENADE.fall * dt; if (n < go) break;
   }
-  return { x: clamp(o.x, -world.hx, world.hx), z: clamp(o.z, -world.hz, world.hz), T: Math.max(0.2, T) };
+  const x = clamp(o.x, -world.hx, world.hx), z = clamp(o.z, -world.hz, world.hz), up = o.y - Math.max(world.stand(x, z), world.surface(x, z)); return { x, z, T: Math.max(0.2, T), wall: up > 0.3 ? up : 0 };
 }
 export const spreadOf = (c: Ctl, supp: boolean) => WEAP[c.wpn].spread * (c.ads > 0.5 ? WEAP[c.wpn].adsSpread ?? 0.3 : 1) * (c.moving ? PLAYER.moveSpread : 1) * (supp ? PLAYER.suppSpread : 1);
 export function mortarAim(c: Ctl) {

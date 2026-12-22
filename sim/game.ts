@@ -2,11 +2,13 @@
 // so a match can be replayed from its seed and tested at any speed.
 import {
   ECONOMY, CAP_R, clamp, COLORS, confirms, dd2, DIFFICULTY, FIRE, FOLLOW_R, HMG, JOIN_RANGE, kitOf, lerp, MAX_QUEUE, PINNED, mulberry, OFFICER, other, PING_TIME, SPOT_RANGE,
-  SQUAD, REPAIR, sightOf, SMOKE, STRIKE, STUCK, SUPPLY, TAU, turn, TYPES, unitName, COVER, vehicleOf, WADE, WEAP, whyNoFire, wrapA, GRENADE, AI_STYLES, type AiStyle, type StyleChoice,
+  SQUAD, REPAIR, sightOf, SMOKE, STRIKE, STUCK, SUPPLY, TAU, turn, TYPES, unitName, COVER, vehicleOf, WADE, WEAP, whyNoFire, wrapA, AI_STYLES, type AiStyle, type StyleChoice,
   type Difficulty, type PingKind, type Rng, type SquadType, type Team, type WeaponKey, COMBAT, HQ_GUN, PLAYER, type Damage, type WeaponDef,
-  hurt, parts, share, DUMP, MORTAR_PIT, PIECES, TOWER, CROUCH,
+  hurt, parts, share, DUMP, MORTAR, MORTAR_PIT, PIECES, TOWER, CROUCH,
 } from '../shared/defs.ts';
-import { afterShot, aimDir, BTN, eyeHeight, mortarAim, newCtl, spreadOf, stepControl, throwAim, type Cmd, type Ctl } from '../shared/control.ts';
+import { afterShot, aimDir, BTN, eyeHeight, mortarAim, newCtl, spreadOf, stepControl, type Cmd, type Ctl } from '../shared/control.ts';
+import { mortarShot, thrownShot, type Shot } from '../shared/flight.ts';
+import { favor, ranged, scatterAt, type Ranged } from './mortar.ts';
 import type { Probe } from '../shared/probe.ts';
 import type { GameEvent, Target } from '../shared/protocol.ts';
 import { DECK, rayPost, World, type Obstacle, type Piece, type Vec2, type Vec3 } from '../shared/world.ts';
@@ -30,7 +32,7 @@ export interface Soldier {
 export interface Squad {
   id: number; team: Team; type: SquadType; men: Soldier[]; cx: number; cz: number; px: number; pz: number; face: number;
   order: Order; queue: Order[]; path: Vec2[]; repath: number; setupT: number; supp: number; leader: Player | null;
-  mortarCd: number; mtgt: Soldier | null; moving: boolean; alive: boolean;
+  mortarCd: number; mtgt: Soldier | null; /** what a mortar crew has ranged in on */ ranged: Ranged | null; moving: boolean; alive: boolean;
   /** the computer commander's plan: which point this squad is meant to be at, or -1 */ post: number;
   /** how long the squad has been waiting for stragglers */ waitT: number;
   /** the middle of a set-up HMG's arc, and how long its crew has seen enemies only outside it */ arc: number | null; turnT: number;
@@ -234,7 +236,7 @@ export class Game {
   }
   spawnSquad(team: Team, type: SquadType, x: number, z: number, men = TYPES[type].men): Squad {
     const T = TYPES[type];
-    const sq: Squad = { id: this.nextId++, team, type, men: [], cx: x, cz: z, px: x, pz: z, face: this.facing(team), order: idle(), queue: [], path: [], repath: 0, setupT: 0, supp: 0, leader: null, mortarCd: 3, mtgt: null, moving: false, alive: true, post: -1, waitT: 0, arc: null, turnT: 0, hold: null, away: false, calmT: 0, refill: false, fillT: 0, fixed: null };
+    const sq: Squad = { id: this.nextId++, team, type, men: [], cx: x, cz: z, px: x, pz: z, face: this.facing(team), order: idle(), queue: [], path: [], repath: 0, setupT: 0, supp: 0, leader: null, mortarCd: 3, mtgt: null, ranged: null, moving: false, alive: true, post: -1, waitT: 0, arc: null, turnT: 0, hold: null, away: false, calmT: 0, refill: false, fillT: 0, fixed: null };
     for (let i = 0; i < men; i++) sq.men.push(this.mkSoldier(team, sq, i === 0 && T.heavy ? T.heavy : T.weapon, T.hp, x + this.rnd(-2, 2), z + this.rnd(-2, 2)));
     this.squads.push(sq); return sq;
   }
@@ -389,10 +391,8 @@ export class Game {
     if (dmg.explosion > 0) this.explode(at, team, src, { dmg, radius: w.radius, edge: w.edge, low: true }, undefined, hit, wall);
     else if (hit) this.damage(hit, dmg, src); else if (wall && this.world.wear(wall, dmg)) this.fell(wall, src);
   }
-  private fireShell(src: Soldier, x: number, z: number, T?: number, w: Shell['w'] = 'mortar') { // T: how long it flies, if it is thrown
-    const d = Math.hypot(x - src.x, z - src.z), apex = T ? GRENADE.fall * T * T / 8 : 6 + d * 0.35; T ??= 1.3 + d / 28;
-    this.shells.push({ x, z, t: 0, T, team: src.team, src, w });
-    this.events.push({ e: 'shell', w, src: src.id, a: { x: src.x, z: src.z }, b: { x, z }, T, apex, team: src.team });
+  private fireShell(src: Soldier, s: Shot, w: Shell['w'] = 'mortar') {
+    this.shells.push({ ...s.b, t: 0, T: s.T, team: src.team, src, w }); this.events.push({ e: 'shell', w, src: src.id, team: src.team, ...s });
   }
   /** a rocket or tank shell: flies straight, and goes off on the first thing it meets */
   private launch(src: Soldier, a: Vec3, to: Vec3, w: WeaponKey) {
@@ -438,11 +438,8 @@ export class Game {
   private playerFire(p: Player) {
     const c = p.c, e = p.ent!, w = WEAP[c.wpn], supp = (e.sq?.supp ?? 0) > PINNED.at;
     e.lastCombat = this.t;
-    if (c.wpn === 'mortar') {
-      const a = mortarAim(c), ang = this.rng() * TAU, r = this.rng() * (1 + a.r * 0.03) * (supp ? PINNED.wild : 1);
-      this.fireShell(e, a.x + Math.cos(ang) * r, a.z + Math.sin(ang) * r); afterShot(c); return;
-    }
-    if (c.wpn === 'grenade' || c.wpn === 'smoke') { const a = throwAim(c, this.world), ang = this.rng() * TAU, r = this.rng() * (supp ? 1.5 : 0.4); this.fireShell(e, a.x + Math.cos(ang) * r, a.z + Math.sin(ang) * r, a.T, c.wpn); afterShot(c); return; }
+    if (c.wpn === 'mortar') { const { x, z } = mortarAim(c); this.fireShell(e, mortarShot(e, { x, z }, this.world)); afterShot(c); return; } // exactly where he aims
+    if (c.wpn === 'grenade' || c.wpn === 'smoke') { const s = thrownShot(c, this.world), ang = this.rng() * TAU, r = this.rng() * (supp ? 1.5 : 0.4); s.b.x += Math.cos(ang) * r; s.b.z += Math.sin(ang) * r; this.fireShell(e, s, c.wpn); afterShot(c); return; }
     const sp = spreadOf(c, supp), gy = this.world.ground(c.x, c.z), o: Vec3 = { x: c.x, y: gy + eyeHeight(c), z: c.z }, d = aimDir(c, this.rnd(-sp, sp), this.rnd(-sp, sp), this.rnd(-sp, sp));
     if (w.speed) { // fly from the weapon to whatever the sight is on
       const n = this.world.rayWorld(o, d), from = c.drive ? { x: c.x, y: gy + 1.95, z: c.z } : { x: o.x, y: o.y - 0.1, z: o.z }; this.launch(e, from, { x: o.x + d.x * n, y: o.y + d.y * n, z: o.z + d.z * n }, c.wpn); afterShot(c); return;
@@ -585,14 +582,14 @@ export class Game {
   }
   private updateMortar(sq: Squad, men: Soldier[], dt: number) { // crews fire at anything their team can see
     const g = men.find(m => m.w === 'mortar'), w = WEAP.mortar, shaken = !!g && this.pinned(g); sq.mortarCd -= dt * (shaken ? PINNED.reload : 1) * (g?.fast ? SUPPLY.rate : 1); sq.mtgt = null;
-    if (!g || g.ctl || sq.order.k === 'retreat') return;
+    if (sq.ranged && (!g || g.ctl || sq.setupT < w.setup! || (sq.mortarCd <= 0 && (sq.ranged.quiet += dt) > MORTAR.quiet))) sq.ranged = null; if (!g || g.ctl || sq.order.k === 'retreat') return;
     const inRange = (d: number) => d >= w.min! && d <= w.range; let bd = 1e9;
-    for (const e of this.vis[sq.team]) { if (!e.alive || (e.vehicle && hurt(w.dmg, TYPES[e.sq!.type].takes) < w.dmg.explosion)) continue; /* shells do little to a tank */ const d = Math.hypot(e.x - g.x, e.z - g.z); if (inRange(d) && d < bd) { bd = d; sq.mtgt = e; } }
+    for (const e of this.vis[sq.team]) { if (!e.alive || (e.vehicle && hurt(w.dmg, TYPES[e.sq!.type].takes) < w.dmg.explosion)) continue; /* shells do little to a tank */ const d = Math.hypot(e.x - g.x, e.z - g.z); if (inRange(d) && d - favor(sq.ranged, e) < bd) { bd = d - favor(sq.ranged, e); sq.mtgt = e; } }
     const want = sq.order.k === 'attack' ? sq.order.sq?.men.find(m => m.alive && this.vis[sq.team].has(m)) : null;
     if (want && inRange(Math.hypot(want.x - g.x, want.z - g.z))) sq.mtgt = want;
     const t = sq.mtgt; if (!t || this.stuck(sq) || sq.setupT <= w.setup! || sq.mortarCd > 0) return;
-    const a = this.rng() * TAU, r = this.rng() * (w.miss! + Math.hypot(t.x - g.x, t.z - g.z) * w.missPer!) * (shaken ? PINNED.wild : 1);
-    g.yaw = Math.atan2(t.x - g.x, t.z - g.z); this.fireShell(g, t.x + Math.cos(a) * r, t.z + Math.sin(a) * r); sq.mortarCd = w.crewGap!; g.acted = this.t;
+    const a = this.rng() * TAU, r = this.rng() * scatterAt(sq.ranged, t) * (shaken ? PINNED.wild : 1); sq.ranged = ranged(sq.ranged, t);
+    g.yaw = Math.atan2(t.x - g.x, t.z - g.z); this.fireShell(g, mortarShot(g, { x: t.x + Math.cos(a) * r, z: t.z + Math.sin(a) * r }, this.world)); sq.mortarCd = w.crewGap!; g.acted = this.t;
   }
   private updateSoldierAI(s: Soldier, dt: number) {
     if (!s.alive || s.inactive || s.w === 'truck' || (s.ctl && s.w !== 'jeepmg')) return; // a jeep's gunner keeps shooting while a player drives
