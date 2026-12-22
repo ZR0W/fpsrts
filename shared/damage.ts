@@ -10,8 +10,8 @@ import type { DamageKind } from './defs.ts';
 
 /** damage of each kind, or the share of each kind that gets through */
 export type Damage = Record<DamageKind, number>;
-/** what is left of a hit after armor. `bullets`: does this much of the bullet damage, for men who hug the ground */
-export const hurt = (d: Damage, takes: Damage, bullets = 1) => d.bullet * takes.bullet * bullets + d.explosion * takes.explosion + d.piercing * takes.piercing;
+/** what is left of a hit after armor. `bullets`: the share of the bullet damage he receives as he stands, lies or runs, `others`: of everything else */
+export const hurt = (d: Damage, takes: Damage, bullets = 1, others = 1) => d.bullet * takes.bullet * bullets + (d.explosion * takes.explosion + d.piercing * takes.piercing) * others;
 export const total = (d: Damage) => d.bullet + d.explosion + d.piercing;
 /** the share of this weapon's harm that gets through; a weapon that does none counts as bullets */
 export const share = (d: Damage, takes: Damage) => (total(d) > 0 ? hurt(d, takes) / total(d) : takes.bullet);

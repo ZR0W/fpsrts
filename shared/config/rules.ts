@@ -2,17 +2,22 @@
 // What each number means, and its limits: shared/tuning.ts.
 import type { Takes } from './units.ts';
 
-/** how often the computer's shots hit, next to the weapon's own accuracy; `vary`: every hit does up to this much more or less damage */
-export const COMBAT = { vary: 0.2, atVehicle: 1.25, atMoving: 0.85, fromMovingVehicle: 0.75, retreatDmg: 0.5 };
+/** What the target's state does to a bullet that hits: the share of its damage he receives, whoever fired it. Explosions and anti-armor damage don't ask.
+ *  Lying down counts whether he crawls or not, crouching whether he walks or not. Then his cover, if it is between him and the gun: `wall` is a low wall, sandbags,
+ *  a wood or a friendly vehicle beside him, `house` one that still has its roof, `grass` tall grass. Vehicles are only still, moving or retreating */
+export const RECEIVED = { still: 0.6, moving: 0.5, crouch: 0.45, prone: 0.3, retreat: 0.3, wall: 0.5, house: 0.4, grass: 0.65 };
+/** How often the computer's shots hit is up to the shooter: his weapon's accuracy, times these, and never above `most`. `vary`: every hit does up to this much more or less damage.
+ *  `retreatDmg`: the share of blast and anti-armor damage a retreating squad takes; for bullets see RECEIVED */
+export const COMBAT = { vary: 0.2, most: 0.95, atVehicle: 1.25, fromMovingVehicle: 0.75, retreatDmg: 0.5 };
 /** Walls, sandbags and window sills that can break. `takes`: the share of each kind of damage that wears them down. The piece hit directly gets the full hit, those around it the explosion */
 export const WALLS: { takes: Takes } = { takes: { bullet: 0, explosion: 1.5, piercing: 0.375 } };
-/** in cover, the computer's shots hit this much less often and blasts do this much less harm. `vehicle`: metres from a friendly vehicle that count as cover */
-export const COVER = { hit: 0.6, blast: 0.75, houseHit: 0.45, houseBlast: 0.6, vehicle: 4 };
-/** Suppressed (the meter is above `at`; it sinks by `fade` a second) men hug the ground: the computer's bullets hit them this much less often, and any bullet does this much less harm. Blasts ignore it.
+/** in cover, blasts do this much less harm; for bullets see RECEIVED. `vehicle`: metres from a friendly vehicle that count as cover */
+export const COVER = { blast: 0.75, houseBlast: 0.6, vehicle: 4 };
+/** Suppressed (the meter is above `at`; it sinks by `fade` a second) men throw themselves to the ground. That protects them as lying down protects anybody, and no further.
  *  `aim`: how often their own shots still hit, so that a machine gun holds off a squad it no longer kills. `move`, `walk`: pace of
  *  a squad, and of a player. Bazooka and mortar crews reload at `reload` times the speed and scatter `wild` times as wide */
-export const PINNED = { at: 1, fade: 0.4, hit: 0.6, dmg: 0.4, aim: 0.2, move: 0.8, walk: 0.7, reload: 0.5, wild: 2.5 };
-/** Sustained HMG fire goes further and pins a squad: above `at` it cannot advance (retreat still works) and the computer's men stop shooting; a player only crawls, and can still shoot.
+export const PINNED = { at: 1, fade: 0.4, aim: 0.17, move: 0.8, walk: 0.7, reload: 0.5, wild: 2.5 };
+/** Sustained HMG fire goes further and pins a squad: above `at` it cannot advance (retreat still works) and the computer's men stop shooting; a player is thrown to the ground and only crawls, at `crawl` times his pace unless crawling is slower anyway, and can still shoot.
  *  Nothing but an HMG raises the meter past `at`; `most` is where it ends, high enough to last through a reload. Each HMG round shakes every enemy squad within `near` metres of where it lands */
 export const STUCK = { at: 2.5, most: 4.5, crawl: 0.35, near: 8 };
 /** A set-up HMG fires only `arc` radians to either side of where it was laid. A computer crew with enemies only outside that waits `wait` seconds, then
@@ -27,14 +32,16 @@ export const SMOKE = { again: 30, last: 45 };
 export const FIRE = { radius: 25, aiSpot: 4 };
 /** An officer's satchel charge, one at a time. `plant`: seconds of holding still to plant it; `again`: seconds from one going off until the next can be planted */
 export const SATCHEL = { plant: 2, again: 45 };
-/** A player ducking. `speed`: pace; `eye`: height of his eyes, below the 1.15 m low walls; `height`: how tall he is to a shot; `hit`: how much less often the computer hits him in the open;
+/** A player ducking. `speed`: pace; `eye`: height of his eyes, below the 1.15 m low walls; `height`: how tall he is to a shot;
  *  `time`: seconds that getting down or up takes. The gun waits that long, so nobody shoots from a height he is not at yet */
-export const CROUCH = { time: 0.2, speed: 0.5, eye: 1, height: 1.15, hit: 0.75 };
+export const CROUCH = { time: 0.2, speed: 0.5, eye: 1, height: 1.15 };
+/** Lying down. `down`, `up`: seconds it takes a player, who can't fire meanwhile; `speed`: his pace crawling; `eye`: height of his eyes; `height`: how tall anybody on the ground is to a shot, suppressed men too */
+export const PRONE = { down: 0.8, up: 1, speed: 0.25, eye: 0.35, height: 0.55 };
 /** Slopes. Pace drops by `up` for each metre climbed in a metre walked, but not below `least`, and rises by `down` for each metre going down, up to `most` */
 export const SLOPE = { up: 1.8, down: 0.9, least: 0.35, most: 1.3 };
 /** pace on each kind of ground, next to open ground. A bridge is a road; woods count as tall grass */
 export const GROUND = { men: { road: 1.15, grass: 0.8, sand: 0.65 }, vehicle: { road: 1.3, grass: 0.6, sand: 0.5 } };
-/** men in water are hit this much more often, have no cover and cannot duck; `body`: how wide they are for a player's bullets, against 0.38 m on land */
+/** `hit`: men in water receive this much more of a bullet's damage. They have no cover, and can neither duck nor lie down; `body`: how wide they are for a player's bullets, against 0.38 m on land */
 export const WADE = { hit: 1.5, body: 0.6 };
 /** metres at which a man, or a sniper, uncovers the map for his side */
 export const SIGHT = { man: 45, sniper: 70 };
@@ -42,8 +49,8 @@ export const SIGHT = { man: 45, sniper: 70 };
 export const SQUAD = { retreat: 1.5, reinforceCost: 30, /** seconds at HQ for each man */ reinforceTime: 4, /** health a second at HQ */ heal: 8 };
 /** vehicles mend themselves at `rate` health a second, `after` seconds without fighting */
 export const REPAIR = { after: 8, rate: 14 };
-/** the guns that protect each HQ */
-export const HQ_GUN = { dmg: { bullet: 28, explosion: 0, piercing: 0 }, radius: 2.5, edge: 0.2, acc: 0.75, gap: 0.45, reach: 6 };
+/** the guns that protect each HQ. A man who stands still receives 28 of their damage */
+export const HQ_GUN = { dmg: { bullet: 46.7, explosion: 0, piercing: 0 }, radius: 2.5, edge: 0.2, acc: 0.75, gap: 0.45, reach: 6 };
 /** manpower: at the start, the most a side can save up, a minute for nothing, a minute for each sector. `cap`: squads a side. `capture`: points a second towards 100 for one squad */
 export const ECONOMY = { start: 400, most: 1500, base: 225, sector: 28, cap: 12, capture: 7 };
 /** The supply truck of the side named in the map. The first comes after `first` seconds, the next `again` seconds after one is lost. Friends within `near` metres fire and reload

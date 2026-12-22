@@ -3,7 +3,7 @@
 import { CROUCH, PINNED, SQUAD, REPAIR, TYPES, WEAP } from '../shared/defs.ts';
 import type { PingKind } from '../shared/defs.ts';
 import type { Ent, GameEvent, SelfInfo, SlowInfo, SnapHead, Snapshot, SquadInfo } from '../shared/protocol.ts';
-import { crouches } from './crouch.ts';
+import { heightOf, lowBody } from './stance.ts';
 import { satchelsFor } from './satchel.ts';
 import { aliveMen, type Game, type Player, type Soldier, type Squad } from './game.ts';
 
@@ -27,17 +27,17 @@ function canSee(g: Game, p: Player, s: Soldier, view: SnapHead['view']) {
   if (d > FIELD_RANGE) return false;
   // look from the eye and from a step to either side, so nobody pops into view as you round a corner
   const ox = d ? dz / d * 1.5 : 0, oz = d ? -dx / d * 1.5 : 0;
-  // A man crouching behind a low wall is left out once less than 5 cm of him shows. The officer's own ducking doesn't count: he could be up again before the next snapshot
-  const low = crouches(s), up = p.c.drive ? 2.95 : 1.7, top = s.vehicle ? 2.4 : low ? CROUCH.height - 0.05 : 1.9, los = (a: number, b: number) => g.world.los(a, b, s.x, s.z, up, top) && !(low && g.world.lowWall(a, b, s.x, s.z, up, top));
+  // A man who is down behind a low wall, by choice or under fire, is left out once less than 5 cm of him shows. The officer's own ducking doesn't count: he could be up again before the next snapshot
+  const low = lowBody(g.world, s), up = p.c.drive ? 2.95 : 1.7, top = s.vehicle ? 2.4 : low ? CROUCH.height - 0.05 : 1.9, los = (a: number, b: number) => g.world.los(a, b, s.x, s.z, up, top) && !(low && g.world.lowWall(a, b, s.x, s.z, up, heightOf(low) - 0.05));
   if (d < 6 || los(x, z) || los(x + ox, z + oz) || los(x - ox, z - oz)) { p.seen.set(s.id, g.t); return true; }
   return p.seen.has(s.id);
 }
 function pack(g: Game, s: Soldier): Ent {
-  const setup = WEAP[s.w].setup;
+  const setup = WEAP[s.w].setup, low = lowBody(g.world, s);
   return {
     id: s.id, sq: s.sq?.id ?? 0, x: s.x, z: s.z, yaw: s.yaw, tyaw: s.vehicle ? s.tyaw : s.w === 'hmg' ? (s.ctl ? s.ctl.c.setDir : s.sq?.arc ?? s.yaw) : 0, hp: s.hp / s.maxhp, color: s.ctl ? s.ctl.color : s.color, w: s.w, team: s.team,
     alive: s.alive, moving: s.moving, officer: s.officer, up: !!setup && (s.ctl ? s.ctl.c.set >= 1 : !!s.sq && s.sq.setupT >= setup), player: !!s.ctl,
-    supp: !!s.sq && s.sq.supp > PINNED.at && s.sq.order.k !== 'retreat', pin: g.stuck(s.sq), crouch: crouches(s),
+    supp: !!s.sq && s.sq.supp > PINNED.at && s.sq.order.k !== 'retreat', pin: g.stuck(s.sq), crouch: low === 1, prone: low === 2,
   };
 }
 function hears(g: Game, p: Player, e: GameEvent, view: SnapHead['view'], known: Set<number>) {

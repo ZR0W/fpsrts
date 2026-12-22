@@ -1,7 +1,7 @@
 // The balance values: damage types, falloff, and the host's stat editor, whose limits must hold whatever a client sends.
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { OFFICER, STRIKE, TYPES, WEAP, type Damage } from '../shared/defs.ts';
+import { OFFICER, RECEIVED, STRIKE, TYPES, WEAP, type Damage } from '../shared/defs.ts';
 import { parseClient } from '../shared/protocol.ts';
 import { applyTuning, FIELDS, ownerOf, readStat, sourceOf, statNow } from '../shared/tuning.ts';
 import { World } from '../shared/world.ts';
@@ -28,8 +28,8 @@ test('a value from outside is held to its limits, or refused', () => {
 test('what gets through depends on the damage type and on the unit', () => {
   const g = game(), lost = (s: Soldier, w: { dmg: Damage }) => { s.hp = s.maxhp; g.damage(s, w.dmg, null); return Math.round(s.maxhp - s.hp); };
   const tank = g.spawnSquad(1, 'tank', 0, 40).men[0], jeep = g.spawnSquad(1, 'jeep', 10, 40).men[0];
-  assert.deepEqual([WEAP.rifle, WEAP.mortar, WEAP.bazooka].map(w => lost(tank, w)), [1, 10, 360]); assert.deepEqual([WEAP.rifle, WEAP.mortar].map(w => lost(jeep, w)), [14, 95]); assert.equal(lost(tank, STRIKE), 408);
-  applyTuning({ 'units.tank.takes.bullet': 0.5, 'weapons.mortar.dmg.piercing': 60 }); assert.equal(lost(tank, WEAP.rifle), 20); assert.equal(lost(tank, WEAP.mortar), 70);
+  assert.deepEqual([WEAP.rifle, WEAP.mortar, WEAP.bazooka].map(w => lost(tank, w)), [1, 10, 360]); assert.deepEqual([WEAP.rifle, WEAP.mortar].map(w => lost(jeep, w)), [Math.round(14 * RECEIVED.still), 95]); assert.equal(lost(tank, STRIKE), 408);
+  applyTuning({ 'units.tank.takes.bullet': 0.5, 'weapons.mortar.dmg.piercing': 60 }); assert.equal(lost(tank, WEAP.rifle), 20 * RECEIVED.still); assert.equal(lost(tank, WEAP.mortar), 70);
 });
 test('bullets lose damage with distance as the config says', () => {
   const g = game(), at = (d: number) => { // a man and his target in the open, every shot a hit
@@ -37,7 +37,7 @@ test('bullets lose damage with distance as the config says', () => {
     (g as unknown as { aiFire(a: Soldier, b: Soldier): void }).aiFire(a, b); return b.maxhp - b.hp;
   };
   applyTuning({ 'weapons.rifle.acc': 1, 'weapons.rifle.accFar': 1, 'combat.vary': 0, 'units.tank.takes.bullet': 1, 'weapons.rifle.fallFrom': 10, 'weapons.rifle.fallTo': 30, 'weapons.rifle.fallMin': 0.5 });
-  assert.equal(at(8), 40); assert.ok(Math.abs(at(20) - 30) < 1e-9); assert.equal(at(35), 20);
+  const k = RECEIVED.still, near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a}, not ${b}`); near(at(8), 40 * k); near(at(20), 30 * k); near(at(35), 20 * k);
 });
 test('a change of health reaches men already in the field, and they keep the share they had', () => {
   const g = game(), q = g.spawnSquad(0, 'rifle', -40, 60), m = q.men[0], o = g.players.get(1)!.officer!; m.hp = m.maxhp / 2;
