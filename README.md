@@ -34,6 +34,17 @@ On generated maps the Allies get a supply truck to make up for them.
 
 **Fire from above needs someone on the ground.** The commander can call an airstrike only within 25 m of a target an officer has confirmed. An officer confirms one by throwing a smoke canister (key 3: two carried, a new one every 30 seconds) or by pinging it through the binoculars (key 4). Either counts for 45 seconds, and shows on the commander's map as a green circle with a countdown. The colored smoke, violet for the Allies and yellow for the Axis, is visible to the enemy too. The commander's own pings confirm nothing. On a side where nobody plays an officer, enemies its squads have watched for 4 seconds count as confirmed. The computer commander follows the same rule, so it also needs its human officers to mark targets.
 
+**Leading a squad** (officer, E): you join as one man more, with your own body and your own health, and take over the squad's special weapon: heavy MG, mortar, bazooka or sniper rifle. The soldier who had it carries a rifle meanwhile. With riflemen you get a rifle and your submachine gun. Your grenades, smoke, binoculars and satchel charge wait until you leave the squad (E again); then the weapon goes back to a soldier. A second officer can join too, as one more rifleman. If all the soldiers die, the squad lives on as long as you do, and gets new ones at HQ. You can't retreat with a squad. A jeep or tank you simply drive.
+
+| Squad | While an officer leads it |
+|---|---|
+| Riflemen | keep firing when pinned, though they can't move, and aim twice as well while suppressed |
+| HMG team | he sets the gun up and packs it up in 0.8 instead of 1.4 seconds, and turns it 32° instead of 24° to either side |
+| Sniper team | the computer hits him about a third less often than other officers |
+| Bazooka team | he reloads in 3.9 instead of 5.5 seconds |
+
+**Officers get better by themselves**, slowly: 3 health a second anywhere, alone or leading on foot, after 8 seconds in which neither he nor his squad has fired or been hit, and not while the squad is suppressed. HQ and the supply truck's medics are faster, and the fastest one counts. Soldiers don't do this.
+
 **Crouching** (officer, C): press once to get down, again or sprint to get up. You walk at half speed, and right behind a low wall or a row of sandbags nobody on the far side can hit you: not a player, and the computer neither sees nor shoots you. Grenades and rockets that burst on the far side do not reach you either, until the wall is gone. Shots from behind, from the side, from high ground and from a tower still do, and so do mortars and airstrikes. In the open the computer only hits you a little less often. Your eyes are below the top of the wall too, so stand up to shoot over it. A set-up HMG, mortar or bazooka keeps its own height, and nobody can duck in water.
 
 **Satchel charge** (officer without a squad, key 5): hold click and keep still for 2 seconds to plant it at your feet; letting go or moving cancels. With the charge selected, right-click sets it off from any distance. It opens walls, brings down a tower, blows up a dump, and destroys a jeep, or a tank it lies right beside. It hurts you as well, but not your friends. Only one can be on the ground at a time, and the next is ready 45 seconds after it goes off. It stays there while you lead a squad, but is lost if you die. Nothing marks it on any map: friends nearby and enemies who can really see it just see a small pack on the ground.
