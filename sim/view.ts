@@ -29,7 +29,8 @@ function canSee(g: Game, p: Player, s: Soldier, view: SnapHead['view']) {
   // look from the eye and from a step to either side, so nobody pops into view as you round a corner
   const ox = d ? dz / d * 1.5 : 0, oz = d ? -dx / d * 1.5 : 0;
   // A man who is down behind a low wall, by choice or under fire, is left out once less than 5 cm of him shows. The officer's own ducking doesn't count: he could be up again before the next snapshot
-  const low = lowBody(g.world, s), up = p.c.drive ? 2.95 : 1.7, top = s.vehicle ? 2.4 : low ? CROUCH.height - 0.05 : 1.9, los = (a: number, b: number) => g.world.los(a, b, s.x, s.z, up, top) && !(low && g.world.lowWall(a, b, s.x, s.z, up, heightOf(low) - 0.05));
+  // A trunk is narrower than a man, so his shoulders always show: on screen it covers what it covers
+  const low = lowBody(g.world, s), up = p.c.drive ? 2.95 : 1.7, top = s.vehicle ? 2.4 : low ? CROUCH.height - 0.05 : 1.9, los = (a: number, b: number) => g.world.los(a, b, s.x, s.z, up, top, false) && !(low && g.world.lowWall(a, b, s.x, s.z, up, heightOf(low) - 0.05));
   if (d < 6 || los(x, z) || los(x + ox, z + oz) || los(x - ox, z - oz)) { p.seen.set(s.id, g.t); return true; }
   return p.seen.has(s.id);
 }

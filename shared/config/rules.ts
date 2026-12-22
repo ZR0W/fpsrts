@@ -49,6 +49,8 @@ export const PRONE = { down: 0.8, up: 1, speed: 0.25, eye: 0.35, height: 0.55 };
 export const SLOPE = { up: 1.8, down: 0.9, least: 0.35, most: 1.3 };
 /** pace on each kind of ground, next to open ground. A bridge is a road; woods count as tall grass */
 export const GROUND = { men: { road: 1.15, grass: 0.8, sand: 0.65 }, vehicle: { road: 1.3, grass: 0.6, sand: 0.5 } };
+/** pace through barbed wire, for men, for wheels (Jeep, supply truck) and for a tank's tracks, next to open ground */
+export const WIRE = { men: 0.25, wheels: 0.3, tracks: 0.85 };
 /** `hit`: men in water receive this much more of a bullet's damage. They have no cover, and can neither duck nor lie down; `body`: how wide they are for a player's bullets, against 0.38 m on land */
 export const WADE = { hit: 1.5, body: 0.6 };
 /** metres at which a man, or a sniper, uncovers the map for his side */

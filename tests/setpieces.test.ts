@@ -9,12 +9,12 @@ import { World } from '../shared/world.ts';
 import { aliveMen, Game } from '../sim/game.ts';
 import { commanderAI } from '../sim/ai.ts';
 import { viewFor } from '../sim/view.ts';
-import { SMALL } from './small-map.ts';
+import { ASIDE, SMALL } from './small-map.ts';
 
 afterEach(() => applyTuning({}));
 /** an empty field with these on it, and nobody but their crews */
 const field = (...setpieces: SetPieceDef[]) => {
-  const M: MapDef = { ...SMALL, buildings: [], grass: [], hedges: [], setpieces }, g = new Game(new World(M), { seed: 3, difficulty: 'normal', tickets: 500, sandbox: false }, [{ id: 1, name: 'A', team: 0, role: 'officer', color: 1 }, { id: 2, name: 'B', team: 0, role: 'commander', color: 2 }, { id: 3, name: 'C', team: 1, role: 'commander', color: 3 }]);
+  const M: MapDef = { ...SMALL, points: ASIDE, buildings: [], grass: [], hedges: [], setpieces }, g = new Game(new World(M), { seed: 3, difficulty: 'normal', tickets: 500, sandbox: false }, [{ id: 1, name: 'A', team: 0, role: 'officer', color: 1 }, { id: 2, name: 'B', team: 0, role: 'commander', color: 2 }, { id: 3, name: 'C', team: 1, role: 'commander', color: 3 }]);
   g.freezeAI = true; for (const s of [...g.soldiers]) if (s.sq && !s.sq.fixed) g.kill(s); return g;
 };
 const go = (g: Game, s: number) => { for (let i = 0; i < s * 30; i++) g.step(1 / 30); };

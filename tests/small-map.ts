@@ -40,3 +40,5 @@ export const SMALL: MapDef = {
   craters,
   towers: [[-96, -64], [96, 64], [-96, 64], [96, -64], [-30, -67], [30, 67]],
 };
+/** its points, with the flag taken out of the very middle: it is solid, and many tests need that spot */
+export const ASIDE = SMALL.points.map(p => (p.x || p.z ? p : { ...p, x: 3, z: 16 }));
