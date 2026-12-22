@@ -1,7 +1,7 @@
 // Which balance values the host can change while playing (a cheat), what each one means, and its limits. The values
 // themselves are in config/. Every number there must be listed here or skipped on purpose: starting the game checks it.
 import { clamp, DAMAGE_KINDS, type DamageKind } from './defs.ts';
-import { COMBAT, COVER, CROUCH, ECONOMY, FIRE, GRENADE, GROUND, HMG, HQ_GUN, PINNED, REPAIR, SATCHEL, SIGHT, SLOPE, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, WADE, WALLS } from './config/rules.ts';
+import { COMBAT, COVER, CROUCH, ECONOMY, FIRE, GRENADE, GROUND, HMG, HQ_GUN, LEAD, MORTAR, PINNED, PRONE, RECEIVED, REPAIR, SATCHEL, SIGHT, SLOPE, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, WADE, WALLS } from './config/rules.ts';
 import { DUMP, MORTAR_PIT, TOWER } from './config/setpieces.ts';
 import { OFFICER, PLAYER, TYPES } from './config/units.ts';
 import { WEAP } from './config/weapons.ts';
@@ -24,28 +24,32 @@ const UNIT: Record<string, Spec> = {
   'drive.hitR': ['Hitbox: radius (m)', 0.2, 4], 'drive.h': ['Hitbox: height (m)', 0.5, 6],
 };
 const WEAPON: Record<string, Spec> = {
-  ...HURTS, range: ['Range the computer opens fire at (m)', 1, 200], min: ['Minimum range (m)', 0, 100], acc: ['Computer: chance to hit up close', 0, 1], accFar: ['Computer: share of that left at full range', 0, 1],
+  ...HURTS, range: ['Range the computer opens fire at (m)', 1, 200], min: ['Minimum range (m)', 0, 100], acc: ['Computer: chance to hit up close', 0, 0.95], accFar: ['Computer: share of that left at full range', 0, 1],
   miss: ['Computer: scatter (m)', 0, 30], missPer: ['Computer: extra scatter per metre', 0, 1], fallFrom: ['Full damage up to (m)', 0, 500], fallTo: ['Damage stops dropping at (m)', 0, 500], fallMin: ['Share of damage left there', 0, 1],
   radius: ['Explosion: radius (m)', 0, 30], edge: ['Explosion: share of damage at the edge', 0, 1], reach: ['Bullet and anti-armor damage: reaches vehicles within (m)', 0, 30], rof: ['Shots a second', 0.05, 20], crewGap: ['Computer: seconds between shots', 0.2, 60], mag: ['Shots before reloading', 1, 500, true], reload: ['Reload time (s)', 0.1, 30],
   supp: ['Suppression from each shot', 0, 5], setup: ['Set-up time (s)', 0.1, 20], speed: ['Flight speed (m/s)', 5, 200], spread: ['Player: spread (rad)', 0, 0.3], adsSpread: ['Player: share of spread when aiming', 0, 1], kick: ['Player: recoil (rad)', 0, 0.3], 'scope.0': ['Lowest zoom (×)', 1, 20], 'scope.1': ['Highest zoom (×)', 1, 20],
 };
 const BLAST = { ...HURTS, radius: WEAPON.radius, edge: WEAPON.edge, reach: WEAPON.reach };
 const RULES: Record<string, [title: string, values: object, specs: Record<string, Spec>]> = {
-  officer: ['Officer', OFFICER, { hp: ['Health', 1, 10000], heal: ['Healing at HQ (health/s)', 0, 1000], respawn: ['Seconds until a new one arrives', 0.5, 120], ...TAKES }],
+  officer: ['Officer', OFFICER, { hp: ['Health', 1, 10000], heal: ['Healing at HQ (health/s)', 0, 1000], rest: ['Healing anywhere, out of combat (health/s)', 0, 1000], quiet: ['That healing starts after quiet seconds', 0, 120], respawn: ['Seconds until a new one arrives', 0.5, 120], ...TAKES }],
   player: ['Any player on foot', PLAYER, { speed: ['Walking speed (m/s)', 0.5, 20], sprint: ['Sprinting (×)', 1, 5], aimSpeed: ['Speed while aiming (×)', 0.05, 2], moveSpread: ['Spread while moving (×)', 0, 10], suppSpread: ['Spread while suppressed (×)', 0, 10], hit: ['How often the computer hits you (×)', 0, 3] }],
   grenade: ['Throwing grenades', GRENADE, { again: ['Seconds until the next one', 0.5, 120], speed: ['Throwing speed (m/s)', 4, 40], fall: ['Gravity', 2, 40], lift: ['Thrown above the sight by (rad)', -0.5, 1] }],
   smoke: ['Smoke canisters', SMOKE, { again: ['Seconds until the next one', 0.5, 300], last: ['Smokes and marks a target for (s)', 1, 600] }],
   satchel: ['Planting satchel charges', SATCHEL, { plant: ['Seconds to plant one', 0.1, 30], again: ['Seconds until the next one', 0, 600] }],
-  crouch: ['Crouching players', CROUCH, { time: ['Seconds to get down or up', 0.02, 3], speed: ['Speed (×)', 0.05, 2], eye: ['Height of the eyes (m)', 0.3, 1.6], height: ['Hitbox: height (m)', 0.3, 1.9], hit: ['How often the computer hits them (×)', 0, 3] }],
+  received: ['Damage received from bullets', RECEIVED, { still: ['Damage received: standing still (×)', 0, 2], moving: ['Damage received: moving (×)', 0, 2], crouch: ['Damage received: crouching (×)', 0, 2], prone: ['Damage received: prone, crawling or suppressed (×)', 0, 2], retreat: ['Damage received: retreating (×)', 0, 2], wall: ['… and behind a low wall, sandbags or a vehicle, or in a wood (×)', 0, 2], house: ['… and in a building with a roof (×)', 0, 2], grass: ['… and in tall grass (×)', 0, 2] }],
+  mortar: ['Mortar crews', MORTAR, { first: ['Scatter of the first shell (m)', 0, 40], best: ['Scatter once ranged in (m)', 0, 40], shells: ['Shells until then', 1, 30, true], keep: ['Starts again if the target is further from the last one than (m)', 0.5, 100], stay: ['Another target has to be nearer by (m)', 0, 75], quiet: ['Starts again after this many quiet seconds', 1, 120] }],
+  prone: ['Lying down', PRONE, { down: ['Seconds to get down', 0.02, 5], up: ['Seconds to get up', 0.02, 5], speed: ['Crawling speed (×)', 0.02, 2], eye: ['Height of the eyes (m)', 0.15, 1], height: ['Hitbox: height, suppressed men too (m)', 0.2, 1.9] }],
+  crouch: ['Crouching players', CROUCH, { time: ['Seconds to get down or up', 0.02, 3], speed: ['Speed (×)', 0.05, 2], eye: ['Height of the eyes (m)', 0.3, 1.6], height: ['Hitbox: height (m)', 0.3, 1.9] }],
   slope: ['Hills', SLOPE, { up: ['Uphill: speed lost for each metre of climb', 0, 10], down: ['Downhill: speed gained for each metre of drop', 0, 10], least: ['Uphill: never slower than (×)', 0.05, 1], most: ['Downhill: never faster than (×)', 1, 3] }],
   ground: ['Kinds of ground', GROUND, { 'men.road': ['Men on a road (×)', 0.1, 3], 'men.grass': ['Men in tall grass (×)', 0.1, 3], 'men.sand': ['Men on sand (×)', 0.1, 3], 'vehicle.road': ['Vehicles on a road (×)', 0.1, 3], 'vehicle.grass': ['Vehicles in tall grass (×)', 0.1, 3], 'vehicle.sand': ['Vehicles on sand (×)', 0.1, 3] }],
-  combat: ['Hitting and damage', COMBAT, { vary: ['Computer: damage varies by (±)', 0, 1], atVehicle: ['Computer: accuracy against vehicles (×)', 0, 5], atMoving: ['Computer: accuracy against moving men (×)', 0, 5], fromMovingVehicle: ['Computer: accuracy from a moving vehicle (×)', 0, 5], retreatDmg: share('Damage taken while retreating (×)') }],
+  combat: ['Hitting and damage', COMBAT, { vary: ['Computer: damage varies by (±)', 0, 1], most: ['Computer: no shot hits more often than', 0, 1], atVehicle: ['Computer: accuracy against vehicles (×)', 0, 5], fromMovingVehicle: ['Computer: accuracy from a moving vehicle (×)', 0, 5], retreatDmg: share('Blast and anti-armor damage taken while retreating (×)') }],
   walls: ['Walls, sandbags and window sills', WALLS, TAKES],
-  cover: ['Cover', COVER, { hit: ['Bullets hit men in cover (×)', 0, 2], blast: ['Blast damage to men in cover (×)', 0, 2], houseHit: ['Bullets hit men in buildings (×)', 0, 2], houseBlast: ['Blast damage to men in buildings (×)', 0, 2], vehicle: ['A vehicle gives cover within (m)', 0, 20] }],
-  pinned: ['Suppressed squads', PINNED, { at: ['Suppressed above', 0.1, 20], fade: ['Suppression lost each second', 0, 5], hit: ['Bullets hit them (×)', 0, 2], dmg: ['Bullet damage to them (×)', 0, 2], aim: ['Their own accuracy (×)', 0, 2], move: ['Squad speed (×)', 0, 2], walk: ['Player speed (×)', 0, 2], reload: ['Bazooka and mortar reload speed (×)', 0.05, 3], wild: ['Bazooka and mortar scatter (×)', 0, 10] }],
-  stuck: ['Pinned squads (heavy MG only)', STUCK, { at: ['Pinned above', 0.1, 20], most: ['Suppression goes no higher than', 0.1, 40], crawl: ['Player speed (×)', 0, 2], near: ['Each round suppresses squads within (m)', 0, 50] }],
+  cover: ['Cover from blasts', COVER, { blast: ['Blast damage to men in cover (×)', 0, 2], houseBlast: ['Blast damage to men in buildings (×)', 0, 2], vehicle: ['A vehicle gives cover within (m)', 0, 20] }],
+  pinned: ['Suppressed squads', PINNED, { at: ['Suppressed above', 0.1, 20], fade: ['Suppression lost each second', 0, 5], aim: ['Their own accuracy (×)', 0, 2], move: ['Squad speed (×)', 0, 2], walk: ['Player speed (×)', 0, 2], reload: ['Bazooka and mortar reload speed (×)', 0.05, 3], wild: ['Bazooka and mortar scatter (×)', 0, 10] }],
+  stuck: ['Pinned squads (heavy MG only)', STUCK, { at: ['Pinned above', 0.1, 20], most: ['Suppression goes no higher than', 0.1, 40], crawl: ['Player speed, if crawling is not slower (×)', 0, 2], near: ['Each round suppresses squads within (m)', 0, 50] }],
   hmg: ['Heavy MG crews', HMG, { arc: ['Arc to either side (rad)', 0.05, 3.14], wait: ['Seconds before they turn', 0, 30], pack: ['Seconds to pack up', 0, 30], calm: ['Quiet seconds before they turn back', 0, 120] }],
-  wade: ['In water', WADE, { hit: ['Bullets hit them (×)', 0, 5], body: ['Width to a player’s bullets (m)', 0.1, 3] }],
+  lead: ['Leading a squad', LEAD, { aim: ['Riflemen: accuracy while suppressed (×)', 0, 2], setup: ['HMG: seconds to set up or pack in', 0.1, 20], arc: ['HMG: arc to either side (rad)', 0.05, 3.14], hidden: ['Sniper: how often the computer hits him (×)', 0, 3], load: ['Bazooka: reload speed (×)', 0.1, 5] }],
+  wade: ['In water', WADE, { hit: ['Damage received from bullets (×)', 0, 5], body: ['Width to a player’s bullets (m)', 0.1, 3] }],
   sight: ['Sight', SIGHT, { man: ['Men and vehicles see (m)', 5, 300], sniper: ['Snipers see (m)', 5, 300] }],
   squad: ['Squads', SQUAD, { retreat: ['Retreating speed (×)', 0.5, 5], reinforceCost: ['Reinforcing: manpower a man', 0, 500, true], reinforceTime: ['Reinforcing: seconds a man', 0.1, 60], heal: ['Healing at HQ (health/s)', 0, 1000] }],
   repair: ['Vehicle repair', REPAIR, { after: ['Starts after quiet seconds', 0, 120], rate: ['Health a second', 0, 1000] }],

@@ -44,7 +44,7 @@ const HELD: Partial<Record<WeaponKey, PartName>> = { rifle: 'rifle', smg: 'smg',
 /** weapons that say what kind of squad their owner is in; the others of the squad carry rifles */
 const HEAVY: Partial<Record<WeaponKey, Kind>> = { hmg: 'hmg', mortar: 'mortar', sniper: 'sniper', bazooka: 'bazooka' };
 
-interface View { man: Man; /** where he was in the last frame */ x: number; z: number; /** smoothed speed over the ground, in world directions */ vx: number; vz: number; dead: number; seen: number; /** seconds left of keeping his weapon up after a shot */ hot: number; /** height of the feet, and how fast they drop */ y: number; vy: number; /** the slope under him, where it was last measured, and whether there is room to lie there */ rise: number; risel: number; mx: number; mz: number; myaw: number; cramped: boolean; kind: Kind }
+interface View { man: Man; /** where he was in the last frame */ x: number; z: number; /** smoothed speed over the ground, in world directions */ vx: number; vz: number; dead: number; seen: number; /** seconds left of keeping his weapon up after a shot */ hot: number; /** height of the feet, and how fast they drop */ y: number; vy: number; /** the slope under him, where it was last measured, and whether there is room to lie there */ rise: number; risel: number; mx: number; mz: number; myaw: number; cramped: boolean; kind: Kind; pin: boolean }
 export interface SyncOptions { field: boolean; hideId: number; driveId: number; steer: number; selected: (squad: number) => boolean; dt: number }
 const doing: Doing = { w: 'rifle', speed: 0, alive: true, up: false, low: false, pin: false, crouch: false, kneel: false, firing: false, cramped: false, front: true, variant: 0 };
 /** the jeep's crew never change how they sit and stand */
@@ -63,7 +63,7 @@ export class Units {
   fired(id: number) { const v = this.views.get(id); if (v) { v.hot = 2.5; v.man.kick = 1; } }
   private view(e: Ent, y: number) {
     let v = this.views.get(e.id); if (v) return v;
-    v = { man: man(), x: e.x, z: e.z, vx: 0, vz: 0, dead: 0, seen: 0, hot: 0, y, vy: 0, rise: 0, risel: 0, mx: 1e9, mz: 0, myaw: 0, cramped: false, kind: 'rifle' }; v.man.phase = (e.id * 0.37) % 1; this.views.set(e.id, v);
+    v = { man: man(), x: e.x, z: e.z, vx: 0, vz: 0, dead: 0, seen: 0, hot: 0, y, vy: 0, rise: 0, risel: 0, mx: 1e9, mz: 0, myaw: 0, cramped: false, kind: 'rifle', pin: e.pin }; v.man.phase = (e.id * 0.37) % 1; this.views.set(e.id, v);
     if (!vehicleOf(e.w)) { this.feel(v, e, 1, 0); this.what(v, e); put(v.man, doing); if (!e.alive) v.dead = 1; } return v; // he starts in the right pose rather than getting into it
   }
 
@@ -74,14 +74,14 @@ export class Units {
     if (dt > 0 && d < 3) { const k = 1 - Math.exp(-10 * dt); v.vx += (dx / dt - v.vx) * k; v.vz += (dz / dt - v.vz) * k; moved = d / size; } const m = v.man; m.vf = (v.vx * sin + v.vz * cos) / size; m.vl = (v.vx * cos - v.vz * sin) / size;
     if (Math.abs(e.x - v.mx) + Math.abs(e.z - v.mz) > 0.25 || Math.abs(wrapA(e.yaw - v.myaw)) > 0.15) { // measuring the ground costs more than drawing the man, so only when he has moved on
       const W = this.world, g = W.ground(e.x, e.z), h = 0.5; v.mx = e.x; v.mz = e.z; v.myaw = e.yaw; if (v.y - g > 0.3) v.rise = v.risel = 0; else { const lim = (a: number) => Math.max(-0.7, Math.min(0.7, a / h)); v.rise = lim(W.ground(e.x + sin * h, e.z + cos * h) - g); v.risel = lim(W.ground(e.x + cos * h, e.z - sin * h) - g); }
-      if (e.supp) this.room(v, e); } return moved;
+      if (e.prone) this.room(v, e); } return moved;
   }
-  /** no room to lie down on a tower, in water or against a wall */
-  private room(v: View, e: Ent) { const dx = Math.sin(e.yaw) * 0.9, dz = Math.cos(e.yaw) * 0.9, W = this.world; v.cramped = !!W.towerAt(e.x, e.z) || W.wading(e.x, e.z) || !W.clearPath(e.x - dx, e.z - dz, e.x + dx, e.z + dz, 0.1); }
+  /** no room behind him for his legs, if he lies down? */
+  private room(v: View, e: Ent) { v.cramped = !this.world.clearPath(e.x, e.z, e.x - Math.sin(e.yaw) * 1.6, e.z - Math.cos(e.yaw) * 1.6, 0.1); }
   /** fills in `doing` */
   private what(v: View, e: Ent) {
-    const d = doing, q = e.sq ? this.squads.get(e.sq) : undefined, vf = v.man.vf, vl = v.man.vl; v.kind = e.officer ? 'officer' : HEAVY[e.w] ?? q?.kind ?? 'rifle'; if (e.supp && !d.low && !v.man.p[30]) this.room(v, e);
-    d.w = e.w; d.speed = Math.sqrt(vf * vf + vl * vl); d.alive = e.alive; d.up = e.up; d.low = e.supp; d.pin = e.pin; d.crouch = e.crouch; d.kneel = !!q && q.up >= this.frame - 1 && !e.player; d.firing = v.hot > 0; d.cramped = v.cramped; d.front = e.id % 10 < 6; d.variant = (e.id * 0.618) % 1;
+    const d = doing, q = e.sq ? this.squads.get(e.sq) : undefined, vf = v.man.vf, vl = v.man.vl; v.kind = e.officer ? 'officer' : HEAVY[e.w] ?? q?.kind ?? 'rifle'; if (e.prone && v.man.p[0] > 0.5) this.room(v, e);
+    if (e.pin && !v.pin) v.hot = 0; v.pin = e.pin; /* he ducks at once; only one who fires on while pinned lies at his weapon */ d.w = e.w; d.speed = Math.sqrt(vf * vf + vl * vl); d.alive = e.alive; d.up = e.up; d.low = e.prone; d.pin = e.pin; d.crouch = e.crouch; d.kneel = !!q && q.up >= this.frame - 1 && !e.player; d.firing = v.hot > 0; d.cramped = v.cramped; d.front = e.id % 10 < 6; d.variant = (e.id * 0.618) % 1;
   }
 
   // ---------- drawing ----------
@@ -112,7 +112,7 @@ export class Units {
       const a = i ? J.shoulderR : J.shoulderL; this.bone(limb, cloth, a, a + 3, 0.115, 0.125, 0, 0, 1); this.bone(C.fore, cloth, a + 3, a + 6, 1, 1, 0, 0.2, 1, 0);
     }
     this.whole(C[TORSO[kind]], cloth, J.hips, D.bodyX); if (own && kind !== 'officer') this.whole(C.band, own, J.hips, D.bodyX); if (kind === 'officer') this.whole(C.cap, own ?? K.officer, J.neck, D.headX); else this.whole(C[kind === 'sniper' ? 'hood' : t ? 'flared' : 'round'], cloth, J.neck, D.headX);
-    const g = w && HELD[w]; if (!g) return; this.whole(up && w === 'mortar' ? C.mortar : C[g], WHITE, J.gun, D.gunX); if (up && w === 'hmg') this.part(C.tripod, WHITE, 1, 0, 0, 0, 1, 0, 0, 0, 1, at[J.gun], at[J.gun + 1] - 1.13, at[J.gun + 2] + 0.45);
+    const g = w && HELD[w]; if (!g) return; this.whole(up && w === 'mortar' ? C.mortar : C[g], WHITE, J.gun, D.gunX); if (up && w === 'hmg') { const k = Math.min(1, Math.max(0.2, at[J.gun + 1] / 1.13)); this.part(C.tripod, WHITE, 1, 0, 0, 0, k, 0, 0, 0, 1, at[J.gun], at[J.gun + 1] - 1.13 * k, at[J.gun + 2] + 0.45); } // its legs folded down for a man who lies
   }
   /** a flat panel in the side's color on a vehicle, so that the commander can tell whose it is */
   private panel(t: Team, w: number, d: number, x: number, y: number, z: number) { this.part(this.crowd.limb, SIDE[t], w / 1.11, 0, 0, 0, 0.05, 0, 0, 0, d / 1.11, x, y, z); }

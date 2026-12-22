@@ -8,8 +8,9 @@ import { BTN_ALL, type Cmd, type Ctl } from './control.ts';
 import type { Summary } from './probe.ts';
 import { FIELDS, readStat, type StatValue, type Tuning } from './tuning.ts';
 import type { Vec2, Vec3 } from './world.ts';
+import type { Shot } from './flight.ts';
 
-export const PROTOCOL = 18;
+export const PROTOCOL = 20;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -107,7 +108,7 @@ export type ServerMsg =
 /** things that happen at a moment; `player` / `team` limit who may hear of them */
 export type GameEvent =
   | { e: 'shot'; src: number; a: Vec3; b: Vec3; team: Team; big: boolean; hit: boolean; dust: boolean }
-  | { e: 'shell'; w: 'mortar' | 'grenade' | 'smoke'; src: number; a: Vec2; b: Vec2; T: number; apex: number; team: Team }
+  | { e: 'shell'; w: 'mortar' | 'grenade' | 'smoke'; src: number; team: Team } & Shot
   | { e: 'proj'; id: number; src: number; a: Vec3; d: Vec3; v: number; team: Team; w: WeaponKey }
   | { e: 'boom'; x: number; z: number; k: number; fire: boolean; /** the projectile that ends here */ id?: number; /** where, if that is well above the ground */ y?: number }
   /** an airstrike was called: bombs fall in T seconds, flying towards `dir` */
@@ -121,13 +122,13 @@ export type GameEvent =
   | { e: 'mark'; x: number; z: number; name: string; c: PingKind; team: Team; spot: boolean; /** what was spotted, or '' for open ground */ what: string };
 
 export interface SquadInfo {
-  id: number; type: SquadType; n: number; hp: number; x: number; z: number; o: string; path: number[]; q: number[]; nq: number;
+  id: number; type: SquadType; /** soldiers alive, without officers */ n: number; /** officers in it on foot */ off: number; hp: number; x: number; z: number; o: string; path: number[]; q: number[]; nq: number;
   supp: boolean; pin: boolean; setup: boolean; moving: boolean; cov: string; rep: boolean; lead: number; hq: boolean;
   /** getting men back at HQ: how far along the next one is (0 to 1), or -1 */ fill: number; /** near a supply truck */ fast: boolean; /** its medics are healing somebody in the squad */ heal: boolean;
 }
 export interface SelfInfo {
-  ent: number; hp: number; dead: boolean; wait: number; ep: number; seq: number; c: Ctl; supp: boolean; pin: boolean; cov: string; hq: boolean; rep: boolean; /** near a supply truck */ fast: boolean; /** its medics are healing you, or somebody in your squad */ heal: boolean;
-  sq: { type: SquadType; n: number; lead: boolean; state: 'hold' | 'follow' | 'fight'; hp: number[] } | null; near: SquadType | null;
+  ent: number; hp: number; dead: boolean; wait: number; ep: number; seq: number; c: Ctl; supp: boolean; pin: boolean; cov: string; hq: boolean; rep: boolean; /** near a supply truck */ fast: boolean; /** you are getting better out of combat, or its medics are healing you or somebody in your squad */ heal: boolean;
+  /** n, hp: its soldiers, or the vehicle; officers on foot are not among them */ sq: { type: SquadType; n: number; lead: boolean; state: 'hold' | 'follow' | 'fight'; hp: number[] } | null; near: SquadType | null;
 }
 /** refreshed a few times a second rather than in every snapshot */
 export interface SlowInfo {
@@ -148,14 +149,14 @@ export interface Target { x: number; z: number; by: 'smoke' | 'ping' | 'squad'; 
 export interface SnapHead { T: number; view: 'cmd' | 'field' | 'spec'; team: Team; me: SelfInfo | null; slow?: SlowInfo; ev: GameEvent[] }
 export interface Ent {
   id: number; sq: number; x: number; z: number; yaw: number; /** where a turret points, or the middle of a set-up HMG's arc */ tyaw: number; hp: number; color: number; w: WeaponKey; team: Team;
-  alive: boolean; moving: boolean; officer: boolean; up: boolean; player: boolean; /** suppressed, or even pinned: anyone who sees him sees him crawl or cower */ supp: boolean; pin: boolean; /** a player on foot, ducking */ crouch: boolean;
+  alive: boolean; moving: boolean; officer: boolean; up: boolean; player: boolean; /** suppressed, or even pinned: anyone who sees him sees it */ supp: boolean; pin: boolean; /** a player on foot, ducking, or on his way down to the ground or up */ crouch: boolean; /** flat on the ground: a player who chose to, or men under fire */ prone: boolean;
 }
 export interface Snapshot { head: SnapHead; ents: Ent[] }
 
 /** bytes for one soldier or vehicle */
 export const ENT = 16;
 const ANG = 10000, POS = 150; // 16-bit positions: steps of 7 mm, up to 218 m from the centre
-const F = { ALIVE: 1, MOVING: 2, OFFICER: 4, UP: 8, PLAYER: 16, TEAM: 32, SUPP: 64, PIN: 128 }, CROUCH = 128; // the last shares a byte with the weapon
+const F = { ALIVE: 1, MOVING: 2, OFFICER: 4, UP: 8, PLAYER: 16, TEAM: 32, SUPP: 64, PIN: 128 }, CROUCH = 128, PRONE = 64; // the last two share a byte with the weapon
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 
 export function encodeSnapshot(s: Snapshot): Uint8Array<ArrayBuffer> {
@@ -164,7 +165,7 @@ export function encodeSnapshot(s: Snapshot): Uint8Array<ArrayBuffer> {
   for (const e of s.ents) {
     d.setUint16(o, e.id); d.setUint16(o + 2, e.sq); d.setInt16(o + 4, Math.round(e.x * POS)); d.setInt16(o + 6, Math.round(e.z * POS));
     d.setInt16(o + 8, Math.round(wrapA(e.yaw) * ANG)); d.setInt16(o + 10, Math.round(wrapA(e.tyaw) * ANG));
-    d.setUint8(o + 12, e.hp > 0 ? Math.max(1, Math.round(clamp(e.hp, 0, 1) * 255)) : 0); d.setUint8(o + 13, e.color); d.setUint8(o + 14, WEAPON_KEYS.indexOf(e.w) | (e.crouch ? CROUCH : 0));
+    d.setUint8(o + 12, e.hp > 0 ? Math.max(1, Math.round(clamp(e.hp, 0, 1) * 255)) : 0); d.setUint8(o + 13, e.color); d.setUint8(o + 14, WEAPON_KEYS.indexOf(e.w) | (e.crouch ? CROUCH : 0) | (e.prone ? PRONE : 0));
     d.setUint8(o + 15, (e.alive ? F.ALIVE : 0) | (e.moving ? F.MOVING : 0) | (e.officer ? F.OFFICER : 0) | (e.up ? F.UP : 0) | (e.player ? F.PLAYER : 0) | (e.team ? F.TEAM : 0) | (e.supp ? F.SUPP : 0) | (e.pin ? F.PIN : 0)); o += ENT;
   }
   return out;
@@ -175,8 +176,8 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot {
     const f = d.getUint8(o + 15);
     ents.push({
       id: d.getUint16(o), sq: d.getUint16(o + 2), x: d.getInt16(o + 4) / POS, z: d.getInt16(o + 6) / POS, yaw: d.getInt16(o + 8) / ANG, tyaw: d.getInt16(o + 10) / ANG,
-      hp: d.getUint8(o + 12) / 255, color: d.getUint8(o + 13), w: WEAPON_KEYS[d.getUint8(o + 14) & ~CROUCH], team: f & F.TEAM ? 1 : 0,
-      alive: !!(f & F.ALIVE), moving: !!(f & F.MOVING), officer: !!(f & F.OFFICER), up: !!(f & F.UP), player: !!(f & F.PLAYER), supp: !!(f & F.SUPP), pin: !!(f & F.PIN), crouch: !!(d.getUint8(o + 14) & CROUCH),
+      hp: d.getUint8(o + 12) / 255, color: d.getUint8(o + 13), w: WEAPON_KEYS[d.getUint8(o + 14) & ~(CROUCH | PRONE)], team: f & F.TEAM ? 1 : 0,
+      alive: !!(f & F.ALIVE), moving: !!(f & F.MOVING), officer: !!(f & F.OFFICER), up: !!(f & F.UP), player: !!(f & F.PLAYER), supp: !!(f & F.SUPP), pin: !!(f & F.PIN), crouch: !!(d.getUint8(o + 14) & CROUCH), prone: !!(d.getUint8(o + 14) & PRONE),
     });
   }
   return { head, ents };

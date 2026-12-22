@@ -30,9 +30,9 @@ const BODY = {
   kneel: body({ hip: 0.5, lean: 0.12, l: [0.13, B.ankle, 0.4, 0], r: [-0.14, 0.12, -0.42, 1.1] }),
   /** beside a mortar */ server: body({ hip: 0.5, lean: 0.42, nod: 0.3, l: [0.2, B.ankle, 0.36, 0], r: [-0.16, 0.12, -0.42, 1.1] }),
   /** behind a machine gun on its tripod */ gunner: body({ hip: 0.74, hipz: -0.12, lean: 0.42, nod: 0.08, l: [0.18, B.ankle, 0.2, 0], r: [-0.2, B.ankle, -0.42, 0.25] }),
-  prone: body({ hip: 0.16, hipz: -0.2, lean: 1.36, nod: 0.12, splay: 1, crawls: 1, l: [0.24, 0.08, -0.98, 1.35], r: [-0.26, 0.08, -0.95, 1.35] }),
-  /** pinned: curled up on his knees with his face to the ground */ cower: body({ hip: 0.33, hipz: -0.38, lean: 1.5, nod: 1.75, l: [0.13, 0.08, -0.48, 1.4], r: [-0.13, 0.08, -0.5, 1.4] }),
-  /** pinned where he can't lie down, or behind a gun that is set up */ duck: body({ hip: 0.4, hipz: -0.1, lean: 0.95, nod: 1.15, l: [0.14, B.ankle, 0.22, 0], r: [-0.15, 0.12, -0.44, 1.1] }),
+  /** flat on the ground: his head is where he is, as his eyes are if he is you, and his legs behind it */ prone: body({ hip: 0.16, hipz: -0.75, lean: 1.45, nod: 0.35, splay: 1, crawls: 1, l: [0.24, 0.08, -1.53, 1.35], r: [-0.26, 0.08, -1.5, 1.35] }),
+  /** pinned: flat, with his face in the dirt */ cower: body({ hip: 0.14, hipz: -0.75, lean: 1.5, nod: 1.35, splay: 0.5, l: [0.17, 0.08, -1.56, 1.4], r: [-0.2, 0.08, -1.54, 1.4] }),
+  /** pinned in the water, where he can't lie down */ duck: body({ hip: 0.4, hipz: -0.1, lean: 0.95, nod: 1.15, l: [0.14, B.ankle, 0.22, 0], r: [-0.15, 0.12, -0.44, 1.1] }),
   seat: body({ hip: 0, lean: -0.05, l: [0.13, -0.25, 0.62, -0.3], r: [-0.13, -0.25, 0.62, -0.3] }),
   onFace: body({ hip: 0.13, hipz: 0.35, lean: 1.52, nod: 1.35, splay: 0.6, l: [0.2, 0.07, -0.42, 1.4], r: [-0.13, 0.07, -0.48, 1.4] }),
   onBack: body({ hip: 0.13, hipz: -0.35, lean: -1.52, nod: -1.4, l: [0.15, 0.09, 0.36, -1], r: [-0.24, 0.09, 0.42, -1.1] }),
@@ -43,7 +43,7 @@ type BodyName = keyof typeof BODY;
 /** at: where the right hand's place on the weapon is, from the middle of his shoulders, and its angles. r, l: where the hands go on it; null: that arm hangs, and swings as he walks */
 interface Hold { at: number[]; twist: number; r: number[] | null; l: number[] | null; laid?: boolean }
 const hold = (at: number[], twist: number, r: Hold['r'], l: Hold['l'], laid = false): Hold => ({ at, twist, r, l, laid });
-type Ways = { /** standing about */ rest: Hold; /** on the move */ carry: Hold; /** firing, or ready to */ aim: Hold; /** set up */ up?: Hold; /** flat on his belly */ low?: Hold };
+type Ways = { /** standing about */ rest: Hold; /** on the move */ carry: Hold; /** firing, or ready to */ aim: Hold; /** set up */ up?: Hold; /** flat on his belly */ low?: Hold; /** flat on his belly at a weapon that is set up */ flat?: Hold };
 const G = [0, -0.03, -0.01], RF = [0, -0.035, 0.31], long = (reach: number): Ways => ({
   rest: hold([-0.13, -0.27, 0.13, -0.3, 0.55, 0], -0.12, G, RF), carry: hold([-0.13, -0.33, 0.16, 0.55, 0.95, 0.2], -0.05, G, RF), aim: hold([-0.13, 0.0, 0.27, 0, 0.06, 0], -0.5, G, [0, -0.035, reach]), low: hold([-0.12, 0.02, 0.22, 0.0, 0.04, 0], -0.25, G, [0, -0.035, 0.27]),
 });
@@ -52,30 +52,32 @@ const tubeUp = hold([-0.235, 0.155, 0.07, 0.1, 0.04, 0], -0.08, [0, -0.1, 0.12],
 const WAYS: Partial<Record<WeaponKey, Ways>> & { rifle: Ways } = {
   rifle: long(0.33), sniper: long(0.33), smg: { ...long(0.28), carry: hold([-0.13, -0.33, 0.16, 0.45, 0.85, 0.2], -0.05, G, [0, -0.03, 0.27]), rest: hold([-0.13, -0.27, 0.15, -0.3, 0.5, 0], -0.12, G, [0, -0.03, 0.28]) },
   bazooka: { rest: tubeUp, carry: hold([-0.235, 0.155, 0.02, 0.2, 0.04, 0], 0, [0, -0.1, 0.12], free), aim: tubeUp, up: hold([-0.235, 0.155, 0.1, 0, 0, 0], -0.15, [0, -0.1, 0.12], [0, -0.09, 0.32]), low: hold([-0.2, 0.05, 0.13, 0.05, 0.1, 0], -0.1, [0, -0.1, 0.12], [0, -0.09, 0.32]) },
-  hmg: { ...both(hold([-0.25, 0.17, -0.42, 0.12, 0.05, 0], 0, [0, -0.06, 0.62], free)), up: hold([0, 1.13, 0.5, 0, 0, 0], 0, [-0.075, 0, -0.02], [0.075, 0, -0.02], true), low: hold([-0.12, -0.06, 0.2, 0.02, 0.1, 0], 0, [0, 0, 0], [0, -0.08, 0.3]) },
-  mortar: { ...both(hold([-0.25, 0.125, -0.02, 0.16, 0.06, 0], 0, [0, -0.06, 0.22], free)), up: hold([0, 0, 0.4, 0, 0, 0], -0.1, [-0.065, 0.74, 0.34], [0.065, 0.56, 0.25], true), low: hold([-0.2, 0.0, 0.32, 0, 0.35, 0], 0, [0, -0.06, -0.1], [0, -0.06, 0.1]) },
+  hmg: { ...both(hold([-0.25, 0.17, -0.42, 0.12, 0.05, 0], 0, [0, -0.06, 0.62], free)), up: hold([0, 1.13, 0.5, 0, 0, 0], 0, [-0.075, 0, -0.02], [0.075, 0, -0.02], true), flat: hold([0, 0.42, 0.5, 0, 0, 0], 0, [-0.075, 0, -0.02], [0.075, 0, -0.02], true), low: hold([-0.12, -0.06, 0.2, 0.02, 0.1, 0], 0, [0, 0, 0], [0, -0.08, 0.3]) },
+  mortar: { ...both(hold([-0.25, 0.125, -0.02, 0.16, 0.06, 0], 0, [0, -0.06, 0.22], free)), up: hold([0, 0, 0.4, 0, 0, 0], -0.1, [-0.065, 0.74, 0.34], [0.065, 0.56, 0.25], true), flat: hold([0, 0, 0.4, 0, 0, 0], 0, free, free, true), low: hold([-0.2, 0.0, 0.32, 0, 0.35, 0], 0, [0, -0.06, -0.1], [0, -0.06, 0.1]) },
   binoc: { ...both(hold([0, 0.245, 0.22, 0, 0, 0], 0, [-0.055, -0.02, 0.02], [0.055, -0.02, 0.02])), low: hold([0, 0.2, 0.3, 0, 0, 0], 0, [-0.055, -0.02, 0.02], [0.055, -0.02, 0.02]) },
   grenade: hand, smoke: hand, satchel: { rest: hold([-0.02, -0.33, 0.27, 0, 0, 0], 0, [-0.06, 0, 0], [0.06, 0, 0]), carry: hold([-0.27, -0.5, 0.06, 0, 0, 0], 0, [0, 0, 0], free), aim: hold([-0.02, -0.33, 0.27, 0, 0, 0], 0, [-0.06, 0, 0], [0.06, 0, 0]) },
 };
 const RIFLE = WAYS.rifle;
 
 /** what a man is doing, as far as his looks go */
-export interface Doing { w: WeaponKey; /** metres a second, in his own size */ speed: number; alive: boolean; up: boolean; low: boolean; pin: boolean; crouch: boolean; /** kneels when he stands still: the crew round a gun that is set up */ kneel: boolean; /** has fired a moment ago */ firing: boolean; /** no room to lie down */ cramped: boolean; /** which way he falls */ front: boolean; variant: number }
+export interface Doing { w: WeaponKey; /** metres a second, in his own size */ speed: number; alive: boolean; up: boolean; low: boolean; pin: boolean; crouch: boolean; /** kneels when he stands still: the crew round a gun that is set up */ kneel: boolean; /** has fired a moment ago */ firing: boolean; /** lying down, with something behind him that his legs would go through */ cramped: boolean; /** which way he falls */ front: boolean; variant: number }
 export interface Man { /** the pose, moving smoothly towards the one it should have */ p: Float64Array; /** where in his stride he is, 0 to 1 */ phase: number; /** 1 while he moves on foot */ go: number; /** his speed, forward and to the left, smoothed */ vf: number; vl: number; /** 1 just after a shot */ kick: number; hold: Hold; /** the last hold with that hand on the weapon */ gripR: number[]; gripL: number[] }
 export const man = (): Man => ({ p: BODY.stand.slice(), phase: 0, go: 0, vf: 0, vl: 0, kick: 0, hold: RIFLE.rest, gripR: G, gripL: RF });
 
 const to = new Float64Array(N);
 /** the pose for what he is doing goes to `to` */
 function aim(m: Man, d: Doing) {
-  const still = d.speed < 0.35, stuck = d.pin && still, set = d.up && !!(WAYS[d.w] ?? RIFLE).up; let b: BodyName, h: Hold; const W = WAYS[d.w] ?? RIFLE;
-  if (!d.alive) b = d.front ? 'onFace' : 'onBack'; else if (set) b = stuck ? 'duck' : d.w === 'hmg' ? 'gunner' : d.w === 'mortar' ? 'server' : 'kneel'; else if (stuck) b = d.cramped ? 'duck' : 'cower'; else if (d.low) b = d.cramped ? 'kneel' : 'prone'; else if (d.crouch) b = 'crouch'; else b = d.kneel && still ? 'kneel' : 'stand';
-  if (d.low && d.cramped && !still) b = 'crouch'; h = set ? W.up! : b === 'prone' ? W.low ?? W.rest : d.firing && d.speed < 4 ? W.aim : still ? (b === 'kneel' || b === 'crouch' ? W.aim : W.rest) : W.carry;
-  to.set(BODY[b]); to[TWIST] += h.twist * (b === 'stand' || b === 'kneel' || b === 'crouch' ? 1 : 0.5); for (let i = 0; i < 6; i++) to[GUN + i] = h.at[i]; to[LAID] = h.laid ? 1 : 0; to[FREER] = h.r ? 0 : 1; to[FREEL] = h.l ? 0 : 1; to[SWING] = 1; if (h.r) m.gripR = h.r; if (h.l) m.gripL = h.l; m.hold = h;
+  const still = d.speed < 0.35, stuck = d.pin && still && !d.firing, set = d.up && !!(WAYS[d.w] ?? RIFLE).up; let b: BodyName, h: Hold; const W = WAYS[d.w] ?? RIFLE;
+  if (!d.alive) b = d.front ? 'onFace' : 'onBack'; else if (d.low) b = stuck && !d.firing ? 'cower' : 'prone'; else if (set) b = stuck ? 'duck' : d.w === 'hmg' ? 'gunner' : d.w === 'mortar' ? 'server' : 'kneel'; else if (stuck) b = 'duck'; else if (d.crouch) b = 'crouch'; else b = d.kneel && still ? 'kneel' : 'stand';
+  const flat = b === 'prone' || b === 'cower'; h = set && !flat ? W.up! : set && W.flat ? W.flat : flat ? W.low ?? W.rest : d.firing && d.speed < 4 ? W.aim : still ? (b === 'kneel' || b === 'crouch' ? W.aim : W.rest) : W.carry;
+  to.set(BODY[b]); if (flat && set && d.w === 'hmg') { to[HIPZ] += 0.4; to[FL + 2] += 0.4; to[FR + 2] += 0.4; } // up to the grips of his gun
+  if (flat && d.cramped) { to[SPLAY] = 1; to[HIPZ] += 0.2; to[FL] = 0.4; to[FR] = -0.4; to[FL + 2] = to[HIPZ] - 0.1; to[FR + 2] = to[HIPZ] - 0.16; } // legs drawn up beside him
+  to[TWIST] += h.twist * (b === 'stand' || b === 'kneel' || b === 'crouch' ? 1 : 0.5); for (let i = 0; i < 6; i++) to[GUN + i] = h.at[i]; to[LAID] = h.laid ? 1 : 0; to[FREER] = h.r ? 0 : 1; to[FREEL] = h.l ? 0 : 1; to[SWING] = 1; if (h.r) m.gripR = h.r; if (h.l) m.gripL = h.l; m.hold = h;
   const hands = (rx: number, ry: number, rz: number, lx: number, ly: number, lz: number) => { to[FREER] = to[FREEL] = 1; to[SWING] = 0; to[HANDR] = rx; to[HANDR + 1] = ry; to[HANDR + 2] = rz; to[HANDL] = lx; to[HANDL + 1] = ly; to[HANDL + 2] = lz; }, lay = (x: number, y: number, z: number, yaw: number) => { to[LAID] = 1; to[GUN] = x; to[GUN + 1] = y; to[GUN + 2] = z; to[GUN + 3] = 0; to[GUN + 4] = yaw; to[GUN + 5] = Math.PI / 2; };
   to[HANDR] = -0.33; to[HANDR + 1] = to[HIP] + 0.02; to[HANDR + 2] = 0.08; to[HANDL] = 0.33; to[HANDL + 1] = to[HIP] + 0.02; to[HANDL + 2] = 0.08;
-  if (b === 'prone' && !h.l) { to[HANDL] = 0.2; to[HANDL + 1] = 0.06; to[HANDL + 2] = 0.62; to[SWING] = 0; }
+  if (b === 'prone' && !h.r) hands(-0.2, 0.06, 0.1, 0.2, 0.06, 0.12); else if (b === 'prone' && !h.l) { to[HANDL] = 0.2; to[HANDL + 1] = 0.06; to[HANDL + 2] = 0.07; to[SWING] = 0; }
   if (!d.alive) { const v = d.variant; if (d.front) hands(-0.42 - v * 0.1, 0.05, 0.75 + v * 0.35, 0.5, 0.05, 1.15 - v * 0.5); else hands(-0.62, 0.05, -0.75 - v * 0.35, 0.45 - v * 0.15, 0.05 + v * 0.2, -0.45 + v * 0.05); to[FL] += v * 0.12; to[TWIST] = (v - 0.5) * 0.3; lay(d.front ? -0.62 : 0.72, 0.06, d.front ? 0.1 : -0.5, 0.5 + v); }
-  else if (b === 'cower') { hands(-0.11, 0.5, 0.4, 0.11, 0.5, 0.4); lay(-0.52, 0.05, -0.25, 0.12); }
+  else if (b === 'cower') { const z = to[HIPZ] + 0.74, y = 0.32; hands(-0.12, y, z, 0.12, y, z); if (!set) lay(-0.42, 0.05, to[HIPZ] + 0.45, 0.12); }
   else if (b === 'duck') { hands(-0.12, 0.94, 0.58, 0.12, 0.94, 0.58); if (!set) lay(-0.5, 0.05, -0.1, 0.15); }
 }
 
