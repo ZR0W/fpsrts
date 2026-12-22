@@ -486,6 +486,9 @@ Walls take 1.5 × the explosion damage, falling to 20% at the rim, 0.375 × the 
 | Window sill | 100 | 1 | 1 | 1 | 1 | 1 | nothing |
 | Lookout tower | 320 | 4 | 4 | 4 | 2 | 1 | nothing |
 | Fuel and ammo dump | 220 | 3 | 3 | 3 | 2 | 1 | 30%, players' only: 19 rifle hits |
+| Bridge | 1100 | 12 | 14 | 4 | 3 | 1 | nothing |
+
+A bridge takes all of the explosion and anti-armor damage (`BRIDGE`). Vehicles over the water are lost with it.
 
 A house loses its roof, and its cover, once half its walls are gone. High solid buildings and hedges never break. Everybody on a tower dies when it falls. A dump blows up with 260 damage over 13 m.
 

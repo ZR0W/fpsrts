@@ -1,13 +1,15 @@
 // Geometry over one map: ground height, line of sight, cover, collision, path finding and which walls still stand.
 // The server and every client build it from the same map, so they agree; only the list of broken walls is sent.
-import { clamp, DUMP, GROUND, hurt, lerp, parts, SLOPE, TOWER, WALLS, type Damage, type PieceKind } from './defs.ts';
+import { BRIDGE, clamp, DUMP, GROUND, hurt, lerp, parts, SLOPE, TOWER, WALLS, type Damage, type PieceKind } from './defs.ts';
 import type { MapDef, SetPieceDef } from './map.ts';
 import type { Probe } from './probe.ts';
 
-/** y: the ground it stands on. house: which house it belongs to, or -1. hp: what explosions have left of it. piece: which set piece it belongs to, or -1. body: the tower or dump itself, rather than a wall */
-export interface Obstacle { i: number; x0: number; x1: number; z0: number; z1: number; y: number; h: number; low: boolean; hedge: boolean; house: number; hp: number; max: number; broken: boolean; piece: number; body: 'tower' | 'dump' | null }
+/** y: the ground it stands on. house: which house it belongs to, or -1. hp: what explosions have left of it. piece: which set piece it belongs to, or -1. body: the tower, dump or bridge itself, rather than a wall. A bridge stops nobody, and its box is only the one around it: see Bridge */
+export interface Obstacle { i: number; x0: number; x1: number; z0: number; z1: number; y: number; h: number; low: boolean; hedge: boolean; house: number; hp: number; max: number; broken: boolean; piece: number; body: 'tower' | 'dump' | 'bridge' | null }
 /** ob: the thing to destroy. A mortar has none: it is its crew that counts */
 export interface Piece { i: number; kind: PieceKind; x: number; z: number; y: number; ob: Obstacle | null }
+/** `at`: as in MapDef.bridges. (ux, uz): the way it runs, for `len` metres. rails: its sides, where it stands over water [x0, z0, x1, z1]: nobody climbs up or down there. ob: its health, and whether it still stands */
+export interface Bridge { at: number[]; len: number; ux: number; uz: number; rails: number[][]; ob: Obstacle }
 /** along: the axis the two door walls run along */
 export interface House { x0: number; x1: number; z0: number; z1: number; y: number; h: number; walls: Obstacle[]; along: 'x' | 'z' }
 export interface Vec2 { x: number; z: number }
@@ -40,8 +42,8 @@ function segBox(ax: number, az: number, bx: number, bz: number, o: Obstacle, inf
 }
 
 // ---------- the ground, worked out once for each map ----------
-/** grass: 1 tall grass, 2 trees. floor: what feet and wheels meet on each square metre (see FLOOR). tanks: metres to the nearest place closed to vehicles, deep water or trees (negative: inside), one value per metre */
-interface Terrain { nx: number; h: Float32Array; grass: Uint8Array; floor: Uint8Array; tanks: Float32Array | null }
+/** grass: 1 tall grass, 2 trees. floor: what feet and wheels meet on each square metre (see FLOOR). tanks: metres to the nearest place closed to vehicles, deep water or trees (negative: inside), one value per metre, with every bridge standing. shore: see shoreOf() */
+interface Terrain { shore: (x: number, z: number) => number; nx: number; h: Float32Array; grass: Uint8Array; floor: Uint8Array; tanks: Float32Array | null }
 /** distance to a line from (a, b) to (c, d) */
 const toLine = (x: number, z: number, a: number, b: number, c: number, d: number) => { const ux = c - a, uz = d - b, t = clamp(((x - a) * ux + (z - b) * uz) / (ux * ux + uz * uz || 1), 0, 1), px = x - a - ux * t, pz = z - b - uz * t; return Math.sqrt(px * px + pz * pz); };
 /** the gap between a straight walk and a straight fence: 0 if they cross */
@@ -75,6 +77,8 @@ function spots(map: MapDef, x0: number, x1: number, z0: number, z1: number, off:
   const hx = map.w / 2, hz = map.h / 2, top = 2 * off; for (let z = Math.max(-hz, Math.floor(z0)) + off; z <= Math.min(hz - top, Math.ceil(z1)) + off; z++) for (let x = Math.max(-hx, Math.floor(x0)) + off; x <= Math.min(hx - top, Math.ceil(x1)) + off; x++) f(x, z);
 }
 const within = (list: number[][] | undefined, x: number, z: number) => { let m = FAR; for (const [a, b, c, d, half] of list ?? []) m = Math.min(m, toLine(x, z, a, b, c, d) - half); return m; };
+/** Terrain.tanks for one spot on a whole metre, away from woods: how far from deep water, given the bridges that stand */
+const banks = (map: MapDef, shore: Terrain['shore'], bridges: number[][] | undefined, x: number, z: number) => { const s = shore(x, z); return s < FAR ? Math.max(s, -within(bridges, x, z), -within(map.fords, x, z)) : FAR; };
 const made = new WeakMap<MapDef, Terrain>();
 const smooth = (u: number) => { const k = clamp(u, 0, 1); return k * k * (3 - 2 * k); };
 const hash = (i: number, j: number) => { let n = Math.imul(i, 374761393) + Math.imul(j, 668265263); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
@@ -113,9 +117,9 @@ function terrainOf(map: MapDef): Terrain { // plain arithmetic only (no sin or e
   if (map.rivers || map.woods) {
     const n = map.w + 1, near = tanks = new Float32Array(n * (map.h + 1)).fill(FAR);
     for (const [wx, wz, r] of map.woods ?? []) spots(map, wx - r - FAR, wx + r + FAR, wz - r - FAR, wz + r + FAR, 0, (x, z) => { const k = x + hx + (z + hz) * n; near[k] = Math.min(near[k], Math.sqrt((x - wx) ** 2 + (z - wz) ** 2) - r); });
-    for (let j = 0, k = 0; j <= map.h; j++) for (let i = 0; i <= map.w; i++, k++) { const x = i - hx, z = j - hz, s = shore(x, z); if (s < FAR) near[k] = Math.min(near[k], Math.max(s, -within(map.bridges, x, z), -within(map.fords, x, z))); }
+    for (let j = 0, k = 0; j <= map.h; j++) for (let i = 0; i <= map.w; i++, k++) { near[k] = Math.min(near[k], banks(map, shore, map.bridges, i - hx, j - hz)); }
   }
-  const t = { nx, h, grass, floor, tanks }; made.set(map, t); return t;
+  const t = { shore, nx, h, grass, floor, tanks }; made.set(map, t); return t;
 }
 
 export class World {
@@ -123,18 +127,19 @@ export class World {
   /** client: the set pieces this side has not found yet, which its maps don't show */ unseen = new Set<number>();
   /** which obstacles are broken, four to a hex digit */ broken = '';
   /** for the performance log */ probe: Probe | null = null; sights = 0;
-  /** the sides of the bridges, where they stand over water [x0, z0, x1, z1]: nobody climbs up or down there */ private rails: number[][] = [];
+  readonly bridges: Bridge[] = []; /** which bridges are down, and what follows from it: the sides of those that stand, and Terrain.tanks without the others */ private down = ''; private rails: number[][] = []; private tanks: Float32Array | null;
   private ter: Terrain; private bw: number; private bh: number; private buckets: Obstacle[][] = [];
   private gw: number; private gh: number; private grids = new Map<number, Uint8Array>();
   private g: Float32Array; private h: Float32Array; private from: Int32Array; private stamp: Int32Array; private shut: Int32Array; private stampN = 0;
 
   constructor(map: MapDef) {
-    this.map = map; this.hx = map.w / 2; this.hz = map.h / 2; this.ter = terrainOf(map);
+    this.map = map; this.hx = map.w / 2; this.hz = map.h / 2; this.ter = terrainOf(map); this.tanks = this.ter.tanks;
     this.bw = Math.ceil(map.w / BUCKET); this.bh = Math.ceil(map.h / BUCKET); this.gw = map.w / CELL; this.gh = map.h / CELL;
     const n = this.gw * this.gh; this.g = new Float32Array(n); this.h = new Float32Array(n); this.from = new Int32Array(n); this.stamp = new Int32Array(n); this.shut = new Int32Array(n);
-    for (const [a, b, c, d, half] of map.bridges ?? []) {
-      const l = Math.sqrt((c - a) ** 2 + (d - b) ** 2), ux = (c - a) / l, uz = (d - b) / l;
-      for (const s of [-half, half]) { let from = -1, to = 0; for (let t = 0; t <= l; t += 0.5) if (this.land(a + ux * t - uz * s, b + uz * t + ux * s) < -0.15) { if (from < 0) from = t; to = t; } if (from >= 0) this.rails.push([a + ux * from - uz * s, b + uz * from + ux * s, a + ux * to - uz * s, b + uz * to + ux * s]); }
+    for (const at of map.bridges ?? []) {
+      const [a, b, c, d, half] = at, l = Math.sqrt((c - a) ** 2 + (d - b) ** 2), ux = (c - a) / l, uz = (d - b) / l, ex = Math.abs(uz) * half, ez = Math.abs(ux) * half, rails: number[][] = [];
+      this.bridges.push({ at, len: l, ux, uz, rails, ob: { i: -1, x0: Math.min(a, c) - ex, x1: Math.max(a, c) + ex, z0: Math.min(b, d) - ez, z1: Math.max(b, d) + ez, y: 0, h: 0.5, low: true, hedge: false, house: -1, hp: BRIDGE.hp, max: BRIDGE.hp, broken: false, piece: -1, body: 'bridge' } });
+      for (const s of [-half, half]) { let from = -1, to = 0; for (let t = 0; t <= l; t += 0.5) if (this.land(a + ux * t - uz * s, b + uz * t + ux * s) < -0.15) { if (from < 0) from = t; to = t; } if (from >= 0) rails.push([a + ux * from - uz * s, b + uz * from + ux * s, a + ux * to - uz * s, b + uz * to + ux * s]); }
     }
     for (const [x, z, w, d, h] of map.buildings) {
       if (h >= 2.5) { this.put(x - w / 2, x + w / 2, z - d / 2, z + d / 2, h, Infinity); continue; }
@@ -143,6 +148,7 @@ export class World {
     for (const v of map.houses) this.house(v);
     for (const [x, z] of map.hedges) this.put(x - 0.55, x + 0.55, z - 0.55, z + 0.55, 1, Infinity).hedge = true;
     for (const p of map.setpieces ?? []) this.piece(p);
+    for (const { ob } of this.bridges) { ob.i = this.obs.length; this.obs.push(ob); } this.rails = this.bridges.flatMap(b => b.rails);
     this.index(); this.grid(0.9); this.going(false); this.going(true); // ready before the first order of the match
   }
   private put(x0: number, x1: number, z0: number, z1: number, h: number, hp: number, house = -1, y = this.ground((x0 + x1) / 2, (z0 + z1) / 2)) {
@@ -174,8 +180,15 @@ export class World {
   /** after any wall appears or goes: refresh the lookup table, the path grids and the text sent to clients */
   private index() {
     this.buckets = Array.from({ length: this.bw * this.bh }, () => []); this.grids.clear(); let s = '';
-    for (let k = 0; k < this.obs.length; k += 4) { let v = 0; for (let b = 0; b < 4; b++) if (this.obs[k + b]?.broken) v |= 1 << b; s += v.toString(16); } this.broken = s;
-    for (const o of this.obs) if (!o.broken) for (let j = this.bj(o.z0 - REACH); j <= this.bj(o.z1 + REACH); j++) for (let i = this.bi(o.x0 - REACH); i <= this.bi(o.x1 + REACH); i++) this.buckets[i + j * this.bw].push(o);
+    for (let k = 0; k < this.obs.length; k += 4) { let v = 0; for (let b = 0; b < 4; b++) if (this.obs[k + b]?.broken) v |= 1 << b; s += v.toString(16); } this.broken = s; this.span();
+    for (const o of this.obs) if (!o.broken && o.body !== 'bridge') for (let j = this.bj(o.z0 - REACH); j <= this.bj(o.z1 + REACH); j++) for (let i = this.bi(o.x0 - REACH); i <= this.bi(o.x1 + REACH); i++) this.buckets[i + j * this.bw].push(o);
+  }
+  /** after a bridge goes, or is back for the next match: the river below it is a river again, for feet, wheels and routes */
+  private span() {
+    const down = this.bridges.map(b => +b.ob.broken).join(''); if (down === this.down || (!this.down && !down.includes('1'))) return; this.down = down;
+    const up = this.bridges.filter(b => !b.ob.broken), at = up.map(b => b.at), { map, hx, hz } = this, { shore } = this.ter; this.rails = up.flatMap(b => b.rails); this.tall = null; this.ways = [null, null]; this.tanks = this.ter.tanks;
+    if (up.length === this.bridges.length || !this.tanks) return; const near = this.tanks = this.tanks.slice();
+    for (const { ob: o } of this.bridges) if (o.broken) spots(map, o.x0 - FAR, o.x1 + FAR, o.z0 - FAR, o.z1 + FAR, 0, (x, z) => { let m = banks(map, shore, at, x, z); for (const [wx, wz, r] of map.woods ?? []) m = Math.min(m, Math.sqrt((x - wx) ** 2 + (z - wz) ** 2) - r); near[x + hx + (z + hz) * (map.w + 1)] = m; });
   }
   private bi(x: number) { return clamp(Math.floor((x + this.hx) / BUCKET), 0, this.bw - 1); }
   private bj(z: number) { return clamp(Math.floor((z + this.hz) / BUCKET), 0, this.bh - 1); }
@@ -196,16 +209,25 @@ export class World {
     const P = this.probe, t0 = P ? P.now() : 0;
     const gone: Obstacle[] = [];
     for (const o of this.obs) {
-      if (o.broken || o.max === Infinity) continue; const d = Math.hypot(Math.max(o.x0 - x, 0, x - o.x1), Math.max(o.z0 - z, 0, z - o.z1)), full = o === hit || (landed && d === 0); if (!full && d >= R) continue;
+      if (o.broken || o.max === Infinity) continue; const d = this.gapTo(o, x, z), full = o === hit || (landed && d === 0); if (!full && d >= R) continue;
       o.hp -= hurt(parts(dmg, full ? 1 : 0, full ? 1 : 1 - 0.8 * d / R), this.takes(o)); if (o.hp <= 0) { o.broken = true; gone.push(o); }
     }
     if (gone.length) this.index(); P?.add('wall damage', P.now() - t0); return gone;
   }
-  private takes(o: Obstacle) { return (o.body === 'tower' ? TOWER : o.body === 'dump' ? DUMP : WALLS).takes; }
-  /** a direct hit on a wall, a tower or a dump without an explosion. True: that was the end of it */
+  /** metres from here to an obstacle, seen from above */
+  private gapTo(o: Obstacle, x: number, z: number) {
+    if (o.body !== 'bridge') return Math.hypot(Math.max(o.x0 - x, 0, x - o.x1), Math.max(o.z0 - z, 0, z - o.z1));
+    const { at: [a, b, , , half], len, ux, uz } = this.bridges.find(q => q.ob === o)!, t = (x - a) * ux + (z - b) * uz; return Math.hypot(Math.max(-t, 0, t - len), Math.max(Math.abs((x - a) * uz - (z - b) * ux) - half, 0));
+  }
+  /** is this spot on or under a bridge, or where it used to be? */
+  inSpan(o: Obstacle, x: number, z: number) { return this.gapTo(o, x, z) === 0; }
+  /** does a route from here lead over (or under) this bridge? */
+  crosses(o: Obstacle, from: Vec2, path: Vec2[]) { const { at } = this.bridges.find(q => q.ob === o)!; return path.some((p, i) => { const q = i ? path[i - 1] : from; return apart(q.x, q.z, p.x, p.z, at) <= at[4]; }); }
+  private takes(o: Obstacle) { return (o.body === 'tower' ? TOWER : o.body === 'dump' ? DUMP : o.body === 'bridge' ? BRIDGE : WALLS).takes; }
+  /** a direct hit on a wall, a tower, a dump or a bridge without an explosion. True: that was the end of it */
   wear(o: Obstacle, dmg: Damage) { if (o.broken || o.max === Infinity) return false; o.hp -= hurt(dmg, this.takes(o)); if (o.hp > 0) return false; o.broken = true; this.index(); return true; }
-  /** the balance values have changed: towers and dumps keep the share of their health they had */
-  retuned() { for (const { ob: o } of this.pieces) if (o) { const most = (o.body === 'tower' ? TOWER : DUMP).hp; if (most !== o.max) { o.hp *= most / o.max; o.max = most; } } }
+  /** the balance values have changed: towers, dumps and bridges keep the share of their health they had */
+  retuned() { for (const { ob: o } of [...this.pieces, ...this.bridges]) if (o) { const most = (o.body === 'tower' ? TOWER : o.body === 'dump' ? DUMP : BRIDGE).hp; if (most !== o.max) { o.hp *= most / o.max; o.max = most; } } }
   /** client: take over the server's list. Returns the walls that changed */
   setBroken(key: string) {
     if (key === this.broken) return []; const out: Obstacle[] = [];
@@ -219,7 +241,7 @@ export class World {
   // ---------- water and woods ----------
   /** metres to the nearest place a vehicle cannot go: deep water or trees. Men (`r` up to 1.15) go anywhere */
   private room(x: number, z: number, r: number) {
-    const f = this.ter.tanks; if (!f || r <= 1.15) return FAR;
+    const f = this.tanks; if (!f || r <= 1.15) return FAR;
     const n = this.map.w + 1, fx = clamp(x + this.hx, 0, this.map.w - 0.001), fz = clamp(z + this.hz, 0, this.map.h - 0.001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = i + j * n;
     return lerp(lerp(f[k], f[k + 1], u), lerp(f[k + n], f[k + n + 1], u), v);
   }
@@ -231,11 +253,12 @@ export class World {
   /** standing in water: men can wade any river, vehicles only a ford */
   wading(x: number, z: number) { return !!this.map.rivers && this.ground(x, z) < WATER - 0.05; }
   inWood(x: number, z: number) { return this.plants(x, z) === 2; }
+  /** on a bridge that still stands */
   onBridge(x: number, z: number) { return !!this.map.bridges && this.deck(x, z) > -1; }
   private deck(x: number, z: number) { // the height of a bridge here, or -Infinity
-    for (const [a, b, c, d, half] of this.map.bridges!) {
-      if (x < Math.min(a, c) - half || x > Math.max(a, c) + half || z < Math.min(b, d) - half || z > Math.max(b, d) + half) continue;
-      const l = Math.sqrt((c - a) ** 2 + (d - b) ** 2), ux = (c - a) / l, uz = (d - b) / l, t = (x - a) * ux + (z - b) * uz; if (t < 0 || t > l || Math.abs((x - a) * uz - (z - b) * ux) > half) continue;
+    for (const { at: [a, b, , , half], len: l, ux, uz, ob } of this.bridges) {
+      if (ob.broken || x < ob.x0 || x > ob.x1 || z < ob.z0 || z > ob.z1) continue;
+      const t = (x - a) * ux + (z - b) * uz; if (t < 0 || t > l || Math.abs((x - a) * uz - (z - b) * ux) > half) continue;
       return 0.5 * smooth(Math.min(t, l - t) / 5);
     }
     return -Infinity;
@@ -265,7 +288,9 @@ export class World {
   /** `rise`: metres up for each metre walked */
   private slope(rise: number) { return rise > 0 ? Math.max(SLOPE.least, 1 - SLOPE.up * rise) : Math.min(SLOPE.most, 1 - SLOPE.down * rise); }
   /** what is underfoot here, leaving water aside */
-  floorAt(x: number, z: number) { const i = Math.floor(x + this.hx), j = Math.floor(z + this.hz), { w, h } = this.map; return i >= 0 && j >= 0 && i < w && j < h ? FLOOR[this.ter.floor[i + j * w]] : null; }
+  floorAt(x: number, z: number) { const i = Math.floor(x + this.hx), j = Math.floor(z + this.hz), { w, h } = this.map; return i >= 0 && j >= 0 && i < w && j < h && !this.wreck(x, z) ? FLOOR[this.ter.floor[i + j * w]] : null; }
+  /** where a bridge has come down: what is left of it is no road */
+  private wreck(x: number, z: number) { return this.down.includes('1') && this.bridges.some(b => b.ob.broken && this.inSpan(b.ob, x, z)); }
   private footing(x: number, z: number, vehicle: boolean) { const f = this.floorAt(x, z); return f ? GROUND[vehicle ? 'vehicle' : 'men'][f] : 1; }
   /** Can something `ha` above the ground see something `hb` above it? Infinity: hidden by a hill or a wall. Otherwise the metres that tall grass and trees add to the distance. */
   sight(ax: number, az: number, bx: number, bz: number, ha = 1.6, hb = 1.2) {
@@ -334,11 +359,12 @@ export class World {
   }
   /** how far a bullet flies before it meets a wall or the ground */
   rayWorld(o: Vec3, d: Vec3, max = 150) { return this.rayHit(o, d, max).t; }
-  /** the same, and which obstacle it met (null: the ground, or nothing) */
+  /** the same, and which obstacle it met (null: the ground, or nothing). A shot that comes down on a bridge, or hits it from the side, meets the bridge */
   rayHit(o: Vec3, d: Vec3, max = 150): { t: number; ob: Obstacle | null } {
     let t = max, ob: Obstacle | null = null;
     this.along(o.x, o.z, o.x + d.x * max, o.z + d.z * max, b => { const k = this.rayBox(o, d, b); if (k > 0 && k < t) { t = k; ob = b; } return false; });
-    const g = this.rayGround(o, d, t); return g < t ? { t: g, ob: null } : { t, ob };
+    const g = this.rayGround(o, d, t); if (g >= t) return { t, ob }; if (!this.bridges.length) return { t: g, ob: null };
+    const x = o.x + d.x * (g + 0.02), z = o.z + d.z * (g + 0.02); return { t: g, ob: this.bridges.find(b => !b.ob.broken && this.inSpan(b.ob, x, z))?.ob ?? null };
   }
   rayGround(o: Vec3, d: Vec3, max: number) {
     if (!this.map.hills) return d.y < 0 ? Math.min(max, -o.y / d.y) : max;
@@ -356,7 +382,7 @@ export class World {
   /** which cells are too close to an obstacle, worked out once for each body size and again when a wall falls */
   private grid(gap: number) {
     let b = this.grids.get(gap); if (b) return b; b = new Uint8Array(this.gw * this.gh); this.grids.set(gap, b); const { gw, gh, hx, hz } = this;
-    for (const o of this.obs) if (!o.broken) for (let j = Math.max(0, Math.floor((o.z0 - gap + hz) / CELL)); j < gh && (j + 0.5) * CELL - hz < o.z1 + gap; j++) for (let i = Math.max(0, Math.floor((o.x0 - gap + hx) / CELL)); i < gw && (i + 0.5) * CELL - hx < o.x1 + gap; i++) if ((i + 0.5) * CELL - hx > o.x0 - gap && (j + 0.5) * CELL - hz > o.z0 - gap) b[i + j * gw] = 1;
+    for (const o of this.obs) if (!o.broken && o.body !== 'bridge') for (let j = Math.max(0, Math.floor((o.z0 - gap + hz) / CELL)); j < gh && (j + 0.5) * CELL - hz < o.z1 + gap; j++) for (let i = Math.max(0, Math.floor((o.x0 - gap + hx) / CELL)); i < gw && (i + 0.5) * CELL - hx < o.x1 + gap; i++) if ((i + 0.5) * CELL - hx > o.x0 - gap && (j + 0.5) * CELL - hz > o.z0 - gap) b[i + j * gw] = 1;
     if (gap <= 1.15) { for (const r of this.rails) for (let j = 0, c = 0; j < gh; j++) for (let i = 0; i < gw; i++, c++) { const x = (i + 0.5) * CELL - hx, z = (j + 0.5) * CELL - hz; if (x > Math.min(r[0], r[2]) - 2 && x < Math.max(r[0], r[2]) + 2 && toLine(x, z, r[0], r[1], r[2], r[3]) < 1.01) b[c] = 1; } }
     else if (this.ter.tanks) for (let j = 0, c = 0; j < gh; j++) for (let i = 0; i < gw; i++, c++) if (this.room((i + 0.5) * CELL - hx, (j + 0.5) * CELL - hz, gap) < gap) b[c] = 1;
     if (gap > 1) for (const H of this.houses) if (this.roofUp(H)) for (let j = Math.floor((H.z0 + hz) / CELL); j * CELL - hz < H.z1; j++) for (let i = Math.floor((H.x0 + hx) / CELL); i * CELL - hx < H.x1; i++) b[i + j * gw] = 1; // no parking in the parlour
@@ -365,7 +391,7 @@ export class World {
   /** the height of the ground in the middle of each cell, and the steepest way from one to the next */
   private tall: Float32Array | null = null; private steep = 0;
   private heights() {
-    if (this.tall) return this.tall; const { gw } = this, H = this.tall = new Float32Array(gw * this.gh); if (!this.map.hills) return H;
+    if (this.tall) return this.tall; const { gw } = this, H = this.tall = new Float32Array(gw * this.gh); this.steep = 0; if (!this.map.hills) return H;
     for (let c = 0; c < H.length; c++) { const p = this.cellPt(c); H[c] = this.ground(p.x, p.z); if (c % gw) this.steep = Math.max(this.steep, Math.abs(H[c] - H[c - 1]) / CELL); if (c >= gw) this.steep = Math.max(this.steep, Math.abs(H[c] - H[c - gw]) / CELL); }
     this.steep *= 1.5; /* corner to corner it is at most 1.42 times as steep */ return H;
   }
@@ -376,6 +402,7 @@ export class World {
     const { gw, gh } = this, n = gw * gh, cost = new Float32Array(n), far = new Float32Array(n).fill(Infinity); let low = 1; const { floor } = this.ter, w = this.map.w, each = [1, 1 / grass, 1 / sand, 1 / road], H = this.heights(), wet = !!this.map.rivers;
     for (let c = 0; c < n; c++) {
       if (wet && H[c] < WATER - 0.05) { cost[c] = 1 + WET; continue; } // as in wading()
+      if (this.down.includes('1')) { const p = this.cellPt(c); if (this.wreck(p.x, p.z)) { cost[c] = 1; continue; } }
       const i = c % gw, a = i * CELL + (c - i) / gw * CELL * w; cost[c] = (each[floor[a]] + each[floor[a + 1]] + each[floor[a + w]] + each[floor[a + w + 1]]) / 4; if (cost[c] < 1) { far[c] = 0; low = Math.min(low, cost[c]); }
     }
     const near = (c: number, i: number, j: number, di: number, dj: number, l: number) => { if (i + di >= 0 && i + di < gw && j + dj >= 0 && j + dj < gh) far[c] = Math.min(far[c], far[c + di + dj * gw] + l); };
