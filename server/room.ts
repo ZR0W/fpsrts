@@ -130,7 +130,7 @@ export class Room {
     if (!this.cheats && !this.sandbox) return this.note(p, 'Turn on cheats in the lobby to change unit stats');
     const f = FIELDS.get(path), was = f && statNow(path); if (!f) this.tuning = {}; else { const { [path]: _, ...rest } = this.tuning; this.tuning = v === null || v === f.def ? rest : { ...rest, [path]: v }; }
     const before = this.tuned; this.retune(); if (this.tuned === before) { this.send(p.conn, { t: 'tuning', set: this.inForce() }); return; } // puts right what the host typed
-    for (const x of this.members) this.note(x, f ? `Cheat: ${ownerOf(path)}, ${f.label}: ${showStat(f, was!)} → ${showStat(f, statNow(path))}` : 'Cheat: all unit stats are back to normal'); // no secret cheating
+    for (const x of this.members) this.note(x, f ? `Cheat: ${ownerOf(path)}, ${f.label}: ${showStat(was!)} → ${showStat(statNow(path))}` : 'Cheat: all unit stats are back to normal'); // no secret cheating
     this.broadcast();
   }
   private pauseReason(): RoomState['paused'] {

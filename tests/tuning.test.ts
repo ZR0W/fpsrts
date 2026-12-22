@@ -1,7 +1,7 @@
 // The balance values: damage types, falloff, and the host's stat editor, whose limits must hold whatever a client sends.
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { OFFICER, STRIKE, TYPES, WEAP } from '../shared/defs.ts';
+import { OFFICER, STRIKE, TYPES, WEAP, type Damage } from '../shared/defs.ts';
 import { parseClient } from '../shared/protocol.ts';
 import { applyTuning, FIELDS, ownerOf, readStat, sourceOf, statNow } from '../shared/tuning.ts';
 import { World } from '../shared/world.ts';
@@ -20,16 +20,16 @@ test('every value can be read, set to either limit, and put back', () => {
   applyTuning({}); for (const f of FIELDS.values()) assert.equal(statNow(f.path), f.def, f.path);
 });
 test('a value from outside is held to its limits, or refused', () => {
-  assert.equal(readStat('weapons.rifle.dmg', 1e9), 5000); assert.equal(readStat('units.rifle.men', 2.6), 3); assert.equal(readStat('units.rifle.men', -4), 1);
-  for (const [p, v] of [['weapons.rifle.dmg', 'x'], ['weapons.rifle.dmg', NaN], ['weapons.rifle.dmg', null], ['weapons.rifle.kind', 'toString'], ['weapons.rifle.auto', 1], ['weapons.rifle.name', 'x'], ['__proto__.x', 1], ['units.tank.drive.r', 1], [5, 5]]) assert.equal(readStat(p, v), null, String(p));
-  const say = (o: object) => parseClient(JSON.stringify({ t: 'tune', ...o })); assert.deepEqual(say({ path: '', v: null }), { t: 'tune', path: '', v: null }); assert.deepEqual(say({ path: 'weapons.rifle.kind', v: 'piercing' }), { t: 'tune', path: 'weapons.rifle.kind', v: 'piercing' });
-  for (const o of [{}, { path: '', v: 1 }, { path: 'nope', v: 1 }, { path: 'constructor', v: null }, { path: ['weapons.rifle.dmg'], v: 1 }]) assert.equal(say(o), null);
+  assert.equal(readStat('weapons.rifle.dmg.bullet', 1e9), 5000); assert.equal(readStat('units.rifle.men', 2.6), 3); assert.equal(readStat('units.rifle.men', -4), 1);
+  for (const [p, v] of [['weapons.rifle.dmg.bullet', 'x'], ['weapons.rifle.dmg.bullet', NaN], ['weapons.rifle.dmg.bullet', null], ['weapons.rifle.dmg.toString', 1], ['weapons.rifle.auto', 1], ['weapons.rifle.name', 'x'], ['__proto__.x', 1], ['units.tank.drive.r', 1], [5, 5]]) assert.equal(readStat(p, v), null, String(p));
+  const say = (o: object) => parseClient(JSON.stringify({ t: 'tune', ...o })); assert.deepEqual(say({ path: '', v: null }), { t: 'tune', path: '', v: null }); assert.deepEqual(say({ path: 'weapons.rifle.dmg.piercing', v: 7 }), { t: 'tune', path: 'weapons.rifle.dmg.piercing', v: 7 });
+  for (const o of [{}, { path: '', v: 1 }, { path: 'nope', v: 1 }, { path: 'constructor', v: null }, { path: ['weapons.rifle.dmg.bullet'], v: 1 }]) assert.equal(say(o), null);
 });
 test('what gets through depends on the damage type and on the unit', () => {
-  const g = game(), lost = (s: Soldier, w: object) => { s.hp = s.maxhp; g.damage(s, 100, null, w as Parameters<Game['damage']>[3]); return Math.round(s.maxhp - s.hp); };
+  const g = game(), lost = (s: Soldier, w: { dmg: Damage }) => { s.hp = s.maxhp; g.damage(s, w.dmg, null); return Math.round(s.maxhp - s.hp); };
   const tank = g.spawnSquad(1, 'tank', 0, 40).men[0], jeep = g.spawnSquad(1, 'jeep', 10, 40).men[0];
-  assert.deepEqual([WEAP.rifle, WEAP.mortar, WEAP.bazooka].map(w => lost(tank, w)), [3, 10, 400]); assert.deepEqual([WEAP.rifle, WEAP.mortar].map(w => lost(jeep, w)), [35, 100]); assert.equal(lost(tank, STRIKE), 240);
-  applyTuning({ 'units.tank.takes.bullet': 0.5, 'weapons.mortar.kind': 'piercing' }); assert.equal(lost(tank, WEAP.rifle), 50); assert.equal(lost(tank, WEAP.mortar), 100);
+  assert.deepEqual([WEAP.rifle, WEAP.mortar, WEAP.bazooka].map(w => lost(tank, w)), [1, 10, 360]); assert.deepEqual([WEAP.rifle, WEAP.mortar].map(w => lost(jeep, w)), [14, 95]); assert.equal(lost(tank, STRIKE), 408);
+  applyTuning({ 'units.tank.takes.bullet': 0.5, 'weapons.mortar.dmg.piercing': 60 }); assert.equal(lost(tank, WEAP.rifle), 20); assert.equal(lost(tank, WEAP.mortar), 70);
 });
 test('bullets lose damage with distance as the config says', () => {
   const g = game(), at = (d: number) => { // a man and his target in the open, every shot a hit

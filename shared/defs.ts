@@ -5,6 +5,7 @@ export * from './config/units.ts';
 export * from './config/weapons.ts';
 export * from './config/rules.ts';
 export * from './config/setpieces.ts';
+export * from './damage.ts';
 
 export const TAU = Math.PI * 2;
 export const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
@@ -26,9 +27,9 @@ export const COLORS = ['#ffd24a', '#4fd1c5', '#f472b6', '#a3e635', '#c084fc', '#
 export type SquadType = 'rifle' | 'hmg' | 'mortar' | 'jeep' | 'sniper' | 'bazooka' | 'tank' | 'truck';
 export type WeaponKey = 'rifle' | 'smg' | 'hmg' | 'jeepmg' | 'mortar' | 'sniper' | 'bazooka' | 'cannon' | 'binoc' | 'grenade' | 'truck' | 'smoke' | 'satchel';
 export const WEAPON_KEYS: WeaponKey[] = ['rifle', 'smg', 'hmg', 'jeepmg', 'mortar', 'sniper', 'bazooka', 'cannon', 'binoc', 'grenade', 'truck', 'smoke', 'satchel'];
-/** how something hurts: bullets, blasts, or shaped and solid charges made to go through armor */
+/** how something hurts: bullets, blasts, or shaped and solid charges made to go through armor. The rules for them: damage.ts */
 export type DamageKind = 'bullet' | 'explosion' | 'piercing';
-export const DAMAGE_KINDS: Record<DamageKind, string> = { bullet: 'Bullet', explosion: 'Explosion', piercing: 'Armor-piercing' };
+export const DAMAGE_KINDS: Record<DamageKind, string> = { bullet: 'Bullet', explosion: 'Explosion', piercing: 'Anti-armor' };
 /** what a commander can build */
 export const SQUAD_KEYS: SquadType[] = ['rifle', 'hmg', 'mortar', 'jeep', 'sniper', 'bazooka', 'tank'];
 

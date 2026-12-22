@@ -1,8 +1,11 @@
 // The rules of combat and the economy: cover, suppression, healing, manpower, the airstrike and the supply truck.
 // What each number means, and its limits: shared/tuning.ts.
+import type { Takes } from './units.ts';
 
 /** how often the computer's shots hit, next to the weapon's own accuracy; `vary`: every hit does up to this much more or less damage */
-export const COMBAT = { vary: 0.2, atVehicle: 1.25, atMoving: 0.85, fromMovingVehicle: 0.75, retreatDmg: 0.5, wallDmg: 1.5 };
+export const COMBAT = { vary: 0.2, atVehicle: 1.25, atMoving: 0.85, fromMovingVehicle: 0.75, retreatDmg: 0.5 };
+/** Walls, sandbags and window sills that can break. `takes`: the share of each kind of damage that wears them down. The piece hit directly gets the full hit, those around it the explosion */
+export const WALLS: { takes: Takes } = { takes: { bullet: 0, explosion: 1.5, piercing: 0.375 } };
 /** in cover, the computer's shots hit this much less often and blasts do this much less harm. `vehicle`: metres from a friendly vehicle that count as cover */
 export const COVER = { hit: 0.6, blast: 0.75, houseHit: 0.45, houseBlast: 0.6, vehicle: 4 };
 /** Suppressed (the meter is above `at`; it sinks by `fade` a second) men hug the ground: the computer's bullets hit them this much less often, and any bullet does this much less harm. Blasts ignore it.
@@ -40,12 +43,12 @@ export const SQUAD = { retreat: 1.5, reinforceCost: 30, /** seconds at HQ for ea
 /** vehicles mend themselves at `rate` health a second, `after` seconds without fighting */
 export const REPAIR = { after: 8, rate: 14 };
 /** the guns that protect each HQ */
-export const HQ_GUN = { dmg: 28, acc: 0.75, gap: 0.45, reach: 6 };
+export const HQ_GUN = { dmg: { bullet: 28, explosion: 0, piercing: 0 }, radius: 2.5, edge: 0.2, acc: 0.75, gap: 0.45, reach: 6 };
 /** manpower: at the start, the most a side can save up, a minute for nothing, a minute for each sector. `cap`: squads a side. `capture`: points a second towards 100 for one squad */
 export const ECONOMY = { start: 400, most: 1500, base: 225, sector: 28, cap: 12, capture: 7 };
 /** The supply truck of the side named in the map. The first comes after `first` seconds, the next `again` seconds after one is lost. Friends within `near` metres fire and reload
  *  `rate` times as fast, and every `every` seconds one of their squads gets a man back for nothing. Its medics heal men in the
  *  circle by `heal` health a second, `quiet` seconds after anybody in their squad last fired or was hit, and never while it is suppressed. Whoever destroys it gains `loot` manpower */
 export const SUPPLY = { first: 120, again: 150, near: 25, rate: 1.35, every: 10, heal: 5, quiet: 6, loot: 300 };
-/** the commander's airstrike: bombs along a strip `len` by `wid` metres, `delay` seconds after the call */
-export const STRIKE = { kind: 'piercing' as const, cost: 200, cd: 75, first: 60, delay: 6, len: 40, wid: 11, bombs: 12, gap: 0.11, dmg: 170, radius: 7.5, edge: 0.2, av: 2.4 };
+/** the commander's airstrike: bombs along a strip `len` by `wid` metres, `delay` seconds after the call. A bomb's anti-armor damage counts for vehicles whose hull is within `reach` metres */
+export const STRIKE = { cost: 200, cd: 75, first: 60, delay: 6, len: 40, wid: 11, bombs: 12, gap: 0.11, dmg: { bullet: 0, explosion: 170, piercing: 391 }, radius: 7.5, edge: 0.2, reach: 3.3 };

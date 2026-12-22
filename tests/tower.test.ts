@@ -14,7 +14,7 @@ const match = (M: MapDef, seed: number) => { const g = new Game(new World(M), { 
 /** The Allies attack one tower, or two sniper teams where it stood, in one wave after another until its men are dead. Returns the manpower that cost them */
 function attack(M: MapDef, tower: boolean, wave: SquadType[], seed: number) {
   const g = match(M, seed), W = g.world, all = W.pieces.filter(p => p.kind === 'tower'), p = all[seed % all.length]; let crew = g.pieces[p.i].sqs, foes: typeof crew = [], loss = 0;
-  if (!tower) { W.wear(p.ob!, 1e9, 'explosion'); g.soldiers = []; g.squads = []; crew = [-3, 3].map(d => g.spawnSquad(1, 'sniper', p.x, p.z + d)); } else { g.squads = [...crew]; g.soldiers = crew.flatMap(q => q.men); }
+  if (!tower) { W.wear(p.ob!, { bullet: 0, explosion: 1e9, piercing: 0 }); g.soldiers = []; g.squads = []; crew = [-3, 3].map(d => g.spawnSquad(1, 'sniper', p.x, p.z + d)); } else { g.squads = [...crew]; g.soldiers = crew.flatMap(q => q.men); }
   const from = { x: p.x - 8, z: p.z }, h = M.hq[0]; let left = 95; for (const q of W.findPath(from.x, from.z, h.x + 14, h.z)) { const l = Math.hypot(q.x - from.x, q.z - from.z), k = Math.min(1, left / (l || 1)); from.x += (q.x - from.x) * k; from.z += (q.z - from.z) * k; if ((left -= l) <= 0) break; }
   const damage = g.damage.bind(g); g.damage = (t, ...a) => { const was = t.hp; damage(t, ...a); if (t.team === 0 && t.sq) { const T = TYPES[t.sq.type]; loss += (was - Math.max(0, t.hp)) / t.maxhp * T.cost / T.men; } };
   while (g.t < 240 && crew.some(q => q.alive)) {

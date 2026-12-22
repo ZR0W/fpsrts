@@ -5,7 +5,7 @@ import { FIELDS, ownerOf, ruleTitle, showStat, sourceOf, statNow, type Field, ty
 import type { Net } from './net.ts';
 import { $, el, show } from './ui.ts';
 
-const ORDER: SquadType[] = ['rifle', 'hmg', 'mortar', 'sniper', 'bazooka', 'jeep', 'tank', 'truck'], RULE_PAGES: [string, string[]][] = [['Combat rules', ['combat', 'cover', 'pinned', 'stuck', 'hmg', 'slope', 'ground', 'wade', 'sight']], ['HQ and economy', ['economy', 'squad', 'repair', 'hqGun']], ['Airstrike', ['strike', 'fire']], ['Set pieces', ['mortarPit', 'tower', 'dump']]];
+const ORDER: SquadType[] = ['rifle', 'hmg', 'mortar', 'sniper', 'bazooka', 'jeep', 'tank', 'truck'], RULE_PAGES: [string, string[]][] = [['Combat rules', ['combat', 'walls', 'cover', 'pinned', 'stuck', 'hmg', 'slope', 'ground', 'wade', 'sight']], ['HQ and economy', ['economy', 'squad', 'repair', 'hqGun']], ['Airstrike', ['strike', 'fire']], ['Set pieces', ['mortarPit', 'tower', 'dump']]];
 const armsOf = (t: SquadType): WeaponKey[] => (t === 'truck' ? [] : t === 'rifle' ? ['rifle', 'smg'] : TYPES[t].heavy ? [TYPES[t].heavy!, TYPES[t].weapon] : [TYPES[t].weapon]);
 const usersOf = (w: WeaponKey) => [...ORDER.filter(t => armsOf(t).includes(w)).map(t => TYPES[t].name), ...(w === 'smg' ? ['Officer'] : [])];
 /** page: the sections on it, each a heading, a note and the paths it shows */
@@ -41,15 +41,14 @@ export class Tuner {
   }
   private row(f: Field) {
     const set = (v: StatValue) => this.send(f.path, v), back = el('button', { title: 'Back to the value in the config file', on: { click: () => this.send(f.path, null) } }, '↺'), was = el('span', { class: 'was' });
-    let input: HTMLInputElement | HTMLSelectElement, read: () => void;
-    if (f.pick) { const s = input = el('select', { on: { change: () => { set(s.value); s.blur(); } } }, ...Object.entries(f.pick).map(([k, n]) => el('option', { value: k }, n))); read = () => { s.value = String(statNow(f.path)); }; }
-    else if (typeof f.def === 'boolean') { const c = input = el('input', { type: 'checkbox', on: { change: () => { set(c.checked); c.blur(); } } }); read = () => { c.checked = statNow(f.path) === true; }; }
+    let input: HTMLInputElement, read: () => void;
+    if (typeof f.def === 'boolean') { const c = input = el('input', { type: 'checkbox', on: { change: () => { set(c.checked); c.blur(); } } }); read = () => { c.checked = statNow(f.path) === true; }; }
     else {
       const n = input = el('input', { type: 'number', title: `${f.lo} to ${f.hi}`, on: { change: () => { const v = n.valueAsNumber; if (Number.isFinite(v)) set(v); else read(); }, keydown: e => { if ((e as KeyboardEvent).key === 'Enter') { e.stopPropagation(); n.blur(); } /* or the game would open the chat */ } } }); n.min = String(f.lo); n.max = String(f.hi); n.step = f.whole ? '1' : 'any';
       read = () => { n.value = String(statNow(f.path)); };
     }
     const line = el('label', { class: 'stat', data: { path: f.path } }, el('span', {}, f.label), input, was, back);
-    const sync = () => { const now = statNow(f.path), diff = now !== f.def; read(); line.classList.toggle('edited', diff); was.textContent = diff ? `was ${showStat(f, f.def)}` : ''; back.style.visibility = diff ? '' : 'hidden'; }; sync(); this.rows.push(sync); return line;
+    const sync = () => { const now = statNow(f.path), diff = now !== f.def; read(); line.classList.toggle('edited', diff); was.textContent = diff ? `was ${showStat(f.def)}` : ''; back.style.visibility = diff ? '' : 'hidden'; }; sync(); this.rows.push(sync); return line;
   }
   private summary() {
     const all = changed(); if (!all.length) return [el('p', { class: 'dim' }, 'Nothing has been changed. Every value is as the config files have it.')];
