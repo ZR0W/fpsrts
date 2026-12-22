@@ -1,6 +1,6 @@
 # Combat report: squad penalties, suppression, damage, and what an officer could improve
 
-Nothing in the game was changed for this report. It describes the game as it was just before the supply truck's medics were added (commit be026f7), so line numbers in `sim/game.ts` may be a few lines off. The ideas in section 6 have **not been built**.
+Nothing in the game was changed for this report. It describes the game as it was just before the supply truck's medics were added (commit be026f7), so line numbers in `sim/game.ts` may be a few lines off. **Since then every weapon has got three damage numbers** (bullet, explosion, anti-armor) in place of one with a type; section 5, target choice and the blast rows of section 4 have been brought up to date with that, the fights in section 3 have not been run again. The ideas in section 6 have **not been built**.
 
 **How to read the numbers.** **[R]** = read from the code. **[W]** = worked out from those numbers. **[M]** = measured by running the real game rules without graphics, with the number of runs. All tests used flat, open ground. *Computer's men* means everybody whom no player controls, on both sides. *Escorts* are the computer's men in a squad led by a player. File names stand in brackets: `game` is `sim/game.ts`, `control` is `shared/control.ts`, `rules`, `weapons`, `units` and `setpieces` are in `shared/config/`. Ranges and sight are in [unit-ranges.md](unit-ranges.md) and are not repeated here.
 
@@ -12,7 +12,7 @@ Nothing in the game was changed for this report. It describes the game as it was
 - **The computer's men miss because of a dice roll; a player's bullets are real.** So accuracy bonuses only help escorts. Suppression costs a computer's man 80% of his hits and a player with a rifle or sniper rifle almost none.
 - **Only the heavy MG pins**, in 1.3 s. Mortar and tank shells suppress for a second or two at a time. Three rifle squads firing at one squad together never even suppress it.
 - **Suppression also protects.** Men who hug the ground take about a quarter of the normal bullet damage. A bonus that shakes suppression off faster made led squads *lose more often* in tests.
-- **Damage is simple:** weapon damage × what the target's type lets through × cover, distance or suppression. Bullets do 3% to a tank, 35% to a jeep.
+- **Damage is simple:** each of a weapon's three damage numbers × what the target's type lets through × cover, distance or suppression. Bullets do 3% to a tank, 35% to a jeep.
 - **Build first:** riflemen whose escorts keep firing while pinned. It runs on the server only.
 
 ## 2. Squad penalties
@@ -123,7 +123,7 @@ Walking makes a computer's mortar about ten times less harmful. A crew bazooka h
 ### Target choice
 
 - The computer's men take the **nearest** enemy they can see (game:351). They don't prefer weak men, men in the open or men who are easier to hit.
-- Bazookas count a vehicle as much nearer than it is, so they shoot vehicles first. Riflemen and MGs ignore tanks unless ordered to attack one. Mortar crews ignore tanks **and supply trucks** (game:581).
+- Bazookas shoot at men only while there is no vehicle in sight and range, however near the men are and whatever they were ordered to attack. Among vehicles the nearest comes first. The rifles beside them choose for themselves. Riflemen and MGs ignore tanks unless ordered to attack one. Mortar crews ignore tanks **and supply trucks** (game:581).
 - An HMG crew counts pinned squads as further away, and beyond 27.7 m ignores them (see section 7).
 - Each metre of tall grass or wood in between counts as 4 m for seeing, except for 1.5 s after the target has fired or been hurt, and never within 6 m (game:334).
 - A target that slips behind a wall can still be shot until the next look, up to 0.6 s later. Only a player ducking is checked at each shot (game:601).
@@ -225,9 +225,9 @@ A jeep is not in the table: its gunner always fires by himself, and the script d
 | **Heavy MG** | **0.3 a round**, hit or miss, for every enemy squad with a man within **8 m** of where it lands | **4.5** |
 | Player's bullet that hits | twice the weapon's number (HMG 0.6) | 2.5, HMG 4.5 |
 | Player's bullet that misses | the single number, if it *lands* within 3 m of a man (HMG 8 m). A bullet that flies past his ear and lands far behind him adds nothing | same |
-| Any blast that reaches a man | up to **1 for each man it reaches**, so a shell among three men adds 3 | 2.5 |
+| Any explosion that reaches a man, or a rocket that hits him | up to **1 for each man it reaches**, so a shell among three men adds 3. A rocket that misses adds nothing | 2.5 |
 
-- Bullets shake a vehicle only as far as they get through its armor: a jeep feels 35%, a tank 3%. A mortar shell adds 0.1 to a tank.
+- Bullets shake a vehicle only as far as they get through its armor: a jeep feels 35%, a tank 3%. A mortar shell, or a tank shell beside it, adds 0.1 to a tank; a direct hit by a rocket or tank shell adds 1.
 - Being hurt adds nothing by itself. HQ guns never suppress.
 - "Cannot raise it past 2.5" means: blasts and other bullets can suppress a squad, but **only a heavy MG can pin it**.
 - An HQ zone sets its own side's meter to 0 at once.
@@ -285,7 +285,7 @@ A squad of five that can't be killed, in the open, 60 s of fire [M, 60 runs each
 
 - **An officer without a squad can't be suppressed or pinned at all**, by anything: the meter belongs to squads. He pays for it: one HMG kills him (220 health) at 25 m in 9.8 s and a lone rifleman (100 health) in 11.1 s, because the rifleman gets the protection [M, 100 runs].
 - Anyone standing in water gets no protection from suppression, but keeps its penalties.
-- The settings "Suppression from each shot" of the mortar, grenade, bazooka, tank gun and satchel charge do nothing. Blasts use their damage type instead (game:413).
+- The settings "Suppression from each shot" of the mortar, grenade, bazooka, tank gun and satchel charge do nothing. Blasts add the largest share that gets through of any of their damage that reaches the man or vehicle instead (`explode`).
 - The comment in the rules file says bazooka and mortar crews reload at half speed. That is so only for the computer's; a suppressed player reloads as usual.
 
 ## 5. How damage is calculated
@@ -293,26 +293,30 @@ A squad of five that can't be killed, in the open, 60 s of fire [M, 60 runs each
 ### From the trigger to the health bar
 
 1. **Does it hit?** Computer: the dice of section 2. Player: his real line of fire. Shells and rockets: where they land.
-2. **Base damage** of the weapon.
-3. **Bullets: distance.** Full damage up to a line, then at once 60%. The computer's men never fire that far.
-4. **Computer's bullets: luck**, between 80% and 120% (`COMBAT.vary`). A player's bullet always does the same. There are no head shots.
-5. **Blasts: distance from the middle.** 100% in the middle, falling evenly to `edge` (15 or 20%) at the rim. A direct hit counts as the middle. For vehicles 1.2 m is taken off the distance.
-6. **Blasts: cover** × 0.75, house × 0.6 (men only). Rockets, tank shells, grenades and satchels do nothing to somebody behind a high wall; mortar shells and bombs ignore walls.
-7. **Damage type** × what the target lets through (`takes`), and against vehicles × the weapon's `av`.
-8. **Retreating × 0.5** (everything), *or else* **suppressed × 0.4** (bullets only, not in water).
+2. **Base damage** of the weapon: three numbers, bullet, explosion and anti-armor, in any mix. **Bullet and anti-armor damage hurt only what is hit directly; explosion damage hurts everything in the radius.** A direct hit gets all three, and counts as the middle of the explosion.
+   - Bullets, rockets and tank shells hit what they stop at.
+   - Mortar shells, grenades, satchel charges and bombs just land. They hit whoever stands on that very spot, and vehicles whose hull is within the weapon's `reach` (satchel 3.5 m, bomb 3.3 m).
+3. **Guns: distance.** Full damage up to a line, then at once 60% (not for an explosion in the mix). The computer's men never fire that far.
+4. **Computer's guns: luck**, between 80% and 120% (`COMBAT.vary`). A player's bullet always does the same. There are no head shots.
+5. **Explosion: distance from the middle.** 100% in the middle, falling evenly to `edge` (15 or 20%) at the rim. For vehicles 1.2 m is taken off the distance.
+6. **Explosion: cover** × 0.75, house × 0.6 (men only). Rockets, tank shells, grenades and satchels do nothing to somebody behind a high wall; mortar shells and bombs ignore walls.
+7. **Each kind of damage** × the share of it the target lets through (`takes`), added up.
+8. **Retreating × 0.5** (everything), *or else* **suppressed × 0.4** (the bullet part only, not in water).
 9. Off the health. At 0 he is dead. There is no armor value and no wounded state.
 
-> bullet = damage × distance (1 or 0.6) × luck (0.8 to 1.2) × takes × (0.5 retreating, or 0.4 suppressed)
+> hit directly: (bullet × takes × (0.4 suppressed) + anti-armor × takes) × distance (1 or 0.6) × luck (0.8 to 1.2)
 >
-> blast = damage × (1 − (1 − edge) × distance ÷ radius) × cover × takes × av × (0.5 retreating)
+> plus, for everybody in the radius: explosion × takes × (1 − (1 − edge) × distance ÷ radius) × cover
+>
+> all of it × 0.5 for a retreating squad
 
-Where: `aiFire` game:363, `falloff` game:59, `explode` game:404, `through` game:292, `damage` game:293. Cover and crouching change a bullet's **hit chance**, never its damage. A supply truck makes men fire and reload 1.35 × as fast within 25 m; it doesn't change damage. Since this report its medics also give men in that circle 5 health a second, once their squad has been out of combat for 6 s. **There is no friendly fire**, except that a satchel charge hurts its owner and a dump hurts both sides.
+Where: `shared/damage.ts` (the sums), and `aiFire`, `playerFire`, `impact`, `explode` and `damage` in game. Cover and crouching change a bullet's **hit chance**, never its damage. A supply truck makes men fire and reload 1.35 × as fast within 25 m; it doesn't change damage. Since this report its medics also give men in that circle 5 health a second, once their squad has been out of combat for 6 s. **There is no friendly fire**, except that a satchel charge hurts its owner and a dump hurts both sides.
 
 ### Weapons
 
 Rates include reloading [M]. "Damage a second" counts a standing man in the open at half range for the computer, and every shot hitting for the player.
 
-| Weapon | Damage | Type | Shots a second in a burst | Magazine | Reload, s | Computer fires at, m | Computer hits, close / full range | Computer: shots a second | Computer: damage a second | Player: shots a second | Player: damage a second |
+| Weapon | Damage | Kind | Shots a second in a burst | Magazine | Reload, s | Computer fires at, m | Computer hits, close / full range | Computer: shots a second | Computer: damage a second | Player: shots a second | Player: damage a second |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Rifle | 40 | Bullet | 0.8 | 5 | 2.2 | 38 | 55% / 30% | 0.65 | 11.1 | 0.69 | 27.7 |
 | Submachine gun | 14 | Bullet | 10 | 30 | 2 | 20 | 50% / 28% | 5.50 | 29.8 | 5.56 | 77.8 |
@@ -320,26 +324,27 @@ Rates include reloading [M]. "Damage a second" counts a standing man in the open
 | Mounted MG | 10 | Bullet | 7 | 60 | 3 | 34 | 35% / 19% | 4.60 | 12.5 | – | – |
 | Sniper rifle | 170 | Bullet | 0.5 | 5 | 3.2 | 75 | 80% / 44% | 0.43 | 45.3 | 0.44 | 75.4 |
 | Mortar | 95 | Explosion | 0.3 | 1 | 3 | 14–75 | scatter | 0.18 | – | 0.30 | 28.5 |
-| Bazooka | 90 | Armor-piercing | 1 | 1 | 5.5 | 45 | scatter | 0.16 | – | 0.18 | 16.4 |
-| Tank gun | 140 | Armor-piercing | 1 | 1 | 5 | 55 | scatter | 0.18 | – | 0.20 | 28.0 |
+| Bazooka | 360 | Anti-armor | 1 | 1 | 5.5 | 45 | scatter | 0.16 | – | 0.18 | 65.5 |
+| Tank gun | 350 + 140 | Anti-armor + Explosion | 1 | 1 | 5 | 55 | scatter | 0.18 | – | 0.20 | 98.0 |
 | Grenades | 80 | Explosion | 1.2 | 2 carried | 12 for each | – | scatter | – | – | 0.09 | 6.8 |
-| Satchel charge | 400 | Armor-piercing | – | 1 | 45 | – | scatter | – | – | – | – |
+| Satchel charge | 1360 + 400 | Anti-armor + Explosion | – | 1 | 45 | – | scatter | – | – | – | – |
 
-A mortar shell or rocket hurts everybody in reach. Blasts, with the damage to a man in the open [W]:
+Explosions hurt everybody in reach. The damage to a man in the open who is not hit directly [W]:
 
 | Weapon | Radius, m | In the middle | Half-way out | At the rim |
 |---|---|---|---|---|
 | Mortar | 5.5 | 95 | 57 | 19 |
 | Grenades | 4.5 | 80 | 48 | 16 |
-| Bazooka | 2.5 | 90 | 54 | 18 |
 | Tank gun | 7 | 140 | 84 | 28 |
 | Satchel charge | 7 | 400 | 230 | 60 |
 
-Airstrike: 12 bombs of 170, radius 7.5 m, armor-piercing, × 2.4 against vehicles. HQ guns: 28 damage, 75% to hit, every 0.45 s.
+A rocket has no explosion: a near miss hurts nobody. Its flash is only for show.
+
+Airstrike: 12 bombs, each 170 explosion damage over 7.5 m and 391 anti-armor damage to vehicles whose hull is within 3.3 m. HQ guns: 28 damage, 75% to hit, every 0.45 s.
 
 ### Health and what gets through
 
-| Unit | Men | Health each | Bullet | Explosion | Armor-piercing |
+| Unit | Men | Health each | Bullet | Explosion | Anti-armor |
 |---|---|---|---|---|---|
 | Riflemen | 5 | 100 | 100% | 100% | 100% |
 | HMG Team | 3 | 85 | 100% | 100% | 100% |
@@ -350,14 +355,15 @@ Airstrike: 12 bombs of 170, radius 7.5 m, armor-piercing, × 2.4 against vehicle
 | Tank | 1 | 1200 | 3% | 10% | 100% |
 | Supply truck | 1 | 700 | 30% | 80% | 100% |
 | Officer without a squad | 1 | 220 | 100% | 100% | 100% |
-| Lookout tower | – | 320 | 0% | 100% | 100% |
-| Fuel and ammo dump | – | 220 | 30% | 100% | 100% |
+| Lookout tower | – | 320 | 0% | 100% | 25% |
+| Fuel and ammo dump | – | 220 | 30% | 100% | 22% |
+| Walls, sandbags, window sills | – | 100 to 150 | 0% | 150% | 37.5% |
 
-`av`, the multiplier against vehicles: bazooka 4, satchel 3.5, tank gun 2.5, airstrike 2.4, everything else 1.
+The two set pieces have their own shares, and so have walls: see below.
 
 ### Hits to kill
 
-Damage of one hit (in the middle of the blast), then the hits needed; after the slash, when the target is suppressed [W]:
+Damage of one direct hit, then the hits needed; after the slash, when the target is suppressed [W]:
 
 | Weapon | Riflemen | HMG | Sniper | Bazooka | Officer alone | Jeep | Tank | Supply truck |
 |---|---|---|---|---|---|---|---|---|
@@ -367,10 +373,14 @@ Damage of one hit (in the middle of the blast), then the hits needed; after the 
 | Mounted MG | 10 → 10 / 25 | 10 → 9 / 22 | 10 → 8 / 19 | 10 → 9 / 23 | 10 → 22 | 3.5 → 75 | 0.3 → 4000 | 3 → 234 |
 | Sniper rifle | 170 → 1 / 2 | 170 → 1 / 2 | 170 → 1 / 2 | 170 → 1 / 2 | 170 → 2 | 59.5 → 5 | 5.1 → 236 | 51 → 14 |
 | Mortar | 95 → 2 | 95 → 1 | 95 → 1 | 95 → 1 | 95 → 3 | 95 → 3 | 9.5 → 127 | 76 → 10 |
-| Bazooka | 90 → 2 | 90 → 1 | 90 → 1 | 90 → 1 | 90 → 3 | 360 → 1 | 360 → 4 | 360 → 2 |
-| Tank gun | 140 → 1 | 140 → 1 | 140 → 1 | 140 → 1 | 140 → 2 | 350 → 1 | 350 → 4 | 350 → 2 |
+| Bazooka | 360 → 1 | 360 → 1 | 360 → 1 | 360 → 1 | 360 → 1 | 360 → 1 | 360 → 4 | 360 → 2 |
+| Tank gun, direct | 490 → 1 | 490 → 1 | 490 → 1 | 490 → 1 | 490 → 1 | 490 → 1 | 364 → 4 | 462 → 2 |
+| Tank gun, right beside | 140 → 1 | 140 → 1 | 140 → 1 | 140 → 1 | 140 → 2 | 140 → 2 | 14 → 86 | 112 → 7 |
 | Grenades | 80 → 2 | 80 → 2 | 80 → 1 | 80 → 2 | 80 → 3 | 80 → 4 | 8 → 150 | 64 → 11 |
-| Satchel charge | 400 → 1 | 400 → 1 | 400 → 1 | 400 → 1 | 400 → 1 | 1400 → 1 | 1400 → 1 | 1400 → 1 |
+| Satchel charge | 1760 → 1 | 1760 → 1 | 1760 → 1 | 1760 → 1 | 1760 → 1 | 1760 → 1 | 1400 → 1 | 1680 → 1 |
+| Airstrike bomb | 561 → 1 | 561 → 1 | 561 → 1 | 561 → 1 | 561 → 1 | 561 → 1 | 408 → 3 | 527 → 2 |
+
+How often a crew's rocket hits a man standing in the open [M, 237 shots each]: 59% at 15 m, 40% at 25 m, 30% at 35 m, 24% at 45 m. A whole squad in line is hardly easier: 61%, 42%, 32%, 27%
 
 ### Seconds to kill
 
@@ -384,8 +394,8 @@ Damage of one hit (in the middle of the blast), then the hits needed; after the 
 | Mounted MG, 25 m | 9.0 | 7.1 | 6.5 | 7.6 | 28.3 | 53.9 | – | 172.4 |
 | Sniper rifle, 25 m | 1.0 | 0.8 | 1.2 | 0.8 | 7.0 | 11.0 | – | 37.1 |
 | Mortar, 40 m | 9.0 | 7.5 | 6.1 | 8.2 | 19.1 | 18.8 | – | – |
-| Bazooka, 25 m | 21.5 | 9.2 | 8.6 | 9.2 | 40.6 | 0.6 | 19.2 | 6.8 |
-| Tank gun, 25 m | 2.8 | 0.8 | 0.4 | 1.3 | 7.5 | 0.3 | 17.5 | 6.0 |
+| Bazooka, 25 m | 8.7 | 9.2 | 8.6 | 9.2 | 10.4 | 0.6 | 19.2 | 6.8 |
+| Tank gun, 25 m | 2.8 | 0.8 | 0.4 | 1.3 | 4.7 | 0.3 | 17.5 | 6.0 |
 
 The same with a player who aims perfectly [M, 30 runs]:
 
@@ -396,8 +406,8 @@ The same with a player who aims perfectly [M, 30 runs]:
 | Heavy MG, 25 m | 1.4 | 1.2 | 1.0 | 1.3 | 1.5 | 5.4 | 397.2 | 21.3 |
 | Sniper rifle, 25 m | 1.3 | 1.1 | 1.1 | 1.1 | 3.1 | 8.4 | – | 28.6 |
 | Mortar, 40 m | 6.1 | 4.9 | 3.5 | 5.5 | 9.9 | 9.5 | – | 32.9 |
-| Bazooka, 25 m | 6.1 | 0.6 | 0.6 | 0.6 | 11.6 | 0.6 | 17.1 | 6.1 |
-| Tank gun, 25 m | 0.3 | 0.3 | 0.3 | 0.3 | 5.3 | 0.3 | 15.4 | 5.3 |
+| Bazooka, 25 m | 0.6 | 0.6 | 0.6 | 0.6 | 0.6 | 0.6 | 17.1 | 6.1 |
+| Tank gun, 25 m | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 0.3 | 15.4 | 5.3 |
 
 A lone rifleman lives longer under an HMG (11 s) than under a jeep's weak gun (9 s), because only the HMG's victim is suppressed so quickly.
 
@@ -405,19 +415,19 @@ A lone rifleman lives longer under an HMG (11 s) than under a jeep's weak gun (9
 
 1. **Computer's rifle at a man behind sandbags, 20 m.** Hit chance 55% × 0.76 (distance) = 42%, × 0.6 (cover) = 25%. A hit does 32 to 48. He needs 3 hits, so 12 shots, at 0.65 a second: about 18 s for one rifle, 4 s for five.
 2. **HMG at a pinned rifleman, 25 m.** Hit chance 38% × 0.77 × 0.6 = 17%. A hit does 16 × 0.4 = 6.4. He needs 16 hits, so about 90 rounds: 12 s. Not pinned it would be 7 hits at 29%, 24 rounds: 3 s.
-3. **Bazooka at a tank.** 90 × 1 (armor-piercing) × 4 = 360 of 1200 health: 4 rockets, 3 reloads of 5.5 s, about 17 s. A tank that has lost 120 health needs only 3.
+3. **Bazooka at a tank.** 360 (anti-armor) × 1 = 360 of 1200 health: 4 rockets, 3 reloads of 5.5 s, about 17 s. A tank that has lost 120 health needs only 3.
 4. **Mortar shell 2 m from a man in a house.** 95 × (1 − 0.8 × 2 ÷ 5.5) = 67, × 0.6 (house) = 40.
 
 ### Walls, houses and set pieces
 
-Only blasts damage walls: 1.5 × the weapon's damage, falling to 20% at the rim, whatever the type. The table shows hits in the middle [W].
+Walls take 1.5 × the explosion damage, falling to 20% at the rim, 0.375 × the anti-armor damage if they are hit directly, and nothing from bullets (`WALLS`). So a rocket wears down only the piece it strikes. The table shows direct hits [W].
 
 | Thing | Health | Mortar | Grenade | Bazooka | Tank gun | Satchel | Bullets |
 |---|---|---|---|---|---|---|---|
 | Low wall or sandbags, each piece of about 4 m | 120 | 1 | 1 | 1 | 1 | 1 | nothing |
 | House wall, each panel | 150 | 2 | 2 | 2 | 1 | 1 | nothing |
 | Window sill | 100 | 1 | 1 | 1 | 1 | 1 | nothing |
-| Lookout tower | 320 | 4 | 4 | 4 | 3 | 1 | nothing |
+| Lookout tower | 320 | 4 | 4 | 4 | 2 | 1 | nothing |
 | Fuel and ammo dump | 220 | 3 | 3 | 3 | 2 | 1 | 30%, players' only: 19 rifle hits |
 
 A house loses its roof, and its cover, once half its walls are gone. High solid buildings and hedges never break. Everybody on a tower dies when it falls. A dump blows up with 260 damage over 13 m.

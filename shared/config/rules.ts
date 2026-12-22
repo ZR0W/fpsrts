@@ -51,4 +51,4 @@ export const ECONOMY = { start: 400, most: 1500, base: 225, sector: 28, cap: 12,
  *  circle by `heal` health a second, `quiet` seconds after anybody in their squad last fired or was hit, and never while it is suppressed. Whoever destroys it gains `loot` manpower */
 export const SUPPLY = { first: 120, again: 150, near: 25, rate: 1.35, every: 10, heal: 5, quiet: 6, loot: 300 };
 /** the commander's airstrike: bombs along a strip `len` by `wid` metres, `delay` seconds after the call. A bomb's anti-armor damage counts for vehicles whose hull is within `reach` metres */
-export const STRIKE = { cost: 200, cd: 75, first: 60, delay: 6, len: 40, wid: 11, bombs: 12, gap: 0.11, dmg: { bullet: 0, explosion: 170, piercing: 391 }, radius: 7.5, edge: 0.2, reach: 3 };
+export const STRIKE = { cost: 200, cd: 75, first: 60, delay: 6, len: 40, wid: 11, bombs: 12, gap: 0.11, dmg: { bullet: 0, explosion: 170, piercing: 391 }, radius: 7.5, edge: 0.2, reach: 3.3 };
