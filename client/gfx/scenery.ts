@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CAP_R, dd2, lerp, mulberry, TAU, TEAMS, type Team } from '../../shared/defs.ts';
 import { fileUrl } from '../files.ts';
 import { SetPieces } from './setpieces.ts';
-import { DOOR, GRASS_H, LINTEL, WALL, WATER, type House, type Obstacle, type World } from '../../shared/world.ts';
+import { DOOR, GRASS_H, LINTEL, WALL, WATER, type Bridge, type House, type Obstacle, type World } from '../../shared/world.ts';
 
 type V3 = [number, number, number];
 /** many copies of one shape, some of which vanish (walls, sandbags) or appear (rubble) when an obstacle breaks */
@@ -35,7 +35,7 @@ class Batch {
     this.m.compose(new THREE.Vector3(...pos), this.q.setFromEuler(new THREE.Euler(...rot)), new THREE.Vector3(...scale)); if (parent) this.m.premultiply(parent);
     g.applyMatrix4(this.m); const list = this.parts.get(mat); if (list) list.push(g); else this.parts.set(mat, [g]);
   }
-  build(scene: THREE.Scene) { for (const [mat, geos] of this.parts) { const m = new THREE.Mesh(mergeGeometries(geos), mat); m.castShadow = !mat.transparent; m.receiveShadow = true; scene.add(m); geos.forEach(g => g.dispose()); } }
+  build(scene: THREE.Object3D) { for (const [mat, geos] of this.parts) { const m = new THREE.Mesh(mergeGeometries(geos), mat); m.castShadow = !mat.transparent; m.receiveShadow = true; scene.add(m); geos.forEach(g => g.dispose()); } }
 }
 
 export class Scenery {
@@ -44,7 +44,7 @@ export class Scenery {
   private terrTex: THREE.CanvasTexture; private terr: THREE.Mesh; private sectorOf: Int8Array; private owners = '';
   private clock = { value: 0 }; private cloth: { g: THREE.BufferGeometry; base: Float32Array; w: number }[] = [];
   private flags: THREE.MeshLambertMaterial[] = []; private clouds: THREE.Sprite[] = []; private scene: THREE.Scene; private world: World; private parts: Parts[] = []; private roofs: THREE.InstancedMesh | null = null; private roofAt = new Float32Array(0); private roofUp: boolean[] = []; private roofless = ''; private contour: HTMLCanvasElement;
-  private strong: SetPieces; private field = false;
+  /** each bridge twice: whole, and what is left of it */ private spans: { ob: Obstacle; up: THREE.Group; down: THREE.Group }[] = []; private strong: SetPieces; private field = false;
   private rnd = mulberry(1337); private detail = { value: new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1) };
 
   constructor(scene: THREE.Scene, world: World) {
@@ -83,7 +83,7 @@ export class Scenery {
   private y(x: number, z: number) { return this.world.ground(x, z); }
   private r(a: number, b: number) { return a + this.rnd() * (b - a); }
   private flat(x: number, z: number, r: number) { // free of obstacles and HQ flags
-    const { world: W } = this; return Math.abs(x) < W.hx - 2 && Math.abs(z) < W.hz - 2 && W.surface(x, z) > WATER && !W.obs.some(o => x > o.x0 - r && x < o.x1 + r && z > o.z0 - r && z < o.z1 + r) && !W.map.hq.some(h => dd2(x, z, h.x, h.z) < 36);
+    const { world: W } = this; return Math.abs(x) < W.hx - 2 && Math.abs(z) < W.hz - 2 && W.surface(x, z) > WATER && !W.onBridge(x, z) && !W.obs.some(o => o.body !== 'bridge' && x > o.x0 - r && x < o.x1 + r && z > o.z0 - r && z < o.z1 + r) && !W.map.hq.some(h => dd2(x, z, h.x, h.z) < 36);
   }
 
   /** what the ground is made of: red is lush grass, green is dirt, blue is mud, and black is the dry ground everywhere else */
@@ -129,7 +129,7 @@ export class Scenery {
       g.fillStyle = '#6b6a43'; g.beginPath(); g.ellipse(X(x), Z(z), rx * P, rz * P, 0, 0, TAU); g.fill();
       for (let i = 0; i < rx * rz * 6; i++) { const a = R() * TAU, q = Math.sqrt(R()); g.fillStyle = R() < 0.5 ? '#525233' : '#86825a'; g.fillRect(X(x + Math.cos(a) * q * rx), Z(z + Math.sin(a) * q * rz), 3, 6); }
     }
-    g.fillStyle = 'rgba(60,55,45,.5)'; for (const o of this.world.obs) if (!o.hedge && o.house < 0 && o.piece < 0) g.fillRect(X(o.x0) - 4, Z(o.z0) - 4, (o.x1 - o.x0) * P + 8, (o.z1 - o.z0) * P + 8);
+    g.fillStyle = 'rgba(60,55,45,.5)'; for (const o of this.world.obs) if (!o.hedge && o.house < 0 && o.piece < 0 && !o.body) g.fillRect(X(o.x0) - 4, Z(o.z0) - 4, (o.x1 - o.x0) * P + 8, (o.z1 - o.z0) * P + 8);
     for (const H of this.world.houses) { g.fillStyle = '#6f5f49'; g.fillRect(X(H.x0), Z(H.z0), (H.x1 - H.x0) * P, (H.z1 - H.z0) * P); g.strokeStyle = 'rgba(40,32,24,.5)'; g.lineWidth = 1; for (let x = H.x0; x < H.x1; x += 0.5) { g.beginPath(); g.moveTo(X(x), Z(H.z0)); g.lineTo(X(x), Z(H.z1)); g.stroke(); } }
     for (const [x, z] of M.fires) blob(X(x), Z(z), 7 * P, '35,30,26', 0.75);
     for (let i = 0; i < 130; i++) blob(R() * c.width, R() * c.height, r(3, 8) * P, '50,44,38', 0.35);
@@ -147,7 +147,7 @@ export class Scenery {
     const [c, g] = canvas(this.contour.width, this.contour.height); g.drawImage(this.ground, 0, 0, c.width, c.height); g.drawImage(this.contour, 0, 0); const M = this.world.map, X = (x: number) => (x + M.w / 2) * 2, Z = (z: number) => (z + M.h / 2) * 2; g.lineCap = g.lineJoin = 'round';
     for (const [x, z, r] of M.woods ?? []) { g.fillStyle = 'rgba(40,62,34,.75)'; g.beginPath(); g.arc(X(x), Z(z), r * 2, 0, TAU); g.fill(); }
     for (const { line, half } of M.rivers ?? []) { g.strokeStyle = '#4d7f92'; g.lineWidth = half * 4; g.beginPath(); for (const [x, z] of line) g.lineTo(X(x), Z(z)); g.stroke(); }
-    const cross = (list: number[][] | undefined, color: string) => { g.lineCap = 'butt'; for (const [a, b, e, f, half] of list ?? []) { g.strokeStyle = color; g.lineWidth = half * 4; g.beginPath(); g.moveTo(X(a), Z(b)); g.lineTo(X(e), Z(f)); g.stroke(); } }; cross(M.fords, 'rgba(214,198,150,.65)'); cross(M.bridges, '#6a4f33'); return c;
+    const cross = (list: number[][] | undefined, color: string) => { g.lineCap = 'butt'; for (const [a, b, e, f, half] of list ?? []) { g.strokeStyle = color; g.lineWidth = half * 4; g.beginPath(); g.moveTo(X(a), Z(b)); g.lineTo(X(e), Z(f)); g.stroke(); } }; cross(M.fords, 'rgba(214,198,150,.65)'); return c; // drawMap() adds the bridges, as they can go
   }
 
   // ---------- who owns which part of the map (command view) ----------
@@ -193,7 +193,7 @@ export class Scenery {
   walls() {
     const up = new Map(this.world.houses.map(h => [h, this.world.roofUp(h)])), W = this.world, hid = (o: Obstacle | House) => !this.field && 'piece' in o && o.piece >= 0 && W.unseen.has(o.piece); // the commander has not found it yet
     for (const { im, was, of, debris } of this.parts) { const a = im.instanceMatrix.array as Float32Array; a.set(was); of.forEach((o, i) => { const gone = !!o && ('broken' in o ? o.broken : !up.get(o)); if (gone !== debris || (o && hid(o))) a.fill(0, i * 16, i * 16 + 15); }); im.instanceMatrix.needsUpdate = true; }
-    this.roofUp = this.world.houses.map(h => up.get(h)!); this.roofless = '?';
+    this.roofUp = this.world.houses.map(h => up.get(h)!); this.roofless = '?'; this.bridges();
   }
   private houses() {
     const box: { p: V3; s: V3; c: number; of: Obstacle | House }[] = [], lumps: { o: Obstacle; x: number; z: number; k: number }[] = [], r = (a: number, b: number) => this.r(a, b), q = new THREE.Quaternion(), e = new THREE.Euler();
@@ -337,16 +337,38 @@ export class Scenery {
       B.add(new THREE.ConeGeometry(2.8, 1.4, 4), roof, [x, y + 9.4, z], [0, Math.PI / 4, 0]); for (const s of [-1.3, 1.3]) B.add(box(0.15, 2, 0.15), wood, [x + s, y + 7.9, z + s]);
     }
     for (const [x, z] of M.fires) for (let k = 0, y = this.y(x, z); k < 6; k++) B.add(k % 2 ? box(r(0.4, 1.4), r(0.2, 0.5), r(0.3, 1)) : new THREE.DodecahedronGeometry(r(0.3, 0.6), 0), char, [x + r(-1.2, 1.2), y + 0.2, z + r(-1.2, 1.2)], [r(-0.4, 0.4), r(0, 3), r(-0.4, 0.4)]);
-    for (const [x0, z0, x1, z1, half] of M.bridges ?? []) { // planks on heavy beams, with a rail to each side
-      const l = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / l, uz = (z1 - z0) / l, turn = Math.atan2(ux, uz), p = (t: number, s: number, y: number): V3 => [x0 + ux * t + uz * s, y, z0 + uz * t - ux * s], top = (t: number) => this.y(x0 + ux * t, z0 + uz * t);
-      for (let t = 0.3; t < l; t += 0.6) B.add(box(half * 2 + r(0, 0.3), 0.16, 0.54), R() < 0.5 ? wood : crate, p(t, 0, top(t) - 0.04), [0, turn, 0]);
-      for (const s of [-half, half]) for (let t = 0; t < l - 0.1; t += 2) { const e = Math.min(l, t + 2), y = (top(t + 0.01) + top(e - 0.01)) / 2, tilt = -Math.atan2(top(e - 0.01) - top(t + 0.01), e - t); B.add(box(0.12, 0.12, e - t + 0.1), wood, p((t + e) / 2, s, y + 1), [tilt, turn, 0]); B.add(box(0.1, 0.1, e - t + 0.1), wood, p((t + e) / 2, s, y + 0.55), [tilt, turn, 0]); B.add(box(0.16, 1.15, 0.16), post, p(t, s, top(t + 0.01) + 0.5), [0, turn, 0]); B.add(box(0.35, 0.4, e - t + 0.1), beam, p((t + e) / 2, s * 0.9, y - 0.3), [tilt, turn, 0]); }
-      for (let t = 5; t < l - 4; t += 4.5) for (const s of [-half * 0.8, 0, half * 0.8]) B.add(new THREE.CylinderGeometry(0.22, 0.26, 3, 7), beam, p(t, s, -1.2));
-    }
+    for (const b of this.world.bridges) this.bridge(b, { wood, crate, beam, post, char });
     B.build(this.scene);
     const ring = (x: number, z: number, rad: number, w: number, color: number, o: number) => { const g = new THREE.RingGeometry(rad - w, rad, 96).rotateX(-Math.PI / 2).translate(x, 0, z), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, this.y(p.getX(i), p.getZ(i)) + 0.15); this.scene.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: o, depthWrite: false }))); };
     for (const p of M.points) { this.flags.push(this.flag(p.x, p.vp ? 7.3 : 5.3, p.z, 2, 1.3, 0xeeeeee, p.vp ? 8 : 6)); ring(p.x, p.z, CAP_R, 0.25, p.vp ? 0xffd24a : 0xffffff, 0.55); }
     M.hq.forEach((h, t) => { this.flag(h.x, 9, h.z + 10, 2.6, 1.6, TEAMS[t as Team].hex, 10); ring(h.x, h.z, h.r, 0.4, TEAMS[t].hex, 0.7); });
+  }
+  private bridges() { for (const { ob, up, down } of this.spans) { up.visible = !ob.broken; down.visible = ob.broken; } }
+  /** planks on heavy beams, with a rail to each side; and once it is blown up, two charred stumps, snapped piles and pieces of the deck lying in the river */
+  private bridge({ at: [x0, z0, x1, z1, half], len: l, ux, uz, rails, ob }: Bridge, { wood, crate, beam, post, char }: Record<'wood' | 'crate' | 'beam' | 'post' | 'char', THREE.Material>) {
+    const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d), up = new THREE.Group(), down = new THREE.Group(), r = (a: number, b: number) => this.r(a, b), B = new Batch(), D = new Batch();
+    const spin = Math.atan2(ux, uz), turn = (rx: number, ry = 0, rz = 0): V3 => { const e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, spin, 0)).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)))); return [e.x, e.y, e.z]; };
+    /** t metres along it and s to the side */ const p = (t: number, s: number, y: number): V3 => [x0 + ux * t + uz * s, y, z0 + uz * t - ux * s], top = (t: number) => this.y(x0 + ux * t, z0 + uz * t), land = (t: number) => this.world.land(x0 + ux * t, z0 + uz * t);
+    for (let t = 0.3; t < l; t += 0.6) B.add(box(half * 2 + r(0, 0.3), 0.16, 0.54), r(0, 1) < 0.5 ? wood : crate, p(t, 0, top(t) - 0.04), turn(0));
+    for (const s of [-half, half]) for (let t = 0; t < l - 0.1; t += 2) {
+      const e = Math.min(l, t + 2), y = (top(t + 0.01) + top(e - 0.01)) / 2, tilt = turn(-Math.atan2(top(e - 0.01) - top(t + 0.01), e - t)), m = (t + e) / 2, long = e - t + 0.1;
+      B.add(box(0.12, 0.12, long), wood, p(m, s, y + 1), tilt); B.add(box(0.1, 0.1, long), wood, p(m, s, y + 0.55), tilt); B.add(box(0.16, 1.15, 0.16), post, p(t, s, top(t + 0.01) + 0.5), turn(0)); B.add(box(0.35, 0.4, long), beam, p(m, s * 0.9, y - 0.3), tilt);
+    }
+    const piles: number[][] = []; for (let t = 5; t < l - 4; t += 4.5) for (const s of [-half * 0.8, 0, half * 0.8]) { piles.push([t, s]); B.add(new THREE.CylinderGeometry(0.22, 0.26, 3, 7), beam, p(t, s, -1.2)); }
+    // the wreck. wet: how far along the water begins, from either end
+    const along = (x: number, z: number) => (x - x0) * ux + (z - z0) * uz, wet = rails.length ? [Math.min(...rails.map(q => along(q[0], q[1]))), l - Math.max(...rails.map(q => along(q[2], q[3])))] : [l * 0.25, l * 0.25];
+    wet.forEach((w, end) => { const T = (t: number) => (end ? l - t : t), over = 2.6, y = (t: number) => (t < w ? land(T(t)) + 0.04 : lerp(land(T(w)), WATER - 0.35, (t - w) / over)); // the stumps lie on the bank and sag into the water
+      for (let t = 0.3; t < w + over; t += 0.6) { const gone = Math.max(0, (t - w + 1) / (over + 1)); if (r(0, 1) < gone * 0.35) continue; const wide = half * 2 * (1 - gone * r(0.1, 0.65)); D.add(box(wide, 0.14, 0.5), r(0, 1) < 0.25 + gone ? char : wood, p(T(t), (half - wide / 2) * (r(0, 1) < 0.5 ? -1 : 1), y(t)), turn(r(-0.05, 0.05), r(-0.12, 0.12) * (0.3 + gone), r(-0.05, 0.05))); }
+      for (const s of [-half, half]) { for (let t = 0; t < w + 1; t += 2) D.add(box(0.16, r(0.5, 1.15), 0.16), t > w - 2 ? char : post, p(T(t), s, y(t) + 0.35), turn(r(-0.25, 0.25), 0, r(-0.3, 0.3))); D.add(box(0.12, 0.12, 2.6), wood, p(T(Math.max(1.3, w - 0.6)), s, y(Math.max(1.3, w - 0.6)) + 0.5), turn((end ? -1 : 1) * r(0.2, 0.4), r(-0.2, 0.2))); D.add(box(0.35, 0.4, w + over), beam, p(T((w + over) / 2), s * 0.9, (y(0) + y(w + over)) / 2 - 0.35), turn((end ? -1 : 1) * Math.atan2(y(0) - y(w + over), w + over))); }
+    });
+    for (const [t, s] of piles) { if (t < wet[0] || t > l - wet[1]) continue; const h = r(0.1, 1.1), lean = turn(r(-0.09, 0.09), 0, r(-0.09, 0.09)); D.add(new THREE.CylinderGeometry(0.2, 0.26, 2.4 + h, 7), beam, p(t, s, WATER + h - (2.4 + h) / 2), lean); D.add(new THREE.ConeGeometry(0.21, 0.5, 5), char, p(t, s, WATER + h + 0.1), lean); }
+    const mid = l - wet[0] - wet[1], n = Math.max(2, Math.round(mid / 6)); for (let k = 0; k < n; k++) { // pieces of the deck, one side up and the other under water
+      const long = r(2.4, 3.8), wide = half * r(0.8, 1.3), at = p(wet[0] + (k + 0.5) / n * mid + r(-0.8, 0.8), (k % 2 ? 1 : -1) * r(0.1, 0.35) * half, WATER - 0.05), slab = new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...turn(r(-0.3, 0.3), r(-0.6, 0.6), (k % 2 ? 1 : -1) * r(0.12, 0.35)))), new THREE.Vector3(1, 1, 1));
+      for (let q = -long / 2; q < long / 2; q += 0.6) if (r(0, 1) > 0.12) D.add(box(wide * r(0.75, 1.05), 0.14, 0.52), r(0, 1) < 0.35 ? char : r(0, 1) < 0.5 ? wood : crate, [r(-0.15, 0.15), 0, q], [0, r(-0.06, 0.06), 0], [1, 1, 1], slab);
+      for (const q of [-0.35, 0.35]) D.add(box(0.3, 0.3, long + r(0, 1)), beam, [q * wide, -0.22, 0], [0, 0, 0], [1, 1, 1], slab);
+    }
+    for (let k = 0; k < mid; k++) D.add(box(r(0.18, 0.4), 0.09, r(0.8, 2.2)), r(0, 1) < 0.4 ? char : wood, p(wet[0] + r(0, mid), r(-1.5, 1.5) * half, WATER + 0.02), [r(-0.06, 0.06), r(0, TAU), r(-0.06, 0.06)]); // planks afloat
+    B.build(up); D.build(down); this.scene.add(up, down); this.spans.push({ ob, up, down }); this.bridges();
   }
   private sky() {
     const r = (a: number, b: number) => this.r(a, b), hill = lambert(0x7a7260, { flatShading: true }), B = new Batch();

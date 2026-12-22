@@ -13,7 +13,10 @@ const COVER: Record<string, string> = { house: 'In a building', grass: 'Tall gra
 
 export function drawMap(g: CanvasRenderingContext2D, world: World, ground: HTMLCanvasElement, over: HTMLCanvasElement | null, fog: HTMLCanvasElement | null = null) {
   const W = g.canvas.width, H = g.canvas.height, sx = W / world.map.w, sz = H / world.map.h; g.drawImage(ground, 0, 0, W, H); if (over) g.drawImage(over, 0, 0, W, H);
-  g.fillStyle = '#5b5348'; for (const o of world.obs) if (!o.broken && !world.unseen.has(o.piece)) g.fillRect((o.x0 + world.hx) * sx, (o.z0 + world.hz) * sz, Math.max(1.5, (o.x1 - o.x0) * sx), Math.max(1.5, (o.z1 - o.z0) * sz));
+  g.fillStyle = '#5b5348'; for (const o of world.obs) if (!o.broken && o.body !== 'bridge' && !world.unseen.has(o.piece)) g.fillRect((o.x0 + world.hx) * sx, (o.z0 + world.hz) * sz, Math.max(1.5, (o.x1 - o.x0) * sx), Math.max(1.5, (o.z1 - o.z0) * sz));
+  g.lineCap = 'butt'; g.strokeStyle = '#6a4f33'; for (const { at: [a, b, c, d, half], ob } of world.bridges) { // one that is down: two stumps
+    g.lineWidth = half * 2 * sx; const X = (k: number) => (a + (c - a) * k + world.hx) * sx, Z = (k: number) => (b + (d - b) * k + world.hz) * sz; for (const [p, q] of ob.broken ? [[0, 0.2], [0.8, 1]] : [[0, 1]]) { g.beginPath(); g.moveTo(X(p), Z(p)); g.lineTo(X(q), Z(q)); g.stroke(); }
+  }
   if (fog) g.drawImage(fog, 0, 0, W, H);
   world.map.hq.forEach((h, t) => { g.strokeStyle = TEAMS[t].css; g.lineWidth = 2; g.beginPath(); g.arc((h.x + world.hx) * sx, (h.z + world.hz) * sz, h.r * sx, 0, TAU); g.stroke(); });
   return { X: (x: number) => (x + world.hx) * sx, Z: (z: number) => (z + world.hz) * sz, s: sx };

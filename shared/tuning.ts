@@ -2,7 +2,7 @@
 // themselves are in config/. Every number there must be listed here or skipped on purpose: starting the game checks it.
 import { clamp, DAMAGE_KINDS, type DamageKind } from './defs.ts';
 import { COMBAT, COVER, CROUCH, ECONOMY, FIRE, GRENADE, GROUND, HMG, HQ_GUN, LEAD, MORTAR, PINNED, PRONE, RECEIVED, REPAIR, SATCHEL, SIGHT, SLOPE, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, WADE, WALLS } from './config/rules.ts';
-import { DUMP, MORTAR_PIT, TOWER } from './config/setpieces.ts';
+import { BRIDGE, DUMP, MORTAR_PIT, TOWER } from './config/setpieces.ts';
 import { OFFICER, PLAYER, TYPES } from './config/units.ts';
 import { WEAP } from './config/weapons.ts';
 
@@ -61,6 +61,7 @@ const RULES: Record<string, [title: string, values: object, specs: Record<string
   mortarPit: ['Mortar emplacement', MORTAR_PIT, { crew: ['Men (from the next match)', 1, 8, true] }],
   tower: ['Lookout tower', TOWER, { height: ['Height of the platform (m)', 3, 15], teams: ['Sniper teams on it (from the next match)', 0, 4, true], aim: ['Computer: accuracy of its men (×)', 0, 3], hp: ['Health', 1, 10000], ...TAKES }],
   dump: ['Fuel and ammo dump', DUMP, { hp: ['Health', 1, 10000], ...TAKES, ...BLAST }],
+  bridge: ['Bridges', BRIDGE, { hp: ['Health', 1, 10000], ...TAKES }],
 };
 export const ruleTitle = (k: string) => RULES[k][0];
 
@@ -98,6 +99,6 @@ export const showStat = (v: StatValue) => (typeof v === 'boolean' ? (v ? 'yes' :
 export function ownerOf(path: string) { const [a, b] = path.split('.'); return a === 'units' ? TYPES[b as keyof typeof TYPES].name : a === 'weapons' ? WEAP[b as keyof typeof WEAP].name : RULES[a][0]; }
 /** where a value is written down, for making a change last */
 export function sourceOf(path: string) {
-  const [a, ...r] = path.split('.'), file = a === 'weapons' ? 'weapons.ts' : a === 'units' || a === 'officer' || a === 'player' ? 'units.ts' : a === 'mortarPit' || a === 'tower' || a === 'dump' ? 'setpieces.ts' : 'rules.ts', name = a === 'units' ? 'TYPES' : a === 'weapons' ? 'WEAP' : { hqGun: 'HQ_GUN', mortarPit: 'MORTAR_PIT' }[a] ?? a.toUpperCase();
+  const [a, ...r] = path.split('.'), file = a === 'weapons' ? 'weapons.ts' : a === 'units' || a === 'officer' || a === 'player' ? 'units.ts' : a === 'mortarPit' || a === 'tower' || a === 'dump' || a === 'bridge' ? 'setpieces.ts' : 'rules.ts', name = a === 'units' ? 'TYPES' : a === 'weapons' ? 'WEAP' : { hqGun: 'HQ_GUN', mortarPit: 'MORTAR_PIT' }[a] ?? a.toUpperCase();
   return `shared/config/${file}: ${name}.${r.join('.')}`;
 }
