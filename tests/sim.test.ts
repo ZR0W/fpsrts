@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BTN, eyeHeight, newCtl, stepControl, throwAim } from '../shared/control.ts';
-import { FIRE, FOLLOW_R, GRENADE, HMG, kitOf, PINNED, PING_TIME, OFFICER, SMOKE, ECONOMY, SQUAD, sightOf, STRIKE, STUCK, TYPES, PLAYER, WEAP, wrapA } from '../shared/defs.ts';
+import { FIRE, FOLLOW_R, GRENADE, HMG, kitOf, PINNED, RECEIVED, PING_TIME, OFFICER, SMOKE, ECONOMY, SQUAD, sightOf, STRIKE, STUCK, TYPES, PLAYER, WEAP, wrapA } from '../shared/defs.ts';
 import { SMALL } from './small-map.ts';
 import { decodeSnapshot, encodeSnapshot, parseClient } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
@@ -72,7 +72,7 @@ test('building costs manpower, takes time and respects the cap', () => {
 });
 test('combat kills; jeeps shrug off bullets and repair only out of combat', () => {
   const g = quiet(); const a = g.spawnSquad(0, 'rifle', -10, 40), b = g.spawnSquad(1, 'rifle', 15, 40); run(g, 40); assert.ok(aliveMen(a).length + aliveMen(b).length < 10);
-  const h = quiet(), j = h.spawnSquad(0, 'jeep', -45, 0).men[0]; h.damage(j, 100, null); assert.equal(Math.round(j.maxhp - j.hp), 35); run(h, 5); assert.equal(Math.round(j.maxhp - j.hp), 35); run(h, 6); assert.ok(j.maxhp - j.hp < 5);
+  const h = quiet(), j = h.spawnSquad(0, 'jeep', -45, 0).men[0]; h.damage(j, 100, null); assert.equal(Math.round(j.maxhp - j.hp), Math.round(35 * RECEIVED.still)); run(h, 5); assert.equal(Math.round(j.maxhp - j.hp), Math.round(35 * RECEIVED.still)); run(h, 6); assert.ok(j.maxhp - j.hp < 5);
 });
 test('holding more victory points drains tickets and ends the match', () => {
   const g = quiet(); g.points[2].own = g.points[3].own = 0; g.points[4].own = 1; run(g, 10);
@@ -140,14 +140,14 @@ test('an officer alone carries an SMG, grenades, smoke and binoculars', () => {
   press(g, p, BTN.SLOT4); g.setConnected(p, false); run(g, 0.2); assert.equal(p.ent!.w, 'smg'); assert.deepEqual(kitOf('hmg', 'hmg'), ['hmg']);
 });
 test('bullets barely scratch a tank; a kneeling player destroys it with four rockets', () => {
-  const g = quiet(), p = g.players.get(2)!, t = g.spawnSquad(1, 'tank', -20, 60).men[0], q = g.spawnSquad(0, 'bazooka', -55, 60); g.damage(t, 100, null); assert.equal(Math.round(t.maxhp - t.hp), 3);
+  const g = quiet(), p = g.players.get(2)!, t = g.spawnSquad(1, 'tank', -20, 60).men[0], q = g.spawnSquad(0, 'bazooka', -55, 60); g.damage(t, 100, null); assert.ok(Math.abs(t.maxhp - t.hp - 3 * RECEIVED.still) < 1e-9);
   for (const m of q.men.slice(1)) g.kill(m); warp(p, q.px, q.pz); g.joinSquad(p); assert.equal(p.c.wpn, 'bazooka'); const aim = () => Math.atan2(t.x - p.c.x, t.z - p.c.z), go = (b: number, s: number) => { for (let i = 0; i < s * 30; i++) { t.rel = 9; press(g, p, i ? 0 : b, 1 / 30, aim(), -0.01); } };
   press(g, p, BTN.TRIG, 0, aim()); assert.equal(g.projectiles.length, 0, 'must kneel first'); go(BTN.SETUP, 2); assert.equal(p.c.set, 1); for (let i = 0; i < 3; i++) go(BTN.TRIG, 7); assert.ok(t.alive && t.hp < 200, `hp ${t.hp}`); go(BTN.TRIG, 3); assert.ok(!t.alive); assert.equal(p.kills, 1);
 });
-test('a set-up HMG pins a squad within two seconds; pinned men shrug off bullets, not blasts', () => {
+test('a set-up HMG pins a squad within two seconds; pinned men lie down, which helps against bullets, not blasts', () => {
   const g = quiet(), h = g.spawnSquad(0, 'hmg', -70, 60), q = g.spawnSquad(1, 'rifle', -15, 57); g.order(q, 'amove', -70, 60); h.setupT = 9; let first = 0; while (q.supp <= PINNED.at && g.t < 30) { run(g, 0.1); if (!first && q.supp > 0) first = g.t; } const t = g.t - first; assert.ok(first && t < 2, `took ${t}`);
   const m = q.men.find(x => x.alive)!, lost = (blast: boolean) => { m.hp = m.maxhp; g.damage(m, blast ? { bullet: 0, explosion: 20, piercing: 0 } : 20, null); return m.maxhp - m.hp; }; q.supp = 2; const pinned = lost(false), blast = lost(true); q.supp = 0; const free = lost(false);
-  assert.ok(Math.abs(pinned - free * PINNED.dmg) < 0.01, `${pinned} of ${free}`); assert.equal(blast, 20);
+  assert.ok(Math.abs(pinned - 20 * RECEIVED.prone) < 0.01 && Math.abs(free - 20 * RECEIVED.still) < 0.01, `${pinned} of ${free}`); assert.equal(blast, 20);
 });
 test('a set-up HMG fires only inside its arc, and packs up to face a flank', () => {
   const g = quiet(), h = g.spawnSquad(0, 'hmg', -70, 60), gun = h.men[0]; h.face = Math.PI / 2; run(g, 3); assert.ok(Math.abs(wrapA(h.arc! - Math.PI / 2)) < 0.1, `arc ${h.arc}`);
@@ -179,7 +179,7 @@ test('pinned men hold their fire until it lifts; suppressed ones, and a pinned p
     for (const m of [...q.men, ...foe.men]) m.hp = m.maxhp = 1e6; for (let i = 0; i < 450; i++) { q.supp = supp; foe.supp = 0; g.step(DT); for (const e of g.events) if ((e.e === 'shot' || e.e === 'shell' || e.e === 'proj') && q.men.some(m => m.id === e.src)) n++; g.events = []; } return n;
   };
   for (const type of ['rifle', 'hmg', 'bazooka', 'mortar'] as const) { assert.equal(shots(type, STUCK.most), 0, `${type} pinned`); assert.ok(shots(type, 2) > 0, `${type} suppressed`); }
-  const g = quiet(), p = g.players.get(2)!, q = g.spawnSquad(0, 'rifle', 0, 0); warp(p, 0.5, 0); g.joinSquad(p); assert.ok(p.ent!.sq === q); q.supp = STUCK.most; g.step(DT); const had = p.c.ammo[p.c.wpn]; for (let i = 0; i < 30; i++) { q.supp = STUCK.most; press(g, p, BTN.TRIG); } assert.ok(p.c.ammo[p.c.wpn] < had, 'the player fires all the same');
+  const g = quiet(), p = g.players.get(2)!, q = g.spawnSquad(0, 'rifle', 0, 0); warp(p, 0.5, 0); g.joinSquad(p); assert.ok(p.ent!.sq === q); q.supp = STUCK.most; g.step(DT); const had = p.c.ammo[p.c.wpn]; for (let i = 0; i < 60; i++) { q.supp = STUCK.most; press(g, p, BTN.TRIG); } assert.ok(p.c.ammo[p.c.wpn] < had, 'the player fires all the same, once he is on the ground');
 });
 test('a pinned squad cannot advance but can retreat; only an HMG pins', () => {
   const g = quiet(), q = g.spawnSquad(1, 'rifle', 0, 0); g.order(q, 'move', -60, 0); run(g, 1); const hold = () => { const x = q.cx, z = q.cz; for (let i = 0; i < 30; i++) { q.supp = STUCK.most; g.step(DT); } return Math.hypot(q.cx - x, q.cz - z); }; assert.ok(hold() < 0.01); assert.ok(g.stuck(q)); assert.ok(viewFor(g, g.players.get(1)!, true).ents.filter(e => e.sq === q.id).every(e => e.pin)); g.order(q, 'retreat'); assert.ok(hold() > 2);
