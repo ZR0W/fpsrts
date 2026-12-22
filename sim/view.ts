@@ -51,7 +51,7 @@ function hears(g: Game, p: Player, e: GameEvent, view: SnapHead['view'], known: 
       return view === 'field' ? Math.hypot(e.b.x - p.eye.x, e.b.z - p.eye.z) < 90 : e.e === 'shell' || e.src === 0;
     case 'proj': return view === 'spec' || e.team === p.team || known.has(e.src) || (view === 'field' && Math.hypot(e.a.x - p.eye.x, e.a.z - p.eye.z) < 120);
     case 'strike': return e.team === p.team || view === 'spec' || (view === 'field' ? Math.hypot(e.x - p.eye.x, e.z - p.eye.z) < 130 : g.soldiers.some(s => s.team === p.team && s.alive && Math.hypot(s.x - e.x, s.z - e.z) < 45)); // red smoke warns anyone close by
-    case 'bomb': return e.team === p.team || view !== 'cmd' || g.soldiers.some(s => s.team === p.team && s.alive && Math.hypot(s.x - e.x, s.z - e.z) < 60);
+    case 'bomb': return e.team === p.team || view === 'spec' || (view === 'field' ? Math.hypot(e.x - p.eye.x, e.z - p.eye.z) < 130 : g.soldiers.some(s => s.team === p.team && s.alive && Math.hypot(s.x - e.x, s.z - e.z) < 60));
     case 'boom': return view !== 'cmd' || e.k > 1 || g.soldiers.some(s => s.team === p.team && s.alive && Math.hypot(s.x - e.x, s.z - e.z) < 60);
   }
 }

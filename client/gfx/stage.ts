@@ -45,6 +45,10 @@ export class Stage {
     this.guns.hmg = make([0.035, 0.035, 0.45, 0, 0.01, -0.72], [0.08, 0.09, 0.45, 0, 0, -0.3], [0.09, 0.08, 0.1, -0.1, -0.02, -0.3, green]);
     const m = make([0.4, 0.03, 0.3, 0, -0.3, -0.7]), tube = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.9, 10), metal); tube.rotation.x = -1; tube.position.set(0, 0.05, -0.45); tube.renderOrder = 11; m.add(tube); this.guns.mortar = m; this.fps.add(this.gun);
     this.guns.sniper = make([0.035, 0.035, 1, 0, 0.01, -0.55], [0.07, 0.09, 0.6, 0, -0.03, -0.1, wood], [0.05, 0.05, 0.26, 0, 0.08, -0.15]);
+    { // the charge, and once it is laid the plunger that sets it off
+      const canvas = held(0x77694a), flap = held(0x8b7b57), strap = held(0x3d2f22), cord = held(0xd8d0b8), part = (...a: Parameters<typeof make>) => { const g = make(...a); g.visible = true; return g; };
+      this.guns.satchel = make(); this.guns.satchel.add(part([0.34, 0.24, 0.14, -0.1, -0.05, -0.5, canvas], [0.35, 0.09, 0.15, -0.1, 0.05, -0.5, flap], [0.03, 0.25, 0.155, -0.19, -0.05, -0.5, strap], [0.03, 0.25, 0.155, -0.01, -0.05, -0.5, strap], [0.2, 0.022, 0.03, -0.1, 0.13, -0.5, strap], [0.014, 0.014, 0.14, 0.04, 0.11, -0.42, cord]), part([0.13, 0.12, 0.13, 0, -0.04, -0.42, green], [0.025, 0.1, 0.025, 0, 0.06, -0.42], [0.13, 0.025, 0.03, 0, 0.115, -0.42, wood], [0.012, 0.012, 0.4, 0.04, -0.09, -0.6, cord]));
+    }
     this.guns.bazooka = make([0.13, 0.13, 1.1, 0, 0.05, -0.4, green], [0.15, 0.15, 0.06, 0, 0.05, -0.94], [0.04, 0.14, 0.05, 0, -0.08, -0.35, wood], [0.02, 0.08, 0.02, -0.08, 0.14, -0.6]);
   }
   kick() { this.recoil = 1; }
@@ -66,7 +70,9 @@ export class Stage {
     else {
       const want = eyeHeight(c), go = dt * 0.62 / CROUCH.time; this.eye = dead || Math.abs(want - this.eye) > 0.9 ? want : clamp(want, this.eye - go, this.eye + go); // down and up smoothly, and there by the time he can shoot again
       this.fps.position.set(x, gy + (dead ? 0.9 : this.eye + sway * (c.crouch ? 0.02 : 0.04)), z); this.fps.rotation.set(pitch + c.kick, yaw + Math.PI, dead ? 0.25 : 0); this.setFov(scoped ? lerp(85, zoomFov(zoom), c.ads) : c.wpn === 'bazooka' ? lerp(85, 50, c.set) : lerp(85, c.wpn === 'rifle' ? 45 : 60, c.ads)); const rel = c.rel > 0 ? Math.sin(Math.PI * (1 - c.rel / WEAP[c.wpn].reload)) : 0, g = this.gun;
-      if (c.wpn === 'bazooka') g.position.set(0.2, -0.2 - rel * 0.2, -0.15 + this.recoil * 0.08); else if (c.wpn === 'hmg' || c.wpn === 'mortar') g.position.set(0.12, -0.32 + c.set * 0.06 - rel * 0.1, -0.15 + this.recoil * 0.05); else g.position.set(lerp(0.22, 0, c.ads), lerp(-0.22, -0.11, c.ads) - rel * 0.2 + sway * 0.012, -0.3 + this.recoil * 0.06);
+      if (c.wpn === 'bazooka') g.position.set(0.2, -0.2 - rel * 0.2, -0.15 + this.recoil * 0.08); else if (c.wpn === 'hmg' || c.wpn === 'mortar') g.position.set(0.12, -0.32 + c.set * 0.06 - rel * 0.1, -0.15 + this.recoil * 0.05); else if (c.wpn === 'satchel') { // set down in front of him, and pushed into place
+        const k = Math.min(1, c.plant / 0.35), push = k * Math.sin(c.plant * 11) * 0.012, [bag, plunger] = this.guns.satchel.children; bag.visible = !c.laid; plunger.visible = c.laid; g.position.set(lerp(0.16, 0.08, k) + push, -0.24 - k * 0.12 + sway * 0.012, -0.15 - k * 0.22 + this.recoil * 0.05);
+      } else g.position.set(lerp(0.22, 0, c.ads), lerp(-0.22, -0.11, c.ads) - rel * 0.2 + sway * 0.012, -0.3 + this.recoil * 0.06);
       g.rotation.x = this.recoil * 0.08 - rel * 0.6; if (this.aim.visible) { const a = isThrown(c.wpn) ? throwAim({ ...c, x, z, yaw, pitch }, this.world) : mortarAim(c); this.aim.position.set(a.x, this.world.ground(a.x, a.z) + 0.35, a.z); }
     }
     this.fps.updateMatrixWorld();
