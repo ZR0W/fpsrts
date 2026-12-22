@@ -24,8 +24,8 @@ export const TEAMS = [
 export const COLORS = ['#ffd24a', '#4fd1c5', '#f472b6', '#a3e635', '#c084fc', '#fb923c', '#f4f4f5', '#38bdf8'];
 
 export type SquadType = 'rifle' | 'hmg' | 'mortar' | 'jeep' | 'sniper' | 'bazooka' | 'tank' | 'truck';
-export type WeaponKey = 'rifle' | 'smg' | 'hmg' | 'jeepmg' | 'mortar' | 'sniper' | 'bazooka' | 'cannon' | 'binoc' | 'grenade' | 'truck' | 'smoke';
-export const WEAPON_KEYS: WeaponKey[] = ['rifle', 'smg', 'hmg', 'jeepmg', 'mortar', 'sniper', 'bazooka', 'cannon', 'binoc', 'grenade', 'truck', 'smoke'];
+export type WeaponKey = 'rifle' | 'smg' | 'hmg' | 'jeepmg' | 'mortar' | 'sniper' | 'bazooka' | 'cannon' | 'binoc' | 'grenade' | 'truck' | 'smoke' | 'satchel';
+export const WEAPON_KEYS: WeaponKey[] = ['rifle', 'smg', 'hmg', 'jeepmg', 'mortar', 'sniper', 'bazooka', 'cannon', 'binoc', 'grenade', 'truck', 'smoke', 'satchel'];
 /** how something hurts: bullets, blasts, or shaped and solid charges made to go through armor */
 export type DamageKind = 'bullet' | 'explosion' | 'piercing';
 export const DAMAGE_KINDS: Record<DamageKind, string> = { bullet: 'Bullet', explosion: 'Explosion', piercing: 'Armor-piercing' };
@@ -35,7 +35,7 @@ export const SQUAD_KEYS: SquadType[] = ['rifle', 'hmg', 'mortar', 'jeep', 'snipe
 /** how a vehicle drives, going by its weapon; undefined for men */
 export const vehicleOf = (w: WeaponKey) => (w === 'jeepmg' ? TYPES.jeep : w === 'cannon' ? TYPES.tank : w === 'truck' ? TYPES.truck : undefined)?.drive;
 /** the weapons a player can switch between: on foot alone, or in a squad of this type */
-export const kitOf = (type: SquadType | null | undefined, w: WeaponKey): readonly WeaponKey[] => (!type ? ['smg', 'grenade', 'smoke', 'binoc'] : type === 'rifle' ? ['rifle', 'smg'] : [w]);
+export const kitOf = (type: SquadType | null | undefined, w: WeaponKey): readonly WeaponKey[] => (!type ? ['smg', 'grenade', 'smoke', 'binoc', 'satchel'] : type === 'rifle' ? ['rifle', 'smg'] : [w]);
 /** weapons that are thrown: they need no aiming, show where they will land, and come back one at a time */
 export const isThrown = (w: WeaponKey) => w === 'grenade' || w === 'smoke';
 /** may fire from above be aimed here, given a side's confirmed targets? The server decides with it, and the page shows the same */

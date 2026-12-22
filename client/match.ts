@@ -1,6 +1,6 @@
 // A running match on this PC: receives snapshots, shows the world smoothly a tenth of a second in the past, and hands
 // control to the command view or the field view. It decides nothing about the game; the server does.
-import { clamp, COLORS, lerp, PINGS, sightOf, TAU, TEAMS, WEAP, wrapA, type PingKind, type Team } from '../shared/defs.ts';
+import { clamp, COLORS, CROUCH, lerp, PINGS, sightOf, TAU, TEAMS, WEAP, wrapA, type PingKind, type Team } from '../shared/defs.ts';
 import { decodeSnapshot, type Ent, type GameEvent, type RoomState, type SlowInfo, type SnapHead } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
 import { audioInit, ears, snd } from './audio.ts';
@@ -27,7 +27,7 @@ export class Match {
     const L = $('labels'); L.replaceChildren(); this.pointLabels = world.map.points.map(p => { const e = el('div', { class: 'plbl' }, el('span', {}, (p.vp ? '★ ' : '') + p.name), el('div', { class: 'pb' }, el('i'))); L.append(e); return e; }); L.append(...this.pingLabels, this.truckLabel); this.pieceLabels = new PieceLabels(world, L);
     addEventListener('keydown', this.onKey); addEventListener('keyup', this.onKeyUp); addEventListener('blur', this.onBlur); this.last = performance.now(); requestAnimationFrame(this.frame);
   }
-  dispose() { this.alive = false; this.perf.dispose(); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKeyUp); removeEventListener('blur', this.onBlur); this.syncWalls('', true); this.command.dispose(); this.field.dispose(); this.foley.stop(); this.stage.units.clear(); this.stage.facing.update([]); this.stage.fx.clear(); this.stage.fx.waypoints([]); this.stage.scenery.setOwners(this.world.map.points.map(() => -1)); $('labels').replaceChildren(); for (const id of ['rts', 'fps', 'labels', 'debug']) show(id, false); }
+  dispose() { this.alive = false; this.perf.dispose(); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKeyUp); removeEventListener('blur', this.onBlur); this.syncWalls('', true); this.command.dispose(); this.field.dispose(); this.foley.stop(); this.stage.units.clear(); this.stage.facing.update([]); this.stage.rally.update(null, 0); this.stage.fx.clear(); this.stage.fx.waypoints([]); this.stage.scenery.setOwners(this.world.map.points.map(() => -1)); $('labels').replaceChildren(); for (const id of ['rts', 'fps', 'labels', 'debug']) show(id, false); }
   get view() { return this.head?.view ?? null; }
   get isField() { return this.view === 'field'; }
   get frozen() { return this.room.phase !== 'playing' || this.room.paused !== '' || this.menuOpen; }
@@ -101,8 +101,8 @@ export class Match {
   /** What our side can see, worked out as the server does it: hills, houses and tall grass block the view. Men standing together share one lookout. */
   private fog(dt: number) {
     if ((this.fogT -= dt) > 0) return; this.fogT = 0.15; if (this.view !== 'cmd' || this.slow?.reveal) { this.stage.scenery.setFog(null); return; }
-    const h = this.world.map.hq[this.team], N = 72, at: { x: number; z: number; far: number }[] = []; for (const e of this.ents) if (e.alive && e.team === this.team) { const far = sightOf(e.w); if (!at.some(a => a.far >= far && Math.abs(a.x - e.x) + Math.abs(a.z - e.z) < 3)) at.push({ x: e.x, z: e.z, far }); }
-    this.stage.scenery.setFog([{ x: h.x, z: h.z, r: Array(N).fill(h.r) }, ...at.map(({ x, z, far }) => ({ x, z, r: Array.from({ length: N }, (_, i) => this.world.reach(x, z, Math.sin(i / N * TAU), Math.cos(i / N * TAU), far)) }))]);
+    const h = this.world.map.hq[this.team], N = 72, at: { x: number; z: number; far: number; up: number }[] = []; for (const e of this.ents) if (e.alive && e.team === this.team) { const far = sightOf(e.w), up = e.crouch ? CROUCH.eye : 1.6; if (!at.some(a => a.far >= far && a.up >= up && Math.abs(a.x - e.x) + Math.abs(a.z - e.z) < 3)) at.push({ x: e.x, z: e.z, far, up }); }
+    this.stage.scenery.setFog([{ x: h.x, z: h.z, r: Array(N).fill(h.r) }, ...at.map(({ x, z, far, up }) => ({ x, z, r: Array.from({ length: N }, (_, i) => this.world.reach(x, z, Math.sin(i / N * TAU), Math.cos(i / N * TAU), far, up)) }))]);
   }
   private frame = (now: number) => {
     if (!this.alive) return; requestAnimationFrame(this.frame); const dt = Math.min(0.1, (now - this.last) / 1000), fxDt = this.room.paused ? 0 : dt; this.last = now; if (!this.head) { this.stage.render(false); return; }
@@ -112,7 +112,7 @@ export class Match {
     else { this.command.update(dt); P.lap('control'); this.fog(dt); P.lap('fog'); Object.assign(ears, { x: st.cam.x, z: st.cam.z, yaw: Math.PI, up: st.cam.h * 0.25 }); st.poseRts(); }
     this.foley.update(this.ents, fxDt, f, f && me && !me.dead ? me.ent : 0, this.field.x, this.field.z);
     if (this.slow) st.scenery.setOwners(this.slow.points.map(p => p.own));
-    st.units.sync(this.ents, { field: f, hideId: hide, driveId: drive, steer, selected: id => this.command.sel.has(id), dt: fxDt }); P.lap('units'); st.facing.update(f ? [] : this.ents, f ? null : this.command.plan); st.fx.aura(f ? undefined : this.ents.find(e => e.w === 'truck' && e.alive)); st.fx.update(fxDt, f); P.lap('effects'); st.scenery.update(dt, f, this.ents); P.lap('scenery'); if (!f) { this.labels(); P.lap('labels'); } st.render(f); P.lap('render');
+    st.units.sync(this.ents, { field: f, hideId: hide, driveId: drive, steer, selected: id => this.command.sel.has(id), dt: fxDt }); P.lap('units'); st.facing.update(f ? [] : this.ents, f ? null : this.command.plan); st.rally.update(f ? null : this.slow?.cmd?.rally ?? null, st.cam.h); st.fx.aura(f ? undefined : this.ents.find(e => e.w === 'truck' && e.alive)); st.fx.update(fxDt, f); P.lap('effects'); st.scenery.update(dt, f, this.ents); P.lap('scenery'); if (!f) { this.labels(); P.lap('labels'); } st.render(f); P.lap('render');
     if ((this.hud -= dt) <= 0) { this.hud = f ? 0.05 : 0.15; if (f) this.field.hud(); else this.command.hud(); text('net', `${Math.round(this.net.ping)} ms`); P.lap('hud'); }
     P.end(this.head.view, st.gpu, st.renderer.info.render);
   };

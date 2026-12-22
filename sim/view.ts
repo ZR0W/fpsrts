@@ -1,8 +1,10 @@
 // What one player is allowed to know. Anything left out here never leaves the server, so a modified client can't show it:
 // a commander gets their own side plus enemies in sight; an officer only gets what isn't hidden behind buildings.
-import { PINNED, SQUAD, REPAIR, TYPES, WEAP } from '../shared/defs.ts';
+import { CROUCH, PINNED, SQUAD, REPAIR, TYPES, WEAP } from '../shared/defs.ts';
 import type { PingKind } from '../shared/defs.ts';
 import type { Ent, GameEvent, SelfInfo, SlowInfo, SnapHead, Snapshot, SquadInfo } from '../shared/protocol.ts';
+import { crouches } from './crouch.ts';
+import { satchelsFor } from './satchel.ts';
 import { aliveMen, type Game, type Player, type Soldier, type Squad } from './game.ts';
 
 const FIELD_RANGE = 210, LINGER = 0.5; // metres an officer can see; seconds a man stays known after stepping out of sight
@@ -25,7 +27,8 @@ function canSee(g: Game, p: Player, s: Soldier, view: SnapHead['view']) {
   if (d > FIELD_RANGE) return false;
   // look from the eye and from a step to either side, so nobody pops into view as you round a corner
   const ox = d ? dz / d * 1.5 : 0, oz = d ? -dx / d * 1.5 : 0;
-  const up = p.c.drive ? 2.95 : 1.7, top = s.vehicle ? 2.4 : 1.9, los = (a: number, b: number) => g.world.los(a, b, s.x, s.z, up, top);
+  // A man crouching behind a low wall is left out once less than 5 cm of him shows. The officer's own ducking doesn't count: he could be up again before the next snapshot
+  const low = crouches(s), up = p.c.drive ? 2.95 : 1.7, top = s.vehicle ? 2.4 : low ? CROUCH.height - 0.05 : 1.9, los = (a: number, b: number) => g.world.los(a, b, s.x, s.z, up, top) && !(low && g.world.lowWall(a, b, s.x, s.z, up, top));
   if (d < 6 || los(x, z) || los(x + ox, z + oz) || los(x - ox, z - oz)) { p.seen.set(s.id, g.t); return true; }
   return p.seen.has(s.id);
 }
@@ -34,7 +37,7 @@ function pack(g: Game, s: Soldier): Ent {
   return {
     id: s.id, sq: s.sq?.id ?? 0, x: s.x, z: s.z, yaw: s.yaw, tyaw: s.vehicle ? s.tyaw : s.w === 'hmg' ? (s.ctl ? s.ctl.c.setDir : s.sq?.arc ?? s.yaw) : 0, hp: s.hp / s.maxhp, color: s.ctl ? s.ctl.color : s.color, w: s.w, team: s.team,
     alive: s.alive, moving: s.moving, officer: s.officer, up: !!setup && (s.ctl ? s.ctl.c.set >= 1 : !!s.sq && s.sq.setupT >= setup), player: !!s.ctl,
-    supp: !!s.sq && s.sq.supp > PINNED.at && s.sq.order.k !== 'retreat', pin: g.stuck(s.sq),
+    supp: !!s.sq && s.sq.supp > PINNED.at && s.sq.order.k !== 'retreat', pin: g.stuck(s.sq), crouch: crouches(s),
   };
 }
 function hears(g: Game, p: Player, e: GameEvent, view: SnapHead['view'], known: Set<number>) {
@@ -48,6 +51,7 @@ function hears(g: Game, p: Player, e: GameEvent, view: SnapHead['view'], known: 
       return view === 'field' ? Math.hypot(e.b.x - p.eye.x, e.b.z - p.eye.z) < 90 : e.e === 'shell' || e.src === 0;
     case 'proj': return view === 'spec' || e.team === p.team || known.has(e.src) || (view === 'field' && Math.hypot(e.a.x - p.eye.x, e.a.z - p.eye.z) < 120);
     case 'strike': return e.team === p.team || view === 'spec' || (view === 'field' ? Math.hypot(e.x - p.eye.x, e.z - p.eye.z) < 130 : g.soldiers.some(s => s.team === p.team && s.alive && Math.hypot(s.x - e.x, s.z - e.z) < 45)); // red smoke warns anyone close by
+    case 'bomb': return e.team === p.team || view !== 'cmd' || g.soldiers.some(s => s.team === p.team && s.alive && Math.hypot(s.x - e.x, s.z - e.z) < 60);
     case 'boom': return view !== 'cmd' || e.k > 1 || g.soldiers.some(s => s.team === p.team && s.alive && Math.hypot(s.x - e.x, s.z - e.z) < 60);
   }
 }
@@ -75,14 +79,14 @@ function slowInfo(g: Game, p: Player, view: SnapHead['view'], known: Set<number>
   const tm = g.teams[p.team], field = view === 'field';
   return {
     points: g.points.map(q => ({ own: q.own, prog: field ? 0 : Math.round(q.prog), con: !field && q.contested })),
-    pings: view === 'spec' ? [] : (Object.keys(tm.pings) as PingKind[]).flatMap(c => { const q = tm.pings[c]!; return g.t < q.until ? [{ x: r1(q.x), z: r1(q.z), c }] : []; }), smokes: g.smokes.map(s => ({ id: s.id, x: r1(s.x), z: r1(s.z), team: s.team, left: r1(s.until - g.t) })), reveal: g.reveal[p.team], broken: g.world.broken,
+    pings: view === 'spec' ? [] : (Object.keys(tm.pings) as PingKind[]).flatMap(c => { const q = tm.pings[c]!; return g.t < q.until ? [{ x: r1(q.x), z: r1(q.z), c }] : []; }), smokes: g.smokes.map(s => ({ id: s.id, x: r1(s.x), z: r1(s.z), team: s.team, left: r1(s.until - g.t) })), satchels: satchelsFor(g, p, view), reveal: g.reveal[p.team], broken: g.world.broken,
     pieces: g.pieceStates(view === 'spec' ? null : p.team),
     mates: [...g.players.values()].filter(m => m.role !== 'spectator' && (m.team === p.team || view === 'spec')).map(m => ({ id: m.id, ent: m.ent && !m.dead && known.has(m.ent.id) ? m.ent.id : 0, up: !m.dead })),
     cmd: field ? null : {
       mp: Math.floor(tm.mp), inc: g.income(p.team), queue: [...tm.queue], prod: tm.queue.length ? tm.prodT / TYPES[tm.queue[0]].build : 0,
       tickets: [g.teams[0].tickets, g.teams[1].tickets], strike: Math.ceil(tm.strikeCd), squads: view === 'spec' ? [] : g.squadsOf(p.team).map(q => squadInfo(g, q, known)),
       spots: view === 'spec' ? [] : [...tm.spots.values()].filter(s => g.t < s.until).map(s => ({ id: s.id, x: r1(s.x), z: r1(s.z), c: s.c, what: s.what })),
-      fire: view === 'spec' ? [] : g.confirmed(p.team).map(f => ({ ...f, x: r1(f.x), z: r1(f.z), left: r1(f.left) })), officers: g.hasOfficer(p.team),
+      fire: view === 'spec' ? [] : g.confirmed(p.team).map(f => ({ ...f, x: r1(f.x), z: r1(f.z), left: r1(f.left) })), officers: g.hasOfficer(p.team), rally: view === 'cmd' && tm.rally ? { x: r1(tm.rally.x), z: r1(tm.rally.z) } : null,
     },
   };
 }

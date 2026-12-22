@@ -1,11 +1,12 @@
 // Renderer, cameras, light, and the first-person weapon. One Stage lives as long as the page does.
 import * as THREE from 'three';
-import { clamp, isThrown, lerp, PLAYER, WEAP, type WeaponKey } from '../../shared/defs.ts';
+import { clamp, CROUCH, isThrown, lerp, PLAYER, WEAP, type WeaponKey } from '../../shared/defs.ts';
 import { aimDir, eyeHeight, mortarAim, throwAim, type Ctl } from '../../shared/control.ts';
 import type { World } from '../../shared/world.ts';
 import { GpuTimer } from '../perf.ts';
 import { Facing } from './facing.ts';
 import { Fx } from './fx.ts';
+import { RallyFlag } from './rally.ts';
 import { canvasTexture, Scenery } from './scenery.ts';
 import { Units } from './units.ts';
 
@@ -14,9 +15,9 @@ export const zoomFov = (zoom: number) => Math.atan(Math.tan(85 * Math.PI / 360) 
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer; readonly gpu: GpuTimer; readonly scene = new THREE.Scene(); readonly rts = new THREE.PerspectiveCamera(45, 1, 1, 1500); readonly fps = new THREE.PerspectiveCamera(85, 1, 0.05, 800);
-  readonly scenery: Scenery; readonly units: Units; readonly fx: Fx; readonly facing: Facing; readonly cam = { x: 0, z: 0, h: 95, y: 0 };
+  readonly scenery: Scenery; readonly units: Units; readonly fx: Fx; readonly facing: Facing; readonly rally: RallyFlag; readonly cam = { x: 0, z: 0, h: 95, y: 0 };
   private sun = new THREE.DirectionalLight(0xfff0dc, 2.5); private fogF = new THREE.Fog(0xbdb5a6, 45, 250); private fogR = new THREE.Fog(0xbdb5a6, 260, 900);
-  private gun = new THREE.Group(); private guns = {} as Record<WeaponKey, THREE.Object3D>; private aim: THREE.Mesh; private ray = new THREE.Raycaster(); private v = new THREE.Vector3(); private bob = 0; private recoil = 0; private world: World;
+  private gun = new THREE.Group(); private guns = {} as Record<WeaponKey, THREE.Object3D>; private aim: THREE.Mesh; private ray = new THREE.Raycaster(); private v = new THREE.Vector3(); private bob = 0; private eye = 1.62; private recoil = 0; private world: World;
 
   constructor(canvas: HTMLCanvasElement, world: World) {
     this.world = world; this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -24,7 +25,7 @@ export class Stage {
     const bg = document.createElement('canvas'); bg.width = 2; bg.height = 256; const g = bg.getContext('2d')!, gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#7f8c96'); gr.addColorStop(0.5, '#b3ada0'); gr.addColorStop(1, '#c9bfa9'); g.fillStyle = gr; g.fillRect(0, 0, 2, 256); this.scene.background = canvasTexture(bg);
     this.scene.add(new THREE.HemisphereLight(0xdfe2e6, 0x77706a, 1.7), this.sun, this.sun.target, this.fps); this.fps.rotation.order = 'YXZ';
     const s = this.sun; s.position.set(-95, 80, 55); s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.bias = -0.0008; Object.assign(s.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 20, far: 300 });
-    this.scenery = new Scenery(this.scene, world); this.units = new Units(this.scene, world); this.fx = new Fx(this.scene, world); this.facing = new Facing(this.scene, world); this.buildGuns();
+    this.scenery = new Scenery(this.scene, world); this.units = new Units(this.scene, world); this.fx = new Fx(this.scene, world); this.facing = new Facing(this.scene, world); this.rally = new RallyFlag(this.scene, world); this.buildGuns();
     this.aim = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.1, 32).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffe28a, transparent: true, opacity: 0.8, depthWrite: false })); this.aim.visible = false; this.scene.add(this.aim);
     addEventListener('resize', this.onResize); this.resize();
   }
@@ -63,7 +64,8 @@ export class Stage {
     if (c.drive && c.wpn === 'cannon') { this.fps.position.set(x, gy + eyeHeight(c), z); this.fps.rotation.set(pitch + c.kick, yaw + c.look + Math.PI, 0); this.setFov(70); }
     else if (c.drive) { const lx = Math.cos(yaw), lz = -Math.sin(yaw), b = 0.2; this.fps.position.set(x + lx * 0.42 - Math.sin(yaw) * b, gy + 1.95 + Math.random() * 0.004 * Math.min(1, Math.abs(c.vel) / 8), z + lz * 0.42 - Math.cos(yaw) * b); this.fps.rotation.set(pitch, yaw + c.look + Math.PI, 0); this.setFov(85); }
     else {
-      this.fps.position.set(x, gy + (dead ? 0.9 : eyeHeight(c) + sway * 0.04), z); this.fps.rotation.set(pitch + c.kick, yaw + Math.PI, dead ? 0.25 : 0); this.setFov(scoped ? lerp(85, zoomFov(zoom), c.ads) : c.wpn === 'bazooka' ? lerp(85, 50, c.set) : lerp(85, c.wpn === 'rifle' ? 45 : 60, c.ads)); const rel = c.rel > 0 ? Math.sin(Math.PI * (1 - c.rel / WEAP[c.wpn].reload)) : 0, g = this.gun;
+      const want = eyeHeight(c), go = dt * 0.62 / CROUCH.time; this.eye = dead || Math.abs(want - this.eye) > 0.9 ? want : clamp(want, this.eye - go, this.eye + go); // down and up smoothly, and there by the time he can shoot again
+      this.fps.position.set(x, gy + (dead ? 0.9 : this.eye + sway * (c.crouch ? 0.02 : 0.04)), z); this.fps.rotation.set(pitch + c.kick, yaw + Math.PI, dead ? 0.25 : 0); this.setFov(scoped ? lerp(85, zoomFov(zoom), c.ads) : c.wpn === 'bazooka' ? lerp(85, 50, c.set) : lerp(85, c.wpn === 'rifle' ? 45 : 60, c.ads)); const rel = c.rel > 0 ? Math.sin(Math.PI * (1 - c.rel / WEAP[c.wpn].reload)) : 0, g = this.gun;
       if (c.wpn === 'bazooka') g.position.set(0.2, -0.2 - rel * 0.2, -0.15 + this.recoil * 0.08); else if (c.wpn === 'hmg' || c.wpn === 'mortar') g.position.set(0.12, -0.32 + c.set * 0.06 - rel * 0.1, -0.15 + this.recoil * 0.05); else g.position.set(lerp(0.22, 0, c.ads), lerp(-0.22, -0.11, c.ads) - rel * 0.2 + sway * 0.012, -0.3 + this.recoil * 0.06);
       g.rotation.x = this.recoil * 0.08 - rel * 0.6; if (this.aim.visible) { const a = isThrown(c.wpn) ? throwAim({ ...c, x, z, yaw, pitch }, this.world) : mortarAim(c); this.aim.position.set(a.x, this.world.ground(a.x, a.z) + 0.35, a.z); }
     }

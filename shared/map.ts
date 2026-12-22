@@ -14,10 +14,11 @@ export interface MapDef {
   houses: number[][];
   /** solid blocks [x, z, width, depth, height]; height < 2.5 is a low wall: blocks movement, not sight, gives cover, and can be destroyed */
   buildings: number[][];
-  /** tall-grass ellipses [x, z, rx, rz]: cover, and hard to see through */
+  /** tall-grass ellipses [x, z, rx, rz]: cover, hard to see through, and slow going */
   grass: number[][];
   /** tank traps [x, z] */
   hedges: number[][];
+  /** lines of [x, z] points, 4 m wide: quick going */
   roads: number[][][];
   /** water men can wade, slowly and in the open, and vehicles only cross on a bridge or at a ford: the middle line as [x, z] points, and half the width */
   rivers?: { line: number[][]; half: number }[];
@@ -28,8 +29,10 @@ export interface MapDef {
   /** the side that gets a supply truck now and then (see SUPPLY) */
   supply?: 0 | 1;
   setpieces?: SetPieceDef[];
-  /** scenery only: ploughed fields (polygons), sand (ellipses), green country instead of dust, telephone poles along the middle */
-  fields?: number[][][]; sand?: number[][]; green?: boolean; poles?: boolean;
+  /** ellipses of sand [x, z, rx, rz]: slow going */
+  sand?: number[][];
+  /** scenery only: ploughed fields (polygons), green country instead of dust, telephone poles along the middle */
+  fields?: number[][][]; green?: boolean; poles?: boolean;
   /** scenery only */
   wire: number[][]; fires: number[][]; craters: number[][]; towers: number[][];
 }

@@ -1,7 +1,7 @@
 // Which balance values the host can change while playing (a cheat), what each one means, and its limits. The values
 // themselves are in config/. Every number there must be listed here or skipped on purpose: starting the game checks it.
 import { clamp, DAMAGE_KINDS } from './defs.ts';
-import { COMBAT, COVER, ECONOMY, FIRE, GRENADE, HMG, HQ_GUN, PINNED, REPAIR, SIGHT, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, WADE } from './config/rules.ts';
+import { COMBAT, COVER, CROUCH, ECONOMY, FIRE, GRENADE, GROUND, HMG, HQ_GUN, PINNED, REPAIR, SATCHEL, SIGHT, SLOPE, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, WADE } from './config/rules.ts';
 import { DUMP, MORTAR_PIT, TOWER } from './config/setpieces.ts';
 import { OFFICER, PLAYER, TYPES } from './config/units.ts';
 import { WEAP } from './config/weapons.ts';
@@ -33,10 +33,14 @@ const RULES: Record<string, [title: string, values: object, specs: Record<string
   player: ['Any player on foot', PLAYER, { speed: ['Walking speed (m/s)', 0.5, 20], sprint: ['Sprinting (×)', 1, 5], aimSpeed: ['Speed while aiming (×)', 0.05, 2], moveSpread: ['Spread while moving (×)', 0, 10], suppSpread: ['Spread while suppressed (×)', 0, 10], hit: ['How often the computer hits you (×)', 0, 3] }],
   grenade: ['Throwing grenades', GRENADE, { again: ['Seconds until the next one', 0.5, 120], speed: ['Throwing speed (m/s)', 4, 40], fall: ['Gravity', 2, 40], lift: ['Thrown above the sight by (rad)', -0.5, 1] }],
   smoke: ['Smoke canisters', SMOKE, { again: ['Seconds until the next one', 0.5, 300], last: ['Smokes and marks a target for (s)', 1, 600] }],
+  satchel: ['Planting satchel charges', SATCHEL, { plant: ['Seconds to plant one', 0.1, 30], again: ['Seconds until the next one', 0, 600] }],
+  crouch: ['Crouching players', CROUCH, { time: ['Seconds to get down or up', 0.02, 3], speed: ['Speed (×)', 0.05, 2], eye: ['Height of the eyes (m)', 0.3, 1.6], height: ['Hitbox: height (m)', 0.3, 1.9], hit: ['How often the computer hits them (×)', 0, 3] }],
+  slope: ['Hills', SLOPE, { up: ['Uphill: speed lost for each metre of climb', 0, 10], down: ['Downhill: speed gained for each metre of drop', 0, 10], least: ['Uphill: never slower than (×)', 0.05, 1], most: ['Downhill: never faster than (×)', 1, 3] }],
+  ground: ['Kinds of ground', GROUND, { 'men.road': ['Men on a road (×)', 0.1, 3], 'men.grass': ['Men in tall grass (×)', 0.1, 3], 'men.sand': ['Men on sand (×)', 0.1, 3], 'vehicle.road': ['Vehicles on a road (×)', 0.1, 3], 'vehicle.grass': ['Vehicles in tall grass (×)', 0.1, 3], 'vehicle.sand': ['Vehicles on sand (×)', 0.1, 3] }],
   combat: ['Hitting and damage', COMBAT, { vary: ['Computer: damage varies by (±)', 0, 1], atVehicle: ['Computer: accuracy against vehicles (×)', 0, 5], atMoving: ['Computer: accuracy against moving men (×)', 0, 5], fromMovingVehicle: ['Computer: accuracy from a moving vehicle (×)', 0, 5], retreatDmg: share('Damage taken while retreating (×)'), wallDmg: ['Blast damage to walls (×)', 0, 20] }],
   cover: ['Cover', COVER, { hit: ['Bullets hit men in cover (×)', 0, 2], blast: ['Blast damage to men in cover (×)', 0, 2], houseHit: ['Bullets hit men in buildings (×)', 0, 2], houseBlast: ['Blast damage to men in buildings (×)', 0, 2], vehicle: ['A vehicle gives cover within (m)', 0, 20] }],
   pinned: ['Suppressed squads', PINNED, { at: ['Suppressed above', 0.1, 20], fade: ['Suppression lost each second', 0, 5], hit: ['Bullets hit them (×)', 0, 2], dmg: ['Bullet damage to them (×)', 0, 2], aim: ['Their own accuracy (×)', 0, 2], move: ['Squad speed (×)', 0, 2], walk: ['Player speed (×)', 0, 2], reload: ['Bazooka and mortar reload speed (×)', 0.05, 3], wild: ['Bazooka and mortar scatter (×)', 0, 10] }],
-  stuck: ['Pinned squads (heavy MG only)', STUCK, { at: ['Pinned above', 0.1, 20], most: ['Suppression goes no higher than', 0.1, 40], aim: ['Their own accuracy (×)', 0, 2], crawl: ['Player speed (×)', 0, 2], near: ['Each round suppresses squads within (m)', 0, 50] }],
+  stuck: ['Pinned squads (heavy MG only)', STUCK, { at: ['Pinned above', 0.1, 20], most: ['Suppression goes no higher than', 0.1, 40], crawl: ['Player speed (×)', 0, 2], near: ['Each round suppresses squads within (m)', 0, 50] }],
   hmg: ['Heavy MG crews', HMG, { arc: ['Arc to either side (rad)', 0.05, 3.14], wait: ['Seconds before they turn', 0, 30], pack: ['Seconds to pack up', 0, 30], calm: ['Quiet seconds before they turn back', 0, 120] }],
   wade: ['In water', WADE, { hit: ['Bullets hit them (×)', 0, 5], body: ['Width to a player’s bullets (m)', 0.1, 3] }],
   sight: ['Sight', SIGHT, { man: ['Men and vehicles see (m)', 5, 300], sniper: ['Snipers see (m)', 5, 300] }],
@@ -48,13 +52,13 @@ const RULES: Record<string, [title: string, values: object, specs: Record<string
   strike: ['Airstrike', STRIKE, { ...BLAST, cost: ['Cost (manpower)', 0, 1500, true], cd: ['Seconds between airstrikes', 0, 600], first: ['First one after (s)', 0, 1800], delay: ['Warning (s)', 0.5, 60], len: ['Length of the strip (m)', 5, 150], wid: ['Width of the strip (m)', 1, 60], bombs: ['Bombs', 1, 40, true], gap: ['Seconds between bombs', 0.02, 3], dmg: ['Damage of each bomb', 0, 5000] }],
   fire: ['Confirmed targets', FIRE, { radius: ['An airstrike must be aimed within (m)', 1, 200], aiSpot: ['Without officers: seconds a squad must watch an enemy', 0, 60] }],
   mortarPit: ['Mortar emplacement', MORTAR_PIT, { crew: ['Men (from the next match)', 1, 8, true] }],
-  tower: ['Lookout tower', TOWER, { height: ['Height of the platform (m)', 3, 15], teams: ['Sniper teams on it (from the next match)', 0, 4, true], hp: ['Health', 1, 10000], ...TAKES }],
+  tower: ['Lookout tower', TOWER, { height: ['Height of the platform (m)', 3, 15], teams: ['Sniper teams on it (from the next match)', 0, 4, true], aim: ['Computer: accuracy of its men (×)', 0, 3], hp: ['Health', 1, 10000], ...TAKES }],
   dump: ['Fuel and ammo dump', DUMP, { hp: ['Health', 1, 10000], ...TAKES, ...BLAST, dmg: ['Damage when it blows up', 0, 5000] }],
 };
 export const ruleTitle = (k: string) => RULES[k][0];
 
 /** values nobody can change: they would do nothing, or the map is built around them */
-const SKIP = (path: string, def: StatValue) => /\.drive\.r$|^units\.truck\.(cost|build|men)$|^units\.(jeep|tank)\.men$|^weapons\.truck\.|^weapons\.binoc\.(?!scope)|^weapons\.grenade\.(range|reload)$|^weapons\.smoke\.(kind|dmg|range|reload|supp)$/.test(path) || (/^weapons\..*\.(acc|spread)$/.test(path) && def === 0);
+const SKIP = (path: string, def: StatValue) => /\.drive\.r$|^units\.truck\.(cost|build|men)$|^units\.(jeep|tank)\.men$|^weapons\.truck\.|^weapons\.binoc\.(?!scope)|^weapons\.grenade\.(range|reload)$|^weapons\.satchel\.(range|rof|mag|reload|kick)$|^weapons\.smoke\.(kind|dmg|range|reload|supp)$/.test(path) || (/^weapons\..*\.(acc|spread)$/.test(path) && def === 0);
 
 interface Slot extends Field { obj: Record<string, unknown>; key: string }
 const SLOTS = new Map<string, Slot>();

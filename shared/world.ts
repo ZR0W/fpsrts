@@ -1,6 +1,6 @@
 // Geometry over one map: ground height, line of sight, cover, collision, path finding and which walls still stand.
 // The server and every client build it from the same map, so they agree; only the list of broken walls is sent.
-import { clamp, DUMP, lerp, TOWER, type DamageKind, type PieceKind } from './defs.ts';
+import { clamp, DUMP, GROUND, lerp, SLOPE, TOWER, type DamageKind, type PieceKind } from './defs.ts';
 import type { MapDef, SetPieceDef } from './map.ts';
 import type { Probe } from './probe.ts';
 
@@ -15,7 +15,9 @@ export interface Vec3 { x: number; y: number; z: number }
 /** distance along a ray to an upright cylinder standing at height `base` (a man, a vehicle, a flagpole), or -1 */
 export function rayPost(o: Vec3, d: Vec3, x: number, z: number, r: number, h: number, base = 0) {
   const fx = o.x - x, fz = o.z - z, A = d.x * d.x + d.z * d.z, B = 2 * (fx * d.x + fz * d.z), disc = B * B - 4 * A * (fx * fx + fz * fz - r * r); if (disc < 0 || A < 1e-9) return -1;
-  const t = (-B - Math.sqrt(disc)) / (2 * A), y = o.y + d.y * t - base; return t < 0 || y < 0 || y > h ? -1 : t;
+  const t = (-B - Math.sqrt(disc)) / (2 * A), y = o.y + d.y * t - base;
+  if (y > h && d.y < 0) { const top = (base + h - o.y) / d.y; return top >= 0 && top <= (-B + Math.sqrt(disc)) / (2 * A) ? top : -1; } // comes down on it from above
+  return t < 0 || y < 0 || y > h ? -1 : t;
 }
 const CELL = 2, BUCKET = 10, REACH = 2;
 export const DOOR = 2.2, WALL = 0.3, /** a window opens from SILL up to LINTEL, and is WIDE times as wide as the solid wall beside it */ SILL = 0.9, LINTEL = 2.4, WIDE = 2, GRASS_H = 1.5, /** height of the water's surface */ WATER = -0.6, TREE_H = 7;
@@ -38,8 +40,8 @@ function segBox(ax: number, az: number, bx: number, bz: number, o: Obstacle, inf
 }
 
 // ---------- the ground, worked out once for each map ----------
-/** grass: 1 tall grass, 2 trees. tanks: metres to the nearest place closed to vehicles, deep water or trees (negative: inside), one value per metre */
-interface Terrain { nx: number; h: Float32Array; grass: Uint8Array; tanks: Float32Array | null }
+/** grass: 1 tall grass, 2 trees. floor: what feet and wheels meet on each square metre (see FLOOR). tanks: metres to the nearest place closed to vehicles, deep water or trees (negative: inside), one value per metre */
+interface Terrain { nx: number; h: Float32Array; grass: Uint8Array; floor: Uint8Array; tanks: Float32Array | null }
 /** distance to a line from (a, b) to (c, d) */
 const toLine = (x: number, z: number, a: number, b: number, c: number, d: number) => { const ux = c - a, uz = d - b, t = clamp(((x - a) * ux + (z - b) * uz) / (ux * ux + uz * uz || 1), 0, 1), px = x - a - ux * t, pz = z - b - uz * t; return Math.sqrt(px * px + pz * pz); };
 /** the gap between a straight walk and a straight fence: 0 if they cross */
@@ -48,8 +50,16 @@ function apart(ax: number, az: number, bx: number, bz: number, [c, d, e, f]: num
   if (side(ax, az, bx, bz, c, d) * side(ax, az, bx, bz, e, f) < 0 && side(c, d, e, f, ax, az) * side(c, d, e, f, bx, bz) < 0) return 0;
   return Math.min(toLine(ax, az, c, d, e, f), toLine(bx, bz, c, d, e, f), toLine(c, d, ax, az, bx, bz), toLine(e, f, ax, az, bx, bz));
 }
-/** a metre of water counts as this many extra metres when men choose a route */
+/** kinds of ground that change the pace, by their number in Terrain.floor; 0 is open ground */
+const FLOOR = [null, 'grass', 'sand', 'road'] as const, /** half the width of a road, as painted in client/gfx/scenery.ts */ ROAD = 2;
+/** What a metre costs a walker (or a vehicle) in each cell of the path grid, next to open level ground. low: the cheapest there is; far: metres of dearer ground, at least, before the nearest cell cheaper than open ground.
+ *  road, grass, sand: the balance values it was worked out from */
+interface Going { road: number; grass: number; sand: number; cost: Float32Array; low: number; far: Float32Array }
+/** a metre of water counts as this many extra metres when men choose a route, the climb down the bank and up again included */
 const WET = 2.5;
+/** the search for a route leans this much towards its target. It then looks at far fewer cells, and routes get no more than this much worse (about a thousandth, on the whole) */
+const HASTE = 1.06;
+const STEP_I = [-1, 1, 0, 0, -1, 1, -1, 1], STEP_J = [0, 0, -1, 1, -1, -1, 1, 1];
 /** distances to water and woods are only worked out this far: nothing needs to know more */
 const FAR = 20;
 /** metres from the water's edge, at most FAR; negative in the river */
@@ -91,13 +101,21 @@ function terrainOf(map: MapDef): Terrain { // plain arithmetic only (no sin or e
   for (const [cx, cz, w, d] of map.houses) spots(map, cx - w / 2 - 2, cx + w / 2 + 2, cz - d / 2 - 2, cz + d / 2 + 2, 0.5, (x, z) => { if (Math.abs(x - cx) < w / 2 + 1 && Math.abs(z - cz) < d / 2 + 1) grass[Math.floor(x + hx) + Math.floor(z + hz) * map.w] = 0; });
   for (const p of map.setpieces ?? []) { const r = PIECE_R[p.kind]; spots(map, p.x - r, p.x + r, p.z - r, p.z + r, 0.5, (x, z) => { grass[Math.floor(x + hx) + Math.floor(z + hz) * map.w] = 0; }); }
   for (const [x, z, r] of map.woods ?? []) round([x, z, r, r], 2);
+  // the same order as they are painted in: sand, roads over it, tall grass over both; then house floors, which are open ground, and bridges
+  const floor = new Uint8Array(map.w * map.h), lay = (x: number, z: number, kind: number) => { floor[Math.floor(x + hx) + Math.floor(z + hz) * map.w] = kind; };
+  for (let k = 0; k < grass.length; k++) if (grass[k] === 2) floor[k] = 1;
+  for (const [cx, cz, rx, rz] of map.sand ?? []) spots(map, cx - rx, cx + rx, cz - rz, cz + rz, 0.5, (x, z) => { const a = (x - cx) / rx, b = (z - cz) / rz; if (a * a + b * b < 1) lay(x, z, 2); });
+  for (const line of map.roads) for (let i = 1; i < line.length; i++) { const [a, b] = line[i - 1], [c, d] = line[i]; spots(map, Math.min(a, c) - ROAD, Math.max(a, c) + ROAD, Math.min(b, d) - ROAD, Math.max(b, d) + ROAD, 0.5, (x, z) => { if (toLine(x, z, a, b, c, d) <= ROAD) lay(x, z, 3); }); }
+  for (let k = 0; k < grass.length; k++) if (grass[k] === 1) floor[k] = 1;
+  for (const [cx, cz, w, d] of map.houses) spots(map, cx - w / 2, cx + w / 2, cz - d / 2, cz + d / 2, 0.5, (x, z) => { if (Math.abs(x - cx) < w / 2 && Math.abs(z - cz) < d / 2) lay(x, z, 0); });
+  for (const [a, b, c, d, half] of map.bridges ?? []) { const l = Math.sqrt((c - a) ** 2 + (d - b) ** 2), ux = (c - a) / l, uz = (d - b) / l, R = l / 2 + half, mx = (a + c) / 2, mz = (b + d) / 2; spots(map, mx - R, mx + R, mz - R, mz + R, 0.5, (x, z) => { const t = (x - a) * ux + (z - b) * uz, e = (x - a) * uz - (z - b) * ux; if (t >= 0 && t <= l && e >= -half && e <= half) lay(x, z, 3); }); }
   let tanks: Float32Array | null = null;
   if (map.rivers || map.woods) {
     const n = map.w + 1, near = tanks = new Float32Array(n * (map.h + 1)).fill(FAR);
     for (const [wx, wz, r] of map.woods ?? []) spots(map, wx - r - FAR, wx + r + FAR, wz - r - FAR, wz + r + FAR, 0, (x, z) => { const k = x + hx + (z + hz) * n; near[k] = Math.min(near[k], Math.sqrt((x - wx) ** 2 + (z - wz) ** 2) - r); });
     for (let j = 0, k = 0; j <= map.h; j++) for (let i = 0; i <= map.w; i++, k++) { const x = i - hx, z = j - hz, s = shore(x, z); if (s < FAR) near[k] = Math.min(near[k], Math.max(s, -within(map.bridges, x, z), -within(map.fords, x, z))); }
   }
-  const t = { nx, h, grass, tanks }; made.set(map, t); return t;
+  const t = { nx, h, grass, floor, tanks }; made.set(map, t); return t;
 }
 
 export class World {
@@ -108,12 +126,12 @@ export class World {
   /** the sides of the bridges, where they stand over water [x0, z0, x1, z1]: nobody climbs up or down there */ private rails: number[][] = [];
   private ter: Terrain; private bw: number; private bh: number; private buckets: Obstacle[][] = [];
   private gw: number; private gh: number; private grids = new Map<number, Uint8Array>();
-  private g: Float32Array; private from: Int32Array; private stamp: Int32Array; private stampN = 0;
+  private g: Float32Array; private h: Float32Array; private from: Int32Array; private stamp: Int32Array; private shut: Int32Array; private stampN = 0;
 
   constructor(map: MapDef) {
     this.map = map; this.hx = map.w / 2; this.hz = map.h / 2; this.ter = terrainOf(map);
     this.bw = Math.ceil(map.w / BUCKET); this.bh = Math.ceil(map.h / BUCKET); this.gw = map.w / CELL; this.gh = map.h / CELL;
-    const n = this.gw * this.gh; this.g = new Float32Array(n); this.from = new Int32Array(n); this.stamp = new Int32Array(n);
+    const n = this.gw * this.gh; this.g = new Float32Array(n); this.h = new Float32Array(n); this.from = new Int32Array(n); this.stamp = new Int32Array(n); this.shut = new Int32Array(n);
     for (const [a, b, c, d, half] of map.bridges ?? []) {
       const l = Math.sqrt((c - a) ** 2 + (d - b) ** 2), ux = (c - a) / l, uz = (d - b) / l;
       for (const s of [-half, half]) { let from = -1, to = 0; for (let t = 0; t <= l; t += 0.5) if (this.land(a + ux * t - uz * s, b + uz * t + ux * s) < -0.15) { if (from < 0) from = t; to = t; } if (from >= 0) this.rails.push([a + ux * from - uz * s, b + uz * from + ux * s, a + ux * to - uz * s, b + uz * to + ux * s]); }
@@ -125,7 +143,7 @@ export class World {
     for (const v of map.houses) this.house(v);
     for (const [x, z] of map.hedges) this.put(x - 0.55, x + 0.55, z - 0.55, z + 0.55, 1, Infinity).hedge = true;
     for (const p of map.setpieces ?? []) this.piece(p);
-    this.index(); this.wet(); this.grid(0.9); // ready before the first order of the match
+    this.index(); this.grid(0.9); this.going(false); this.going(true); // ready before the first order of the match
   }
   private put(x0: number, x1: number, z0: number, z1: number, h: number, hp: number, house = -1, y = this.ground((x0 + x1) / 2, (z0 + z1) / 2)) {
     const o: Obstacle = { i: this.obs.length, x0, x1, z0, z1, y, h, low: h < 2.5, hedge: false, house, hp, max: hp, broken: false, piece: -1, body: null }; this.obs.push(o); return o;
@@ -211,10 +229,6 @@ export class World {
   }
   /** standing in water: men can wade any river, vehicles only a ford */
   wading(x: number, z: number) { return !!this.map.rivers && this.ground(x, z) < WATER - 0.05; }
-  /** how many metres longer a straight walk feels because of the water in it, which is slow and dangerous */
-  private toll(ax: number, az: number, bx: number, bz: number) {
-    if (!this.map.rivers) return 0; const W = this.wet()!, l = Math.hypot(bx - ax, bz - az), n = Math.ceil(l); let wet = 0; for (let k = 0; k < n; k++) { const u = (k + 0.5) / n; wet += W[this.cellOf(lerp(ax, bx, u), lerp(az, bz, u))]; } return n ? wet * l / n * WET : 0;
-  }
   inWood(x: number, z: number) { return this.plants(x, z) === 2; }
   onBridge(x: number, z: number) { return !!this.map.bridges && this.deck(x, z) > -1; }
   private deck(x: number, z: number) { // the height of a bridge here, or -Infinity
@@ -242,8 +256,16 @@ export class World {
   }
   /** which way the ground faces */
   normal(x: number, z: number): Vec3 { const a = this.ground(x - 1, z) - this.ground(x + 1, z), b = this.ground(x, z - 1) - this.ground(x, z + 1), l = Math.hypot(a, 2, b); return { x: a / l, y: 2 / l, z: b / l }; }
-  /** walking speed in a direction (a unit vector): slower uphill, a touch faster down, slow through water, and slower the deeper it is */
-  climb(x: number, z: number, dx: number, dz: number) { return this.map.hills ? clamp(1 - 0.9 * (this.ground(x + dx, z + dz) - this.ground(x, z)), 0.6, 1.1) * (this.wading(x, z) ? clamp(0.75 - 0.35 * (WATER - this.ground(x, z)), 0.4, 0.6) : 1) : 1; }
+  /** Pace in a direction (a unit vector), next to open level ground: slower uphill, faster down, and by the kind of ground. Water is slow whatever lies under it, and slower the deeper it is */
+  climb(x: number, z: number, dx: number, dz: number, vehicle = false) {
+    const y = this.ground(x, z), k = this.map.hills ? this.slope(this.ground(x + dx, z + dz) - y) : 1;
+    return k * (this.map.rivers && y < WATER - 0.05 ? clamp(0.75 - 0.35 * (WATER - y), 0.4, 0.6) : this.footing(x, z, vehicle));
+  }
+  /** `rise`: metres up for each metre walked */
+  private slope(rise: number) { return rise > 0 ? Math.max(SLOPE.least, 1 - SLOPE.up * rise) : Math.min(SLOPE.most, 1 - SLOPE.down * rise); }
+  /** what is underfoot here, leaving water aside */
+  floorAt(x: number, z: number) { const i = Math.floor(x + this.hx), j = Math.floor(z + this.hz), { w, h } = this.map; return i >= 0 && j >= 0 && i < w && j < h ? FLOOR[this.ter.floor[i + j * w]] : null; }
+  private footing(x: number, z: number, vehicle: boolean) { const f = this.floorAt(x, z); return f ? GROUND[vehicle ? 'vehicle' : 'men'][f] : 1; }
   /** Can something `ha` above the ground see something `hb` above it? Infinity: hidden by a hill or a wall. Otherwise the metres that tall grass and trees add to the distance. */
   sight(ax: number, az: number, bx: number, bz: number, ha = 1.6, hb = 1.2) {
     this.sights++; const ya = this.stand(ax, az) + ha, yb = this.stand(bx, bz) + hb, d = Math.hypot(bx - ax, bz - az);
@@ -252,11 +274,16 @@ export class World {
     for (let k = 1; k < n; k++) { const u = k / n, x = lerp(ax, bx, u), z = lerp(az, bz, u), over = lerp(ya, yb, u) - this.ground(x, z); if (over < 0) return Infinity; if (over < TREE_H) { const p = this.plants(x, z); if (p === 2 || (p === 1 && over < GRASS_H)) thick++; } }
     return thick ? thick * d / n * GRASS : 0;
   }
+  /** Does a low wall, a row of sandbags or a window sill cut the line between two heights above the ground? sight() leaves those out: only someone crouching, or a thing on the ground, has to ask */
+  lowWall(ax: number, az: number, bx: number, bz: number, ha: number, hb: number) {
+    const o = { x: ax, y: this.stand(ax, az) + ha, z: az }, d = { x: bx - ax, y: this.stand(bx, bz) + hb - o.y, z: bz - az };
+    return this.along(ax, az, bx, bz, b => { if (!b.low) return false; const t = this.rayBlock(o, d, b.x0, b.x1, b.y - 1, b.y + b.h, b.z0, b.z1); return t >= 0 && t < 1; });
+  }
   los(ax: number, az: number, bx: number, bz: number, ha?: number, hb?: number) { return this.sight(ax, az, bx, bz, ha, hb) < Infinity; }
-  /** how far a standing man sees a standing man in one direction, before a hill, a wall or tall grass stops him (for drawing the fog) */
-  reach(x: number, z: number, dx: number, dz: number, range: number) {
-    const eye = this.stand(x, z) + 1.6; let wall = range, rise = -Infinity, grass = 0;
-    this.along(x, z, x + dx * range, z + dz * range, o => { if (!o.low) { const t = segBox(x, z, x + dx * range, z + dz * range, o, 0); if (t >= 0 && o.y + o.h > eye) wall = Math.min(wall, t * range); } return false; });
+  /** how far a man sees a standing man in one direction, before a hill, a wall or tall grass stops him (for drawing the fog). `up`: his eyes; below 1.6 he crouches, and low walls stop him too */
+  reach(x: number, z: number, dx: number, dz: number, range: number, up = 1.6) {
+    const eye = this.stand(x, z) + up; let wall = range, rise = -Infinity, grass = 0;
+    this.along(x, z, x + dx * range, z + dz * range, o => { if (!o.low || up < 1.6) { const t = segBox(x, z, x + dx * range, z + dz * range, o, 0); if (t >= 0 && o.y + o.h > eye) wall = Math.min(wall, t * range); } return false; });
     for (let s = CELL; s < wall; s += CELL) {
       const px = x + dx * s, pz = z + dz * s, g = this.ground(px, pz); if ((g + 1.2 - eye) / s < rise) return s - CELL; rise = Math.max(rise, (g - eye) / s);
       if (this.inGrass(px, pz)) grass += CELL * GRASS; if (s + grass > range) return s;
@@ -268,7 +295,7 @@ export class World {
   inGrass(x: number, z: number) { return this.plants(x, z) > 0; }
   private plants(x: number, z: number) { const i = Math.floor(x + this.hx), j = Math.floor(z + this.hz), { w, h } = this.map; return i >= 0 && j >= 0 && i < w && j < h ? this.ter.grass[i + j * w] : 0; }
   terrainCover(x: number, z: number): 'house' | 'grass' | 'wood' | 'wall' | null {
-    const h = this.houseAt(x, z); if (h && this.roofUp(h)) return 'house'; const p = this.plants(x, z); if (p) return p === 2 ? 'wood' : 'grass';
+    if (this.towers.length && this.towerAt(x, z)) return null; /* the sandbags are at its foot, 6 m below them */ const h = this.houseAt(x, z); if (h && this.roofUp(h)) return 'house'; const p = this.plants(x, z); if (p) return p === 2 ? 'wood' : 'grass';
     return this.buckets[this.bi(x) + this.bj(z) * this.bw].some(o => o.low && x > o.x0 - 1.6 && x < o.x1 + 1.6 && z > o.z0 - 1.6 && z < o.z1 + 1.6) ? 'wall' : null;
   }
   inHQ(x: number, z: number, t: number) { const h = this.map.hq[t]; return (x - h.x) ** 2 + (z - h.z) ** 2 < h.r * h.r; }
@@ -334,10 +361,36 @@ export class World {
     if (gap > 1) for (const H of this.houses) if (this.roofUp(H)) for (let j = Math.floor((H.z0 + hz) / CELL); j * CELL - hz < H.z1; j++) for (let i = Math.floor((H.x0 + hx) / CELL); i * CELL - hx < H.x1; i++) b[i + j * gw] = 1; // no parking in the parlour
     return b;
   }
-  /** which cells of the path grid are under water */
-  private wetCells: Uint8Array | null = null;
-  private wet() {
-    if (!this.map.rivers) return null; if (!this.wetCells) { this.wetCells = new Uint8Array(this.gw * this.gh); for (let c = 0; c < this.wetCells.length; c++) { const p = this.cellPt(c); if (this.wading(p.x, p.z)) this.wetCells[c] = 1; } } return this.wetCells;
+  /** the height of the ground in the middle of each cell, and the steepest way from one to the next */
+  private tall: Float32Array | null = null; private steep = 0;
+  private heights() {
+    if (this.tall) return this.tall; const { gw } = this, H = this.tall = new Float32Array(gw * this.gh); if (!this.map.hills) return H;
+    for (let c = 0; c < H.length; c++) { const p = this.cellPt(c); H[c] = this.ground(p.x, p.z); if (c % gw) this.steep = Math.max(this.steep, Math.abs(H[c] - H[c - 1]) / CELL); if (c >= gw) this.steep = Math.max(this.steep, Math.abs(H[c] - H[c - gw]) / CELL); }
+    this.steep *= 1.5; /* corner to corner it is at most 1.42 times as steep */ return H;
+  }
+  /** What each cell costs men or vehicles. Worked out again as soon as the host has changed one of the numbers behind it. Slopes are not in it, as they depend on the direction */
+  private ways: (Going | null)[] = [null, null];
+  private going(vehicle: boolean): Going {
+    const { road, grass, sand } = GROUND[vehicle ? 'vehicle' : 'men'], old = this.ways[+vehicle]; if (old && old.road === road && old.grass === grass && old.sand === sand) return old;
+    const { gw, gh } = this, n = gw * gh, cost = new Float32Array(n), far = new Float32Array(n).fill(Infinity); let low = 1; const { floor } = this.ter, w = this.map.w, each = [1, 1 / grass, 1 / sand, 1 / road], H = this.heights(), wet = !!this.map.rivers;
+    for (let c = 0; c < n; c++) {
+      if (wet && H[c] < WATER - 0.05) { cost[c] = 1 + WET; continue; } // as in wading()
+      const i = c % gw, a = i * CELL + (c - i) / gw * CELL * w; cost[c] = (each[floor[a]] + each[floor[a + 1]] + each[floor[a + w]] + each[floor[a + w + 1]]) / 4; if (cost[c] < 1) { far[c] = 0; low = Math.min(low, cost[c]); }
+    }
+    const near = (c: number, i: number, j: number, di: number, dj: number, l: number) => { if (i + di >= 0 && i + di < gw && j + dj >= 0 && j + dj < gh) far[c] = Math.min(far[c], far[c + di + dj * gw] + l); };
+    for (let c = 0; c < n; c++) { const i = c % gw, j = (c - i) / gw; near(c, i, j, -1, 0, 2); near(c, i, j, -1, -1, 2.82); near(c, i, j, 0, -1, 2); near(c, i, j, 1, -1, 2.82); }
+    for (let c = n - 1; c >= 0; c--) { const i = c % gw, j = (c - i) / gw; near(c, i, j, 1, 0, 2); near(c, i, j, 1, 1, 2.82); near(c, i, j, 0, 1, 2); near(c, i, j, -1, 1, 2.82); }
+    for (let c = 0; c < n; c++) far[c] = Math.max(0, far[c] - 1.42); // half of the last step is on the cheaper cell already
+    return this.ways[+vehicle] = { road, grass, sand, cost, low, far };
+  }
+  /** what a straight walk costs, in metres of open level ground. Gives up, with Infinity, once it is more than `most` */
+  private toll(ax: number, az: number, bx: number, bz: number, cost: Float32Array, most = Infinity) {
+    const l = Math.hypot(bx - ax, bz - az), n = Math.ceil(l / CELL), hills = !!this.map.hills, d = l / n; let sum = 0, y = hills ? this.ground(ax, az) : 0;
+    for (let k = 0; k < n; k++) {
+      const u = (k + 0.5) / n; const w = cost[this.cellOf(lerp(ax, bx, u), lerp(az, bz, u))]; let m = d * w;
+      if (hills) { const v = (k + 1) / n, y1 = this.ground(lerp(ax, bx, v), lerp(az, bz, v)); if (w <= WET) m /= this.slope((y1 - y) / d); y = y1; } sum += m; if (sum > most) return Infinity;
+    }
+    return sum;
   }
   /** the nearest free cell, if possible one that can be reached from the point without crossing a wall */
   private freeNear(x: number, z: number, blk: Uint8Array, r: number) {
@@ -352,44 +405,54 @@ export class World {
     return best >= 0 ? best : any >= 0 ? any : c;
   }
 
-  /** A* on a 2 m grid, then pulled straight, for a body of radius r. Ends as close as it can get if the target is inside something. */
+  /** The quickest way, by A* on a 2 m grid and then pulled straight, for a body of radius r: 1 m or more is a vehicle, which has its own pace on each kind of ground. Ends as close as it can get if the target is inside something. */
   findPath(sx: number, sz: number, tx: number, tz: number, r = 0.35): Vec2[] {
     const P = this.probe, t0 = P ? P.now() : 0, path = this.search(sx, sz, tx, tz, r); P?.add('path finding', P.now() - t0); return path;
   }
   private search(sx: number, sz: number, tx: number, tz: number, r: number): Vec2[] {
-    const line = r < 1 ? 0.8 : r + 0.05, blk = this.grid(r < 1 ? 0.9 : r + 0.1);
-    if (this.clearPath(sx, sz, tx, tz, line) && !this.toll(sx, sz, tx, tz)) return [{ x: tx, z: tz }];
-    const { gw, gh, g: gS, from, stamp } = this, wet = this.wet();
-    const s = this.freeNear(sx, sz, blk, r), t = this.freeNear(tx, tz, blk, r), N = ++this.stampN;
-    const heap: [number, number][] = [];
-    const push = (f: number, c: number) => { heap.push([f, c]); let i = heap.length - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-    const pop = () => {
-      const top = heap[0], last = heap.pop()!;
-      if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } }
-      return top;
+    const line = r < 1 ? 0.8 : r + 0.05, blk = this.grid(r < 1 ? 0.9 : r + 0.1), { cost: W, low, far } = this.going(r >= 1), H = this.heights();
+    const { gw, gh, g: gS, h: hS, from, stamp, shut } = this, straight = this.clearPath(sx, sz, tx, tz, line) ? this.toll(sx, sz, tx, tz, W) : Infinity;
+    // The least that `d` metres can cost, from height `y0` to `y1`, of which at least `off` are not on a road (unless none are). Going down never saves more than going up the same way costs, so the hills between don't matter
+    const { up, down, least, most } = SLOPE, k = Math.min(up, down, this.steep ? (1 / least - 1) / this.steep : 0), dear = (1 - low) / most, bound = (d: number, y0: number, y1: number, off: number) => low * Math.max(0, d + k * (y1 - y0)) + dear * Math.min(d, off);
+    if (straight < Infinity) { const a = this.cellOf(sx, sz), b = this.cellOf(tx, tz); if (straight <= bound(Math.hypot(tx - sx, tz - sz), H[a], H[b], far[a] + far[b]) + 1) return [{ x: tx, z: tz }]; }
+    // there may be a quicker way round, by a road say. It need not look further than the straight way costs; the grid's zigzags make a route look up to 8% longer than it is
+    const s = this.freeNear(sx, sz, blk, r), t = this.freeNear(tx, tz, blk, r), N = ++this.stampN, limit = straight * 1.08;
+    const hf: number[] = [], hc: number[] = []; // a heap: the best guess at each route's whole cost, and the cell it has got to
+    const push = (f: number, c: number) => { let i = hf.length; hf.push(f); hc.push(c); while (i) { const p = (i - 1) >> 1; if (hf[p] <= f) break; hf[i] = hf[p]; hc[i] = hc[p]; i = p; } hf[i] = f; hc[i] = c; };
+    const drop = () => { // takes the best one off
+      const f = hf.pop()!, c = hc.pop()!, n = hf.length; if (!n) return; let i = 0;
+      for (;;) { let m = 2 * i + 1; if (m >= n) break; if (m + 1 < n && hf[m + 1] < hf[m]) m++; if (hf[m] >= f) break; hf[i] = hf[m]; hc[i] = hc[m]; i = m; } hf[i] = f; hc[i] = c;
     };
-    const ti = t % gw, tj = Math.floor(t / gw), h = (c: number) => { const a = Math.abs(c % gw - ti), b = Math.abs(Math.floor(c / gw) - tj); return 2 * Math.max(a, b) + 0.82 * Math.min(a, b); };
-    gS[s] = 0; from[s] = -1; stamp[s] = N; push(h(s), s);
-    let found = false, near = s, nearest = h(s); // if there is no way there, go as close as possible
-    while (heap.length) {
-      const [f, c] = pop(); if (f > gS[c] + h(c) + 0.01) continue; // a shorter way here was found since
-      if (c === t) { found = true; break; } if (h(c) < nearest) { nearest = h(c); near = c; }
-      const ci = c % gw, cj = Math.floor(c / gw);
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        if (!di && !dj) continue; const i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= gw || j >= gh) continue;
-        const nc = i + j * gw; if (blk[nc]) continue;
-        if (di && dj && (blk[ci + di + cj * gw] || blk[ci + (cj + dj) * gw])) continue;
-        const g = gS[c] + (di && dj ? 2.83 : 2) * (wet?.[nc] ? 1 + WET : 1);
-        if (stamp[nc] !== N || g < gS[nc] - 0.001) { // the margin matters: gS is rounded, and without it equal routes are queued over and over
-          stamp[nc] = N; gS[nc] = g; from[nc] = c; push(g + h(nc), nc); }
+    const ti = t % gw, tj = Math.floor(t / gw), yt = H[t], ft = far[t], apart = (i: number, j: number) => { const a = Math.abs(i - ti), b = Math.abs(j - tj); return a > b ? 2 * a + 0.82 * b : 2 * b + 0.82 * a; };
+    gS[s] = hS[s] = 0; from[s] = -1; stamp[s] = N; push(0, s);
+    let found = false, near = s, nearest = Infinity; // if there is no way there, go as close as possible
+    while (hf.length) {
+      const c = hc[0]; drop(); if (shut[c] === N) continue; shut[c] = N; // already been here, by a shorter way
+      if (c === t) { found = true; break; }
+      const ci = c % gw, cj = (c - ci) / gw, gc = gS[c], wc = W[c], yc = H[c], gap = apart(ci, cj); if (gap < nearest) { nearest = gap; near = c; }
+      for (let q = 0; q < 8; q++) { // straight on first, then the corners
+        const di = STEP_I[q], dj = STEP_J[q], i = ci + di, j = cj + dj; if (i < 0 || j < 0 || i >= gw || j >= gh) continue;
+        const nc = i + j * gw; if (blk[nc] || shut[nc] === N || (q > 3 && (blk[c + di] || blk[c + dj * gw]))) continue;
+        const seen = stamp[nc] === N, wn = W[nc], d = q > 3 ? 2.83 : 2, flat = d * (wc + wn) / 2; if (seen && gc + flat / most >= gS[nc]) continue; // cannot be shorter, not even downhill
+        const rise = (H[nc] - yc) / d, g = gc + (wc > WET || wn > WET ? flat : flat / (rise > 0 ? Math.max(least, 1 - up * rise) : Math.min(most, 1 - down * rise)));
+        if (seen && g >= gS[nc] - 0.001) continue; // the margin matters: gS is rounded, and without it equal routes are queued over and over
+        if (!seen) hS[nc] = bound(apart(i, j), H[nc], yt, far[nc] + ft) * HASTE; const f = g + hS[nc]; if (g + hS[nc] / HASTE > limit) continue; stamp[nc] = N; gS[nc] = g; from[nc] = c; push(f, nc);
       }
     }
-    const end = found ? t : near, ep = this.cellPt(end), pts: Vec2[] = []; for (let c = end; c !== -1; c = from[c]) pts.push(this.cellPt(c));
-    pts.reverse(); const cost = pts.map(p => gS[this.cellOf(p.x, p.z)]); if (this.clearPath(ep.x, ep.z, tx, tz, line)) { pts.push({ x: tx, z: tz }); cost.push(gS[end] + Math.hypot(tx - ep.x, tz - ep.z) + this.toll(ep.x, ep.z, tx, tz)); }
-    const out: Vec2[] = []; let cur: Vec2 = { x: sx, z: sz }, i = 0, spent = 0;
-    // cut corners wherever the way is clear, but never through more water than the route itself
-    const short = (p: Vec2, way: number) => { if (!this.clearPath(cur.x, cur.z, p.x, p.z, line)) return false; const t = this.toll(cur.x, cur.z, p.x, p.z); return !t || t + Math.hypot(p.x - cur.x, p.z - cur.z) < way + 3; };
-    while (i < pts.length) { let j = pts.length - 1; while (j > i && !short(pts[j], cost[j] - spent)) j--; out.push(pts[j]); cur = pts[j]; spent = cost[j]; i = j + 1; }
-    return out;
+    if (!found && straight < Infinity) return [{ x: tx, z: tz }];
+    const end = found ? t : near, ep = this.cellPt(end), cells: number[] = []; for (let c = end; c !== -1; c = from[c]) cells.push(c); cells.reverse();
+    const pts = cells.map(c => this.cellPt(c)), cost = cells.map(c => gS[c]); if (this.clearPath(ep.x, ep.z, tx, tz, line)) { pts.push({ x: tx, z: tz }); cost.push(gS[end] + this.toll(ep.x, ep.z, tx, tz, W)); }
+    const out: Vec2[] = [], n = pts.length; let cur: Vec2 = { x: sx, z: sz }, i = 0, spent = -Math.hypot(pts[0].x - sx, pts[0].z - sz), whole = 0;
+    // cut corners wherever the way is clear, but never where the route itself is quicker (it follows a road, or goes round water or a hill)
+    const leg = (a: Vec2, b: Vec2, most: number) => (this.clearPath(a.x, a.z, b.x, b.z, line) ? this.toll(a.x, a.z, b.x, b.z, W, most) : Infinity), short = (j: number) => {
+      const p = pts[j], way = cost[j] - spent, one = leg(cur, p, way + 0.5); if (one === Infinity) return false; if (one < way * 0.92) return true;
+      let m = -1, off = 2, l = Math.hypot(p.x - cur.x, p.z - cur.z); for (let q = i; q < j; q++) { const d = Math.abs((pts[q].x - cur.x) * (p.z - cur.z) - (pts[q].z - cur.z) * (p.x - cur.x)) / l; if (d > off) { off = d; m = q; } }
+      return m < 0 || leg(cur, pts[m], one) + leg(pts[m], p, one) >= one; // the grid's zigzags hide up to 8% of what a route saves: see if a single corner, where it bends out furthest, does better
+    };
+    while (i < n) { // the furthest point it can go straight to: halve the way until one will do, then close in on the last that does
+      let no = n, j = n - 1; while (j > i && !short(j)) { no = j; j = (i + j) >> 1; } while (no - j > 1) { const m = (j + no) >> 1; if (short(m)) j = m; else no = m; }
+      if (straight < Infinity) whole += this.toll(cur.x, cur.z, pts[j].x, pts[j].z, W); out.push(pts[j]); cur = pts[j]; spent = cost[j]; i = j + 1;
+    }
+    return whole > straight * 0.98 - 0.5 ? [{ x: tx, z: tz }] : out; // not worth a detour
   }
 }

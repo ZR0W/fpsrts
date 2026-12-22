@@ -18,19 +18,25 @@ Roles are fixed once a match starts. **Debug sandbox** in the lobby keeps the ol
 
 **Allow cheats** in the lobby gives the host buttons to lift the fog of war for their side and to give either side 500 manpower. They are in the corner of the command view, or in the Esc menu for an officer. **Edit unit stats** opens a list of every balance value (health, damage, damage type, range, accuracy, falloff, cost and so on), in the lobby too. Changes count at once for everyone and last until the server is closed; the Changes page lists them with the file each one belongs in, to make them permanent. Every use is announced to all players.
 
-**The ground matters.** Hills block sight and bullets and slow you down on the way up. Tall grass hides whoever is deep in it until they fire or someone comes close. Houses can be entered and give the best cover, but explosions break their walls, and a house that loses half of them loses its roof.
+**The ground matters.** Hills block sight and bullets. A steep climb cuts your speed to half or less, and going down is quicker. Roads and bridges are the fastest way to go, tall grass and woods are slow, and sand is slowest; vehicles feel all of this more than men do. Squads work out for themselves whether a road is worth the detour. Tall grass hides whoever is deep in it until they fire or someone comes close. Houses can be entered and give the best cover, but explosions break their walls, and a house that loses half of them loses its roof.
 
 **Maps.** The host picks one in the lobby: *Crossroads* (hills and farms, equal sides), *Berta's Log* (a river village) or *Generated*. A generated map comes from a seed that the host types or re-rolls, and the same seed always gives the same map. A seed that makes a map with, say, a point no tank can reach is skipped for the next good one, and the host is told.
 
 **Axis strongpoints** stand on generated maps, and a dump on Berta's Log. The commander's map shows one once somebody has seen it, or an officer has pinged it through the binoculars.
 
 - A *mortar emplacement* shells whatever the Axis can see. Kill its crew and it is finished.
-- A *lookout tower* carries two sniper teams that see and shoot over walls. They can be shot off it, and explosives bring it down. Nobody can climb it.
+- A *lookout tower* carries two sniper teams that see and shoot over walls. They hit less often from up there, so on generated maps a tower is worth about two sniper teams on the ground. They can be shot off it, and explosives bring it down. Nobody can climb it.
 - A *fuel and ammo dump* blows up when it is hit hard enough, along with everybody and every wall near it, on both sides.
 
 On generated maps the Allies get a supply truck to make up for them.
 
 **Fire from above needs someone on the ground.** The commander can call an airstrike only within 25 m of a target an officer has confirmed. An officer confirms one by throwing a smoke canister (key 3: two carried, a new one every 30 seconds) or by pinging it through the binoculars (key 4). Either counts for 45 seconds, and shows on the commander's map as a green circle with a countdown. The colored smoke, violet for the Allies and yellow for the Axis, is visible to the enemy too. The commander's own pings confirm nothing. On a side where nobody plays an officer, enemies its squads have watched for 4 seconds count as confirmed. The computer commander follows the same rule, so it also needs its human officers to mark targets.
+
+**Crouching** (officer, C): press once to get down, again or sprint to get up. You walk at half speed, and right behind a low wall or a row of sandbags nobody on the far side can hit you: not a player, and the computer neither sees nor shoots you. Grenades and rockets that burst on the far side do not reach you either, until the wall is gone. Shots from behind, from the side, from high ground and from a tower still do, and so do mortars and airstrikes. In the open the computer only hits you a little less often. Your eyes are below the top of the wall too, so stand up to shoot over it. A set-up HMG, mortar or bazooka keeps its own height, and nobody can duck in water.
+
+**Satchel charge** (officer without a squad, key 5): hold click and keep still for 2 seconds to plant it at your feet; letting go or moving cancels. With the charge selected, right-click sets it off from any distance. It opens walls, brings down a tower, blows up a dump, and destroys a jeep, or a tank it lies right beside. It hurts you as well, but not your friends. Only one can be on the ground at a time, and the next is ready 45 seconds after it goes off. It stays there while you lead a squad, but is lost if you die. Nothing marks it on any map: friends nearby and enemies who can really see it just see a small pack on the ground.
+
+**Rally point** (commander, V): click a spot, on the ground or on the minimap, and squads built from then on walk there instead of waiting in front of HQ. They spread out round it. Setting it again moves it, and V twice removes it. Only the commander sees the flag. It has to be somewhere men can reach: otherwise it moves to the nearest such spot within 12 m, or is refused, as it is near the enemy HQ. Vehicles stop as close to it as they can get. A computer covering for the commander ignores it, and it counts again when the commander returns.
 
 **Airstrike** (commander, H): press where it should hit, inside a green circle, drag for the direction, let go. It costs 200 manpower, bombs a 40 by 11 m strip after 6 seconds, marks it with red smoke that nearby enemies also see, and takes 75 seconds to be ready again. It does not hurt your own side. The computer commander uses it too.
 
@@ -52,5 +58,7 @@ The server writes a performance log for every session. After playing, run `npm r
 The newest 20 logs are kept. `npm run perf -- logs/<file>` reads an older one; start the server with `--no-perf` to write none.
 
 ## Develop
+
+[How far every unit shoots and sees](docs/unit-ranges.md) is a picture and a table made from the balance values: run `npm run ranges` after changing one of them.
 
 `npm run typecheck`, `npm test`, `npm run test:browser` (uses installed Chrome; add `-- --lag` or `-- --lan`). See [docs/architecture.md](docs/architecture.md).

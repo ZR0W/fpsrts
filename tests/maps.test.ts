@@ -38,7 +38,7 @@ test('a bridge cannot be climbed from the water, or fallen off', () => {
 test('men take the bridge when it is near, and wade when it is not', () => {
   const wet = (ax: number, az: number, bx: number, bz: number) => { let c = { x: ax, z: az }, n = 0; for (const p of world.findPath(ax, az, bx, bz)) { const l = Math.hypot(p.x - c.x, p.z - c.z); for (let s = 0; s < l; s += 0.5) if (world.wading(c.x + (p.x - c.x) * s / l, c.z + (p.z - c.z) * s / l)) n += 0.5; c = p; } assert.ok(Math.hypot(c.x - bx, c.z - bz) < 2); return n; };
   for (const [a, b, c, d] of M.bridges!) { const l = Math.hypot(c - a, d - b), nx = (d - b) / l * 12, nz = -(c - a) / l * 12; assert.equal(wet(a + nx, b + nz, c + nx, d + nz), 0); }
-  const line = M.rivers![0].line, i = 24, [x, z] = line[i], [px, pz] = line[i - 1], l = Math.hypot(x - px, z - pz), nx = (z - pz) / l * 16, nz = -(x - px) / l * 16; assert.ok(wet(x + nx, z + nz, x - nx, z - nz) > 8, 'far from any crossing they wade');
+  const line = M.rivers![0].line, i = 20 /* 48 m from the nearest */, [x, z] = line[i], [px, pz] = line[i - 1], l = Math.hypot(x - px, z - pz), nx = (z - pz) / l * 16, nz = -(x - px) / l * 16; assert.ok(wet(x + nx, z + nz, x - nx, z - nz) > 8, 'far from any crossing they wade');
 });
 const game = () => { const g = new Game(world, { seed: 3, difficulty: 'normal', tickets: 500, sandbox: false }, []); g.freezeAI = true; return g; }, go = (g: Game, s: number) => { for (let i = 0; i < s * 30; i++) { g.step(1 / 30); g.events = []; } };
 test('men in the water are hit more often', () => {

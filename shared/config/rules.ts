@@ -9,9 +9,9 @@ export const COVER = { hit: 0.6, blast: 0.75, houseHit: 0.45, houseBlast: 0.6, v
  *  `aim`: how often their own shots still hit, so that a machine gun holds off a squad it no longer kills. `move`, `walk`: pace of
  *  a squad, and of a player. Bazooka and mortar crews reload at `reload` times the speed and scatter `wild` times as wide */
 export const PINNED = { at: 1, fade: 0.4, hit: 0.6, dmg: 0.4, aim: 0.2, move: 0.8, walk: 0.7, reload: 0.5, wild: 2.5 };
-/** Sustained HMG fire goes further and pins a squad: above `at` it cannot advance (retreat still works), its shots hit `aim` as often, and a player only crawls.
+/** Sustained HMG fire goes further and pins a squad: above `at` it cannot advance (retreat still works) and the computer's men stop shooting; a player only crawls, and can still shoot.
  *  Nothing but an HMG raises the meter past `at`; `most` is where it ends, high enough to last through a reload. Each HMG round shakes every enemy squad within `near` metres of where it lands */
-export const STUCK = { at: 2.5, most: 4.5, aim: 0.02, crawl: 0.35, near: 8 };
+export const STUCK = { at: 2.5, most: 4.5, crawl: 0.35, near: 8 };
 /** A set-up HMG fires only `arc` radians to either side of where it was laid. A computer crew with enemies only outside that waits `wait` seconds, then
  *  spends `pack` seconds packing up before it sets up again facing them. After `calm` quiet seconds it turns back to the way it was told to face */
 export const HMG = { arc: 0.42, wait: 1, pack: 1.4, calm: 5 };
@@ -22,6 +22,15 @@ export const SMOKE = { again: 30, last: 45 };
 /** Fire from above needs someone on the ground: it may only be aimed within `radius` metres of a confirmed target, which is an officer's smoke or an officer's ping.
  *  A side without human officers confirms with its squads instead, once they have watched an enemy for `aiSpot` seconds */
 export const FIRE = { radius: 25, aiSpot: 4 };
+/** An officer's satchel charge, one at a time. `plant`: seconds of holding still to plant it; `again`: seconds from one going off until the next can be planted */
+export const SATCHEL = { plant: 2, again: 45 };
+/** A player ducking. `speed`: pace; `eye`: height of his eyes, below the 1.15 m low walls; `height`: how tall he is to a shot; `hit`: how much less often the computer hits him in the open;
+ *  `time`: seconds that getting down or up takes. The gun waits that long, so nobody shoots from a height he is not at yet */
+export const CROUCH = { time: 0.2, speed: 0.5, eye: 1, height: 1.15, hit: 0.75 };
+/** Slopes. Pace drops by `up` for each metre climbed in a metre walked, but not below `least`, and rises by `down` for each metre going down, up to `most` */
+export const SLOPE = { up: 1.8, down: 0.9, least: 0.35, most: 1.3 };
+/** pace on each kind of ground, next to open ground. A bridge is a road; woods count as tall grass */
+export const GROUND = { men: { road: 1.15, grass: 0.8, sand: 0.65 }, vehicle: { road: 1.3, grass: 0.6, sand: 0.5 } };
 /** men in water are hit this much more often, have no cover and cannot duck; `body`: how wide they are for a player's bullets, against 0.38 m on land */
 export const WADE = { hit: 1.5, body: 0.6 };
 /** metres at which a man, or a sniper, uncovers the map for his side */

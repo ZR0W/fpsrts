@@ -51,6 +51,10 @@ export const WEAP: Record<WeaponKey, WeaponDef> = {
     name: 'Smoke canisters', kind: 'explosion', dmg: 0, range: 0, acc: 0,
     rof: 1.2, mag: 2, reload: 0, supp: 0, spread: 0, kick: 0.02, auto: false,
   },
+  satchel: { // an officer's: see SATCHEL in rules.ts. Its owner is not spared
+    name: 'Satchel charge', kind: 'piercing', dmg: 400, range: 0, acc: 0, radius: 7, edge: 0.15, av: 3.5,
+    rof: 1, mag: 1, reload: 0, supp: 1, spread: 0, kick: 0, auto: false,
+  },
   bazooka: {
     name: 'Bazooka', kind: 'piercing', dmg: 90, range: 45, acc: 0, miss: 0.3, missPer: 0.025, radius: 2.5, edge: 0.2, av: 4,
     rof: 1, mag: 1, reload: 5.5, supp: 1, setup: 1.2, speed: 42, spread: 0.006, adsSpread: 0.3, kick: 0.05, auto: false,

@@ -5,7 +5,8 @@ import type { Takes } from './units.ts';
 
 /** a mortar team behind sandbags that never moves. It is out of action once its crew is dead */
 export const MORTAR_PIT = { crew: 3 };
-/** a wooden tower. `teams`: sniper teams on its platform when the match starts. Whoever is up there dies when it falls */
-export const TOWER: { height: number; teams: number; hp: number; takes: Takes } = { height: 6, teams: 2, hp: 320, takes: { bullet: 0, explosion: 1, piercing: 1 } };
+/** a wooden tower. `teams`: sniper teams on its platform when the match starts. Whoever is up there dies when it falls. They see and shoot over walls,
+ *  and pay for it by hitting only `aim` times as often as on the ground: that makes a tower worth about two sniper teams on the ground where maps put it (tests/tower.test.ts) */
+export const TOWER: { height: number; teams: number; aim: number; hp: number; takes: Takes } = { height: 6, teams: 2, aim: 0.7, hp: 320, takes: { bullet: 0, explosion: 1, piercing: 1 } };
 /** crates and fuel drums. `takes`: what hurts it. The rest is the blast when it goes up, which spares neither side */
 export const DUMP: { hp: number; takes: Takes; kind: DamageKind; dmg: number; radius: number; edge: number; av: number } = { hp: 220, takes: { bullet: 0.3, explosion: 1, piercing: 1 }, kind: 'explosion', dmg: 260, radius: 13, edge: 0.15, av: 1 };
