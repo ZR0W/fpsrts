@@ -1,6 +1,8 @@
 # Combat report: squad penalties, suppression, damage, and what an officer could improve
 
-This page describes the game's present rules. It began as a report on the game before the supply truck's medics (commit be026f7). Since then:
+**Out of date since the combat overhaul of December 2026:** suppression, ranges, sight, falloff, the officer's gun, crews' rifles, leading a squad, satchels and tank guns have changed since. See `superpowers/specs/2026-12-23-combat-overhaul-design.md` and `shared/config/`.
+
+This page describes the game's rules before that. It began as a report on the game before the supply truck's medics (commit be026f7). Since then:
 
 - every weapon has three damage numbers (bullet, explosion, anti-armor) in place of one with a type;
 - how a target stands, lies or runs decides what share of a bullet's damage it receives, and the chance to hit is up to the shooter;
