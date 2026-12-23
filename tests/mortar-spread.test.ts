@@ -34,7 +34,7 @@ test('a crew walks its shells in on a man standing still', () => {
 });
 test('a new target far off, moving, packing up, a player on it and a long silence start it again', () => {
   const ready = () => { const g = field(), q = g.spawnSquad(0, 'mortar', -40, 0), foe = mark(g, 10, 0); shells(g, q, 7); assert.equal(q.ranged!.n, MORTAR.shells); return { g, q, foe }; }, go = (g: Game, s: number) => { for (let i = 0; i < s * 30; i++) g.step(DT); };
-  { const { g, q, foe } = ready(); put(foe, 10, 40); shells(g, q, 1); assert.equal(q.ranged!.n, 1); }
+  { const { g, q, foe } = ready(); put(foe, 10, 30); shells(g, q, 1); assert.equal(q.ranged!.n, 1); }
   { const { g, q, foe } = ready(); put(foe, 10, 3); shells(g, q, 1); assert.ok(q.ranged!.n > 4); }
   { const { g, q } = ready(); g.order(q, 'move', -40, 20); go(g, 1); assert.equal(q.ranged, null); }
   { const { g, q } = ready(); q.setupT = 0; go(g, 0.1); assert.equal(q.ranged, null); }

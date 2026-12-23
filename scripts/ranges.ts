@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { eyeHeight, newCtl } from '../shared/control.ts';
-import { GRENADE, OFFICER, PINNED, sightOf, SQUAD_KEYS, STUCK, TOWER, TYPES, WEAP, type WeaponKey } from '../shared/defs.ts';
+import { GRENADE, MORTAR, OFFICER, sightOf, SQUAD_KEYS, TOWER, TYPES, WEAP, type WeaponKey } from '../shared/defs.ts';
 import { DECK } from '../shared/world.ts';
 
 export const DOCS = join(import.meta.dirname, '../docs'), SVG = 'unit-ranges.svg', PNG = 'unit-ranges.png', MD = 'unit-ranges.md', RUN = 'npm run ranges';
@@ -85,12 +85,10 @@ export function odd(): string[] {
   const out: string[] = [], teams = SQUAD_KEYS.map(k => ({ T: TYPES[k], w: TYPES[k].heavy ?? TYPES[k].weapon })), guns = [...new Set<WeaponKey>(['smg', ...teams.map(t => t.w), ...teams.map(t => t.T.weapon)])], list = (a: string[]) => a.join(', ');
   const bullets = guns.filter(w => WEAP[w].fallMin !== undefined), step = bullets.filter(steps), never = bullets.filter(w => WEAP[w].fallFrom! >= WEAP[w].range);
   if (step.length) out.push(`**Bullet damage drops in one step, not gradually.** Full damage up to a line, and past it at once ${list([...new Set(step.map(w => pc(WEAP[w].fallMin!)))])}: ${list(step.map(w => `${low(w)} at ${m(WEAP[w].fallFrom!)}`))}. The config has the same distance for \`fallFrom\` and \`fallTo\`.`);
-  if (never.length) out.push(`**The computer’s men never reach that line.** They open fire only within range, and the line is further out (${list(never.map(w => `${low(w)} ${n1(WEAP[w].fallFrom! / WEAP[w].range)}×`))} the range). So falloff only counts for players, whose bullets fly up to 150 m whatever the weapon’s range.`);
+  if (never.length) out.push(`**The computer’s men never reach that line.** They open fire only within range, and the line is further out (${list(never.map(w => `${low(w)} ${n1(WEAP[w].fallFrom! / WEAP[w].range)}×`))} the range). So for those falloff only counts for players, whose bullets fly until they vanish.`);
   const blind = teams.filter(({ w }) => w !== 'mortar' && WEAP[w].range > sightOf(w));
   if (blind.length) out.push(`**Some shoot further than they see.** ${list(blind.map(({ T, w }) => `${T.name}: ${m(WEAP[w].range)} against ${m(sightOf(w))}`))}. A man looks for targets as far as his weapon reaches, while his sight only decides what his side knows. So they shoot at enemies that their own commander can’t see on the map, unless somebody else is closer.`);
-  const M = WEAP.mortar, eye = sightOf('mortar'); if (M.range > eye) out.push(`**A mortar team can’t use its range alone.** It reaches ${m(M.range)}, but only shells what its side can see, and its own men see ${m(eye)}. Beyond that somebody else has to look: a sniper sees ${m(sightOf('sniper'))}.`);
-  if (M.range > 55) out.push(`**A mortar team ordered to attack walks closer than it needs to.** It goes on to ${m(55 * 0.8)} before it stops, and it can’t fire while it walks, though it reaches ${m(M.range)}. At that distance its own men can see the target, but it stops there even if somebody else is already watching. The game works with a fixed 55 m here (\`updateSquad\` in \`sim/game.ts\`) instead of the range in the config.`);
-  const near = WEAP.hmg.range / Math.sqrt(3); out.push(`**A heavy MG lets go of pinned men beyond ${m(near)}.** To move on to those still coming, a crew multiplies the square of the distance to a pinned squad by three, and compares that with the square of its range (${m(WEAP.hmg.range)}). A pinned squad further than ${m(near)} then counts as out of range altogether, even if it is the only target, unless the crew was ordered to attack it. The squad gets up again once its suppression has sunk from at most ${n1(STUCK.most)} to ${n1(STUCK.at)}, ${n1((STUCK.most - STUCK.at) / PINNED.fade)} s later. Changing this would make heavy MGs much stronger, so it is left as it is.`);
+  const M = WEAP.mortar, eye = sightOf('mortar'); if (M.range > eye) out.push(`**A mortar team can’t use its range alone.** It reaches ${m(M.range)}, but only shells what its side can see, and its own men see ${m(eye)}. Beyond that somebody else has to look: a sniper sees ${m(sightOf('sniper'))}. Ordered to attack, it stops at ${m(M.range * 0.8)}, and only goes closer once nobody has seen the target for ${n1(MORTAR.quiet)} s.`);
   const lone = teams.filter(({ T, w }) => T.heavy && w !== 'mortar' && WEAP[w].range * 0.8 > WEAP[T.weapon].range); if (lone.length) out.push(`**Escorts that stay silent.** A squad ordered to attack stops at 80% of its main weapon’s range: ${list(lone.map(({ T, w }) => `${T.name} at ${m(WEAP[w].range * 0.8)}`))}. The rifles beside it only reach ${m(WEAP.rifle.range)}, so they take little or no part.`);
   const gap = WEAP.cannon.range - WEAP.bazooka.range; if (gap > 0) out.push(`**A tank fires first at a bazooka team.** It opens fire at ${m(WEAP.cannon.range)}, the bazooka at ${m(WEAP.bazooka.range)}: the team has to cross ${m(gap)} under fire, or wait round a corner.`);
   if (WEAP.jeepmg.range < WEAP.rifle.range) out.push(`**Riflemen outrange a jeep.** Its gun opens fire at ${m(WEAP.jeepmg.range)}, their rifles at ${m(WEAP.rifle.range)}.`);
@@ -98,9 +96,9 @@ export function odd(): string[] {
   return out;
 }
 export function md() {
-  const row = (name: string, who: string, w: WeaponKey) => { const d = WEAP[w]; return `| ${name} | ${who} | ${m(d.range)} | ${d.min ? m(d.min) : ''} | ${m(sightOf(w))} | ${d.fallMin === undefined ? '' : m(d.fallFrom!)} | ${d.fallMin === undefined ? '' : `${pc(d.fallMin)} from ${m(d.fallTo!)}`} | ${d.radius && d.dmg.explosion ? `${m(d.radius)}, ${pc(d.edge ?? 0)} at the edge` : ''} |`; }, rows: string[] = [];
+  const row = (name: string, who: string, w: WeaponKey) => { const d = WEAP[w]; return `| ${name} | ${who} | ${m(d.range)} | ${d.min ? m(d.min) : ''} | ${m(sightOf(w))} | ${d.fallMin === undefined ? '' : m(d.fallFrom!)} | ${d.fallMin === undefined ? '' : `${pc(d.fallMin)} from ${m(d.fallTo!)}`} | ${d.gone ? m(d.gone) : ''} | ${d.radius && d.dmg.explosion ? `${m(d.radius)}, ${pc(d.edge ?? 0)} at the edge` : ''} |`; }, rows: string[] = [];
   for (const u of units()) { rows.push(row(u.name, WEAP[u.w].name, u.w)); if (u.escort) rows.push(row('', `${WEAP[u.escort].name} (escort)`, u.escort)); }
-  const G = WEAP.grenade; rows.splice(1, 0, `|  | ${G.name}, thrown | ${m(throwRange())} |  | ${m(sightOf('grenade'))} |  |  | ${m(G.radius!)}, ${pc(G.edge ?? 0)} at the edge |`);
+  const G = WEAP.grenade; rows.splice(1, 0, `|  | ${G.name}, thrown | ${m(throwRange())} |  | ${m(sightOf('grenade'))} |  |  |  | ${m(G.radius!)}, ${pc(G.edge ?? 0)} at the edge |`);
   return `# How far every unit shoots and sees
 
 This page is written by \`${RUN}\` from the numbers in \`shared/config\`. Don’t edit it: change the config and run that again.
@@ -109,11 +107,11 @@ This page is written by \`${RUN}\` from the numbers in \`shared/config\`. Don’
 
 The same picture as a [PNG](${PNG}).
 
-| Unit | Weapon | Opens fire at | Not closer than | Sees | Full damage up to | Damage left | Blast |
-|---|---|---|---|---|---|---|---|
+| Unit | Weapon | Opens fire at | Not closer than | Sees | Full damage up to | Damage left | Vanishes after | Blast |
+|---|---|---|---|---|---|---|---|---|
 ${rows.join('\n')}
 
-- **Opens fire at** is for the computer’s men. A player can shoot at any distance; bullets fly up to 150 m. The officer’s number counts only while no player is moving him.
+- **Opens fire at** is for the computer’s men. A player can shoot at any distance, but a bullet **vanishes after** the metres in that column, whoever fired it: past that it hurts and suppresses nobody. Rockets and tank shells fly up to 150 m. The officer’s number counts only while no player is moving him.
 - **Sees** is how far a man uncovers the map for his commander. Hills, walls and tall grass shorten it. A player on the ground sees whatever isn’t hidden, up to 210 m.
 - An officer has ${n1(OFFICER.hp)} health; his grenades do ${n1(G.dmg.explosion)} damage in the middle of the blast.
 - The men on a **lookout tower** have the ranges of any sniper team. Standing ${n1(TOWER.height)} m up they also see and shoot over walls, and the computer’s shots from up there hit ${n1(TOWER.aim)} times as often.

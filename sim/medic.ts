@@ -1,5 +1,6 @@
 // The supply truck's medics: men in its circle slowly get better, once their whole squad is out of the fight. And officers, who do so anywhere.
-import { OFFICER, PINNED, SQUAD, SUPPLY } from '../shared/defs.ts';
+import { OFFICER, SQUAD, SUPPLY } from '../shared/defs.ts';
+import { suppressed } from './stance.ts';
 import type { Vec2 } from '../shared/world.ts';
 import type { Game, Soldier, Squad } from './game.ts';
 
@@ -7,7 +8,7 @@ import type { Game, Soldier, Squad } from './game.ts';
 export const fought = (s: Soldier) => Math.max(s.lastCombat, s.acted);
 
 /** nobody in it, the fallen included, has fought for so long, and it is not suppressed */
-const calm = (g: Game, q: Squad, secs: number) => q.supp <= PINNED.at && q.men.every(m => g.t - fought(m) > secs);
+const calm = (g: Game, q: Squad, secs: number) => !suppressed(q) && q.men.every(m => g.t - fought(m) > secs);
 
 /** One tick for an officer on foot, on his own or with a squad: the faster of HQ and his own rest counts. medics(), which comes later in the tick, adds what a truck does better */
 export function rest(g: Game, o: Soldier, dt: number) {

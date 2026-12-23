@@ -1,7 +1,7 @@
 // What a bullet does depends on how the man it hits stands, lies or runs, and on his cover, whoever fired it. Whether the computer hits is up to the shooter.
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { COMBAT, COVER, CROUCH, HQ_GUN, PINNED, PLAYER, PRONE, RECEIVED, STUCK, TYPES, WADE, WEAP, type SquadType, type Team } from '../shared/defs.ts';
+import { COMBAT, COVER, CROUCH, HQ_GUN, PINNED, PLAYER, PRONE, RECEIVED, TYPES, WADE, WEAP, type SquadType, type Team } from '../shared/defs.ts';
 import { BTN, eyeHeight } from '../shared/control.ts';
 import type { MapDef } from '../shared/map.ts';
 import { decodeSnapshot, encodeSnapshot } from '../shared/protocol.ts';
@@ -23,8 +23,8 @@ const one = (g: Game, team: Team, type: SquadType, x: number, z = 0) => { const 
 const lost = (s: Soldier) => s.maxhp - s.hp;
 /** the ways a target of the computer's can be, and the share that goes with each */
 const WAYS: [string, number, (m: Soldier) => void][] = [
-  ['standing still', R.still, () => {}], ['moving', R.moving, m => { m.moving = true; }], ['suppressed', R.prone, m => { m.sq!.supp = PINNED.at + 0.5; }], ['pinned', R.prone, m => { m.sq!.supp = STUCK.at + 0.5; }],
-  ['crawling', R.prone, m => { m.sq!.supp = PINNED.at + 0.5; m.moving = true; }], ['retreating', R.retreat, m => { m.sq!.order.k = 'retreat'; m.moving = true; }], ['retreating under fire', R.retreat, m => { m.sq!.order.k = 'retreat'; m.sq!.supp = 4; }],
+  ['standing still', R.still, () => {}], ['moving', R.moving, m => { m.moving = true; }], ['suppressed', R.prone, m => { m.sq!.supp = TYPES.rifle.nerve.suppressed + 0.5; }], ['pinned', R.prone, m => { m.sq!.supp = TYPES.rifle.nerve.pinned + 0.5; }],
+  ['crawling', R.prone, m => { m.sq!.supp = TYPES.rifle.nerve.suppressed + 0.5; m.moving = true; }], ['retreating', R.retreat, m => { m.sq!.order.k = 'retreat'; m.moving = true; }], ['retreating under fire', R.retreat, m => { m.sq!.order.k = 'retreat'; m.sq!.supp = 4; }],
 ];
 /** the kinds of cover, for a man at (0, 0) shot at from the west, and the share that goes with each */
 const COVERS: [string, number, MapDef, (g: Game) => void][] = [
@@ -41,7 +41,7 @@ const byPlayer = (g: Game, m: Soldier, x = -20, z = 0) => {
 };
 
 test('every state, every kind of cover: a hit does the same whoever fired it', () => {
-  applyTuning({ 'combat.vary': 0 });
+  applyTuning({ 'combat.vary': 0, 'weapons.rifle.fallFrom': 30 });
   for (const [cn, ck, map, more] of COVERS) for (const [n, k, set] of WAYS) {
     const make = () => { const g = field(map); more(g); g.step(DT); const z = cn === 'house' ? (sill => (sill.z0 + sill.z1) / 2)(g.world.houses[0].walls.find(o => o.low && o.x1 < -5)!) : 0 /* at a window */, m = one(g, 1, 'rifle', 0, z); set(m); return { g, m }; }, want = 40 * k * ck;
     { const { g, m } = make(); near(byComputer(g, m), want, `computer, ${n}, ${cn}:`); }
@@ -58,7 +58,7 @@ test('a suppressed man gets exactly what a player lying down gets, and nothing e
 test('a low wall covers only from its far side, and not against somebody high above', () => {
   const map: MapDef = { ...EMPTY, buildings: [[-1.2, 0, 1.2, 20, 1.15]] }, g = field(map), m = one(g, 1, 'rifle', 0);
   near(received(g, m, { x: -20, z: 0 }, 1.3), R.still * R.wall, 'in front'); near(received(g, m, { x: 20, z: 0 }, 1.3), R.still, 'from behind'); near(received(g, m, { x: 0, z: 25 }, 1.3), R.still, 'from the flank'); near(received(g, m, { x: -5, z: 0 }, 9), R.still, 'from above');
-  near(byPlayer(g, m, 20, 0), 40 * R.still, 'a flanking player');
+  applyTuning({ 'weapons.rifle.fallFrom': 30 }); near(byPlayer(g, m, 20, 0), 40 * R.still, 'a flanking player');
 });
 test('explosions and anti-armor hits do not ask how he stands', () => {
   for (const [n, , set] of WAYS) {

@@ -39,7 +39,7 @@ test('nobody gets better while one of the squad has just fired, been hit or fall
 test('one shot dead, and his replacement from the truck does not hide it', () => {
   const { g } = field(), q = squad(g, 0, 'rifle', 10), m = q.men[1]; g.damage(q.men[0], 999, null); assert.equal(aliveMen(q).length, 4); g.supply.manT = SUPPLY.every - 1; go(g, 2); assert.equal(aliveMen(q).length, 5, 'the new man is here'); go(g, SUPPLY.quiet - 2.3); assert.equal(m.hp, 20); go(g, 1.3); near(m.hp, 25);
 });
-test('not while suppressed', () => { const { g } = field(), q = squad(g, 0, 'rifle', 10); q.supp = PINNED.at + 1; go(g, 1 / PINNED.fade - 0.1); assert.ok(hurt(q)); go(g, 1.1); near(q.men[0].hp, 25); });
+test('not while suppressed', () => { const { g } = field(), q = squad(g, 0, 'rifle', 10); const at = TYPES.rifle.nerve.suppressed; q.supp = at + 1; go(g, Math.log((at + 1) / (at * PINNED.hold)) / PINNED.fade - 0.1); assert.ok(hurt(q)); go(g, 1.1); near(q.men[0].hp, 25); });
 test('a mortar crew that is shelling is in the fight, but its shells give it away no more than before', () => {
   const { g } = field(), q = squad(g, 0, 'mortar', 10), e = squad(g, 1, 'rifle', 50, 0, 1e6); for (const m of e.men) m.rel = 1e9; g.reveal[0] = true; let shells = 0; for (let i = 0; i < 40 * 30; i++) { g.step(DT); shells += g.events.filter(x => x.e === 'shell').length; g.events = []; if (shells) break; } assert.equal(shells, 1);
   const was = hp(q); go(g, 3); assert.deepEqual(hp(q), was); assert.equal(q.men[0].lastCombat, -99);

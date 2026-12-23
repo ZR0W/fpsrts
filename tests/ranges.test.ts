@@ -19,8 +19,8 @@ test('the range report reads the config afresh', () => {
 });
 test('every unit is in the picture and the table, and an oddity goes once its number is put right', () => {
   const s = svg(), t = md(); for (const name of ['Officer', 'Lookout tower', ...SQUAD_KEYS.map(k => TYPES[k].name)]) { assert.ok(s.includes(`>${name}<`), name); assert.ok(t.includes(`| ${name} |`), name); } assert.equal(units().length, SQUAD_KEYS.length + 2);
-  const has = (re: RegExp) => odd().some(o => re.test(o)); assert.ok(has(/one step/) && has(/further than they see/) && has(/beyond 27\.7 m/));
-  applyTuning(Object.fromEntries(Object.entries(WEAP).filter(([, w]) => w.fallMin !== undefined).map(([k, w]) => [`weapons.${k}.fallTo`, w.fallTo! + 10]))); assert.ok(!has(/one step/)); applyTuning({ 'sight.man': 60, 'sight.sniper': 80 }); assert.ok(!has(/further than they see/));
+  const has = (re: RegExp) => odd().some(o => re.test(o)); assert.ok(!has(/one step/) && !has(/never reach that line/) && has(/further than they see/));
+  applyTuning(Object.fromEntries(Object.entries(WEAP).filter(([, w]) => w.fallMin !== undefined).flatMap(([k, w]) => [[`weapons.${k}.fallFrom`, w.range + 5], [`weapons.${k}.fallTo`, w.range + 5]]))); assert.ok(has(/one step/) && has(/never reach that line/)); applyTuning({ 'sight.man': 60, 'sight.sniper': 80 }); assert.ok(!has(/further than they see/));
 });
 test('labels in the picture keep clear of each other', () => {
   const at = place([20, 28.6, 32, 45, 45, 48].map(r => ({ r, k: 'fire', say: 'opens fire at this' }))).map(l => l.at).sort((a, b) => a - b); for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 3.4, at.join(' '));

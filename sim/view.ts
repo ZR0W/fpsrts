@@ -1,9 +1,9 @@
 // What one player is allowed to know. Anything left out here never leaves the server, so a modified client can't show it:
 // a commander gets their own side plus enemies in sight; an officer only gets what isn't hidden behind buildings.
-import { CROUCH, PINNED, SQUAD, REPAIR, TYPES, WEAP } from '../shared/defs.ts';
+import { CROUCH, SQUAD, REPAIR, TYPES, WEAP } from '../shared/defs.ts';
 import type { PingKind } from '../shared/defs.ts';
 import type { Ent, GameEvent, SelfInfo, SlowInfo, SnapHead, Snapshot, SquadInfo } from '../shared/protocol.ts';
-import { heightOf, lowBody } from './stance.ts';
+import { heightOf, lowBody, stuck, suppressed } from './stance.ts';
 import { soldiersOf } from './lead.ts';
 import { satchelsFor } from './satchel.ts';
 import { aliveMen, type Game, type Order, type Player, type Soldier, type Squad } from './game.ts';
@@ -39,7 +39,7 @@ function pack(g: Game, s: Soldier): Ent {
   return {
     id: s.id, sq: s.sq?.id ?? 0, x: s.x, z: s.z, yaw: s.yaw, tyaw: s.vehicle ? s.tyaw : s.w === 'hmg' ? (s.ctl ? s.ctl.c.setDir : s.sq?.arc ?? s.yaw) : 0, hp: s.hp / s.maxhp, color: s.ctl ? s.ctl.color : s.color, w: s.w, team: s.team,
     alive: s.alive, moving: s.moving, officer: s.officer, up: !!setup && (s.ctl ? s.ctl.c.set >= 1 : !!s.sq && s.sq.setupT >= setup), player: !!s.ctl,
-    supp: !!s.sq && s.sq.supp > PINNED.at && s.sq.order.k !== 'retreat', pin: g.stuck(s.sq), crouch: low === 1, prone: low === 2,
+    supp: suppressed(s.sq) && s.sq!.order.k !== 'retreat', pin: stuck(s.sq), crouch: low === 1, prone: low === 2,
   };
 }
 function hears(g: Game, p: Player, e: GameEvent, view: SnapHead['view'], known: Set<number>) {
@@ -61,7 +61,7 @@ const cov = (g: Game, vehicle: boolean, x: number, z: number, t: Squad['team']) 
 function self(g: Game, p: Player): SelfInfo {
   const s = p.ent!, sq = s.sq, near = g.nearSquadMan(p);
   return {
-    ent: p.dead ? 0 : s.id, hp: p.dead ? 0 : s.hp / s.maxhp, dead: p.dead, wait: p.respawn, ep: p.epoch, seq: p.lastSeq, c: p.c, supp: !!sq && sq.supp > PINNED.at, pin: g.stuck(sq),
+    ent: p.dead ? 0 : s.id, hp: p.dead ? 0 : s.hp / s.maxhp, dead: p.dead, wait: p.respawn, ep: p.epoch, seq: p.lastSeq, c: p.c, supp: suppressed(sq), pin: stuck(sq),
     cov: cov(g, s.vehicle, s.x, s.z, s.team), fast: s.fast, heal: s.rest > 0 || (sq ? sq.men.some(m => m.mended) : s.mended), hq: g.world.inHQ(s.x, s.z, p.team), rep: s.vehicle && s.hp < s.maxhp && g.t - s.lastCombat > REPAIR.after,
     sq: sq && !p.dead ? { type: sq.type, n: soldiersOf(sq).length, lead: sq.leader === p, pace: sq.mods.pace, state: g.squadState(sq), hp: sq.men.filter(m => !m.officer).map(m => Math.round(m.hp / m.maxhp * 100) / 100) } : null, near: near ? near.sq!.type : null,
   };
@@ -74,7 +74,7 @@ function squadInfo(g: Game, q: Squad, known: Set<number>): SquadInfo {
   const v = T.vehicle ? men[0] : null;
   return {
     id: q.id, type: q.type, n: own.length, off: men.length - own.length, hp: own.reduce((a, m) => a + m.hp / m.maxhp, 0) / T.men, x: r1(q.px), z: r1(q.pz), o: o.k, path,
-    q: q.queue.flatMap(n => (n.k === 'attack' ? aim(n) : [r1(n.x), r1(n.z)])), nq: q.queue.length, supp: q.supp > PINNED.at && q.order.k !== 'retreat', pin: g.stuck(q), setup: !!T.heavy && q.setupT >= (WEAP[T.heavy].setup ?? 0), moving: q.moving,
+    q: q.queue.flatMap(n => (n.k === 'attack' ? aim(n) : [r1(n.x), r1(n.z)])), nq: q.queue.length, supp: suppressed(q) && q.order.k !== 'retreat', pin: stuck(q), setup: !!T.heavy && q.setupT >= (WEAP[T.heavy].setup ?? 0), moving: q.moving,
     cov: cov(g, !!v, q.px, q.pz, q.team), fill: q.refill && !!men.length ? Math.min(1, q.fillT / SQUAD.reinforceTime) : -1, fast: men.some(m => m.fast), heal: men.some(m => m.mended), rep: !!v && v.hp < v.maxhp && g.t - v.lastCombat > REPAIR.after, lead: q.leader?.id ?? -1, hq: g.world.inHQ(q.px, q.pz, q.team),
   };
 }
