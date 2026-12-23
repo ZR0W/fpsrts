@@ -48,7 +48,7 @@ export class Scenery {
   /** darkness over everything the commander's side cannot see; also drawn on the minimap */ readonly fog: HTMLCanvasElement; private fogTex: THREE.CanvasTexture; private fogMesh: THREE.Mesh; fogOn = false;
   private terrTex: THREE.CanvasTexture; private terr: THREE.Mesh; private sectorOf: Int8Array; private owners = '';
   private clock = { value: 0 }; private cloth: { g: THREE.BufferGeometry; base: Float32Array; w: number }[] = [];
-  private flags: THREE.MeshLambertMaterial[] = []; private clouds: THREE.Sprite[] = []; private scene: THREE.Scene; private world: World; private parts: Parts[] = []; private roofs: THREE.InstancedMesh | null = null; private roofAt = new Float32Array(0); private roofUp: boolean[] = []; private roofless = ''; private contour: HTMLCanvasElement;
+  private flags: THREE.MeshLambertMaterial[] = []; private scene: THREE.Scene; private world: World; private parts: Parts[] = []; private roofs: THREE.InstancedMesh | null = null; private roofAt = new Float32Array(0); private roofUp: boolean[] = []; private roofless = ''; private contour: HTMLCanvasElement;
   /** each bridge twice: whole, and what is left of it */ private spans: { ob: Obstacle; up: THREE.Group; down: THREE.Group }[] = []; private strong: SetPieces; private field = false;
   private rnd = mulberry(1337); private detail = { value: new THREE.DataTexture(new Uint8Array([128, 128, 128, 128]), 1, 1) };
 
@@ -392,9 +392,6 @@ export class Scenery {
   private sky() {
     const r = (a: number, b: number) => this.r(a, b), hill = lambert(0x7a7260, { flatShading: true }), B = new Batch();
     for (let i = 0; i < 22; i++) { const a = i / 22 * TAU + r(0, 0.2), d = r(95, 140); B.add(new THREE.SphereGeometry(1, 10, 6), hill, [Math.cos(a) * (this.world.hx + d), -4, Math.sin(a) * (this.world.hz + d)], [0, 0, 0], [r(40, 70), r(14, 30), r(30, 50)]); } B.build(this.scene);
-    const [c, g] = canvas(256, 128); for (let i = 0; i < 14; i++) { const x = r(50, 206), y = r(45, 85), q = r(22, 48), gr = g.createRadialGradient(x, y, 0, x, y, q); gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 256, 128); }
-    const map = canvasTexture(c);
-    for (let i = 0; i < 16; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: 0xd2c8b6, transparent: true, opacity: r(0.35, 0.6), depthWrite: false, fog: false })); s.position.set(r(-320, 320), r(80, 130), r(-280, 280)); s.scale.set(r(60, 110), r(25, 40), 1); this.scene.add(s); this.clouds.push(s); }
   }
 
   /** `men`: from above, the roof comes off a house with somebody inside */
@@ -403,7 +400,6 @@ export class Scenery {
     const inside = new Set<House | null>(); if (!field) for (const m of men) if (m.alive) inside.add(this.world.houseAt(m.x, m.z)); const open = this.world.houses.map((h, i) => +(!this.roofUp[i] || inside.has(h))).join(''); if (this.roofs && open !== this.roofless) { this.roofless = open; const a = this.roofs.instanceMatrix.array as Float32Array; a.set(this.roofAt); for (let i = 0; i < open.length; i++) if (open[i] === '1') a.fill(0, i * 16, i * 16 + 15); this.roofs.instanceMatrix.needsUpdate = true; }
     if (this.forest.length && (this.bareT -= dt) <= 0) { this.bareT = 0.25; this.clearing(field ? [] : men); }
     this.terr.visible = !field; this.fogMesh.visible = !field && this.fogOn; this.clock.value += dt; const t = this.clock.value;
-    for (const c of this.clouds) { c.visible = field; c.position.x += dt * 2.5; if (c.position.x > 340) c.position.x = -340; }
     this.cloth.forEach(({ g, base, w }, k) => {
       const a = g.attributes.position.array as Float32Array;
       for (let i = 0; i < a.length; i += 3) { const u = base[i] / w; a[i + 2] = Math.sin(base[i] * 2.6 - t * 5.5 + k) * 0.2 * u + Math.sin(base[i] * 5 - t * 9 + base[i + 1] * 2) * 0.05 * u; a[i + 1] = base[i + 1] - u * u * 0.12; }

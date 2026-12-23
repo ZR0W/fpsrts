@@ -54,6 +54,8 @@ On generated maps the Allies get a supply truck to make up for them.
 
 **Aiming arc** (officer): with a grenade, a smoke canister or the mortar in hand, an arc shows how it will fly, and an arrowhead where it comes down. Behind a wall or a hill it shows faintly. A throw that hits a wall drops to its foot.
 
+**Birds.** Now and then a flock flies over the map. They do nothing, but anyone's bullet, rocket or tank shell turns one into a cloud of feathers. It gives nothing and tells the enemy no more than any other shot.
+
 **Crouching** (officer, C): press once to get down, again or sprint to get up. You walk at half speed, and right behind a low wall or a row of sandbags nobody on the far side can hit you: not a player, and the computer neither sees nor shoots you. Grenades, rockets and tank shells that burst on the far side do not reach you either, until the wall is gone. Shots from behind, from the side, from high ground and from a tower still do, and so do mortars and airstrikes. In the open you receive 45% of a bullet's damage instead of 60%. Your eyes are below the top of the wall too, so stand up to shoot over it. A set-up HMG, mortar or bazooka keeps its own height, and nobody can duck in water.
 
 **Lying down** (officer, Z): press once to lie down, again to get up; C takes you to a crouch, and Space or sprinting gets you up as well. Lying down takes 0.8 seconds and getting up 1 second, and you can't fire meanwhile. You crawl at a quarter of walking speed, bullets fly over you more easily, and you can fire and throw. A set-up HMG, mortar or bazooka can't be used lying down, and nobody can lie down in water. When your squad is pinned you are thrown to the ground.
