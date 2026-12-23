@@ -21,7 +21,7 @@ export class Net {
       this.h.status('connecting'); setTimeout(() => this.open(), Math.min(4000, 400 * 1.6 ** this.tries++));
     };
   }
-  private resume(token: string, takeover: boolean) { this.quiet = true; this.send({ t: 'hello', v: PROTOCOL, name: '', host: '', token, takeover }); }
+  private resume(token: string, takeover: boolean) { this.quiet = true; this.send({ t: 'hello', v: PROTOCOL, name: '', token, takeover }); }
   private receive(m: ServerMsg) {
     if (m.t === 'pong') { this.ping = performance.now() - m.n; return; }
     if (m.t === 'welcome') { this.token = m.token; this.quiet = false; write(() => sessionStorage, m.token); write(() => localStorage, m.token); this.h.status('online'); }
@@ -31,7 +31,7 @@ export class Net {
     }
     this.h.message(m);
   }
-  join(name: string, host: string) { this.quiet = false; this.send({ t: 'hello', v: PROTOCOL, name, host, token: '', takeover: false }); }
+  join(name: string) { this.quiet = false; this.send({ t: 'hello', v: PROTOCOL, name, token: '', takeover: false }); }
   private forget() { this.token = ''; write(() => sessionStorage, ''); write(() => localStorage, ''); }
   leave() { this.send({ t: 'leave' }); this.forget(); }
   send(m: ClientMsg | { t: 'in'; rt: number; c: number[][] }) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(m)); }

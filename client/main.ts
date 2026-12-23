@@ -17,9 +17,6 @@ const began = performance.now(); let world: World | null = null, mapKey = '', wo
 const CHEATS: [DebugKey, string][] = [['reveal', 'Fog of war on / off'], ['ally', `+${CHEAT_MP} manpower: my side`], ['foe', `+${CHEAT_MP} manpower: enemy`]];
 const TUNE = 'Edit unit stats…';
 let stage: Stage | null = null, match: Match | null = null, room: RoomState | null = null, loading = false, online = false, countTimer = 0;
-// the host link carries its key after the '#', which browsers never send over the network
-const hash = new URLSearchParams(location.hash.slice(1)), hostKey = hash.get('host') ?? '';
-if (location.hash) history.replaceState(null, '', location.pathname);
 const SCREENS = ['connecting', 'join', 'lobby', 'loading', 'results', 'ended'];
 const screen = (id: string | null) => SCREENS.forEach(s => show(s, s === id));
 
@@ -85,7 +82,7 @@ $('cheatrow').replaceChildren(...CHEATS.map(([k, n]) => el('button', { data: { d
 const bind = (id: string, get: () => number, set: (v: number) => void) => { const i = $<HTMLInputElement>(id); i.value = String(get()); i.addEventListener('input', () => { set(Number(i.value)); savePrefs(); }); };
 bind('sens', () => prefs.sens, v => { prefs.sens = v; }); bind('vol', () => prefs.volume, v => { prefs.volume = v; }); const low = $<HTMLInputElement>('low'); low.checked = prefs.low; low.addEventListener('change', () => { prefs.low = low.checked; savePrefs(); stage?.setQuality(prefs.low); });
 $('debug').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.d) { b.blur(); net.send({ t: 'debug', k: b.dataset.d as DebugKey }); } });
-$('joinform').addEventListener('submit', e => { e.preventDefault(); const name = $<HTMLInputElement>('name').value.trim(); if (!name) { text('joinerr', 'Enter a name.'); return; } prefs.name = name; savePrefs(); text('joinerr', ''); net.join(name, hostKey); });
+$('joinform').addEventListener('submit', e => { e.preventDefault(); const name = $<HTMLInputElement>('name').value.trim(); if (!name) { text('joinerr', 'Enter a name.'); return; } prefs.name = name; savePrefs(); text('joinerr', ''); net.join(name); });
 const bar = $('chatbar').querySelector('input')!, shut = () => { bar.value = ''; bar.blur(); show('chatbar', false); };
 bar.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { const t = bar.value.trim(); if (t) net.send({ t: 'chat', text: t }); shut(); } else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); shut(); } }); bar.addEventListener('blur', () => show('chatbar', false));
 $('again').addEventListener('click', () => location.reload()); addEventListener('pointerdown', audioInit); addEventListener('contextmenu', e => { if (match) e.preventDefault(); });

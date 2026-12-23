@@ -32,7 +32,7 @@ class Bot {
   ws: WebSocket; room: RoomState | null = null; token = ''; snap: Snapshot | null = null; snaps = 0; log: ServerMsg[] = []; closed = 0; seq = 1; bytes = 0; private wake: (() => void)[] = [];
   constructor(h: H, hello: object | null, origin = `http://127.0.0.1:${h.port}`) {
     this.ws = new WebSocket(`ws://127.0.0.1:${h.port}/ws`, { origin }); this.ws.binaryType = 'arraybuffer';
-    this.ws.on('open', () => { if (hello) this.send({ t: 'hello', v: PROTOCOL, name: 'Bot', host: '', token: '', takeover: true, ...hello }); this.ping(); });
+    this.ws.on('open', () => { if (hello) this.send({ t: 'hello', v: PROTOCOL, name: 'Bot', token: '', takeover: true, ...hello }); this.ping(); });
     this.ws.on('message', (d, bin) => {
       if (bin) { this.snap = decodeSnapshot(d as ArrayBuffer); this.snaps++; this.bytes += (d as ArrayBuffer).byteLength; }
       else { const m = JSON.parse(d.toString()) as ServerMsg; this.log.push(m); if (m.t === 'room') { if (m.phase === 'loading' && this.room?.phase !== 'loading') this.send({ t: 'loaded' }); this.room = m; } if (m.t === 'welcome') this.token = m.token; }
@@ -49,7 +49,7 @@ class Bot {
   get me() { return this.room!.players.find(p => p.id === this.room!.you)!; }
   denied() { return this.until(() => this.log.find(m => m.t === 'denied'), 'denial') as Promise<Extract<ServerMsg, { t: 'denied' }>>; }
 }
-const join2 = async (h: H) => { const a = new Bot(h, { name: 'Ann', host: h.room.hostKey }); await a.until(() => a.room, 'room'); const b = new Bot(h, { name: 'Ben' }); await b.until(() => b.room, 'room'); return [a, b] as const; };
+const join2 = async (h: H) => { const a = new Bot(h, { name: 'Ann' }); await a.until(() => a.room, 'room'); const b = new Bot(h, { name: 'Ben' }); await b.until(() => b.room, 'room'); return [a, b] as const; };
 const startMatch = async (a: Bot, ...rest: Bot[]) => { for (const b of rest) b.send({ t: 'set', ready: true }); await a.until(() => a.room!.players.every(p => p.host || p.ready), 'ready'); a.send({ t: 'start', sandbox: false }); for (const b of [a, ...rest]) await b.until(() => b.snap, 'snapshot'); };
 const http = (port: number, path: string, headers = {}) => new Promise<{ status: number; body: string; csp: string }>((ok, no) => get({ host: '127.0.0.1', port, path, headers }, r => { let body = ''; r.on('data', d => (body += d)); r.on('end', () => ok({ status: r.statusCode!, body, csp: String(r.headers['content-security-policy']) })); }).on('error', no));
 
@@ -71,10 +71,32 @@ test('devices outside the subnet are cut off', async () => {
   await assert.rejects(new Promise((ok, no) => get({ host: '127.0.0.1', port: web.port, path: '/', localAddress: '127.0.0.2' }, ok).on('error', no)));
 });
 test('other websites cannot open a game connection', async () => { const h = await host(); const b = new Bot(h, {}, 'http://evil.example'); await b.until(() => b.closed, 'refusal'); assert.equal(b.room, null); await h.close(); });
-test('joining needs only a name; a locked room refuses; an old host link gives no control', async () => {
-  const h = await host(), a = new Bot(h, { name: 'Ann', host: h.room.hostKey }); await a.until(() => a.room, 'room'); assert.ok(a.me.host); const n = new Bot(h, { name: '' }); await n.denied(); const b = new Bot(h, { name: 'Ben' }); await b.until(() => b.room, 'joined'); assert.ok(!b.me.host);
-  const old = new Bot(h, { name: 'Old', host: 'f'.repeat(32) }); await old.until(() => old.log.some(m => m.t === 'note'), 'note'); assert.ok(!old.me.host); assert.ok(a.me.host);
+test('joining needs only a name; a locked room refuses', async () => {
+  const h = await host(), a = new Bot(h, { name: 'Ann' }); await a.until(() => a.room, 'room'); const n = new Bot(h, { name: '' }); await n.denied(); const b = new Bot(h, { name: 'Ben' }); await b.until(() => b.room, 'joined');
   a.send({ t: 'cfg', locked: true }); await a.until(() => a.room!.locked, 'lock'); const c = new Bot(h, { name: 'Cat' }); assert.match((await c.denied()).why, /locked/); await h.close();
+});
+test('whoever joins first is the host, and stays it through a refresh', async () => {
+  const h = await host(), [a, b] = await join2(h); assert.ok(a.me.host); assert.ok(!b.me.host); a.ws.terminate(); await b.until(() => !b.room!.players[0].connected, 'drop'); assert.ok(b.room!.players[0].host, 'the place is held, and the role with it');
+  const back = new Bot(h, { token: a.token }); await back.until(() => back.room, 'back'); assert.ok(back.me.host); assert.ok(!b.me.host); await h.close();
+});
+test('the host can hand the role to somebody else, and only the host can', async () => {
+  const h = await host(), [a, b] = await join2(h), c = new Bot(h, { name: 'Cat' }); await c.until(() => c.room, 'room'); const hosts = (x: Bot) => x.room!.players.filter(p => p.host).map(p => p.name), told = (x: Bot, r: RegExp) => x.log.some(m => m.t === 'note' && r.test(m.text));
+  b.send({ t: 'host', id: b.me.id }); await b.until(() => told(b, /Only the host/), 'refusal'); assert.deepEqual(hosts(b), ['Ann']);
+  a.send({ t: 'host', id: 999 }); a.send({ t: 'host', id: b.me.id }); await a.until(() => hosts(a)[0] === 'Ben', 'hand-over'); await c.until(() => told(c, /Ben is now the host/), 'the announcement'); assert.deepEqual(hosts(c), ['Ben']);
+  a.send({ t: 'cfg', tickets: 150 }); await a.until(() => told(a, /Only the host/), 'the old host has no say'); b.send({ t: 'cfg', tickets: 500 }); await c.until(() => c.room!.tickets === 500, 'the new host has');
+  c.ws.terminate(); await b.until(() => !b.room!.players[2].connected, 'drop'); b.send({ t: 'host', id: b.room!.players[2].id }); await b.until(() => told(b, /not connected/), 'nobody absent'); assert.deepEqual(hosts(b), ['Ben']); await h.close();
+});
+test('when the host leaves, whoever has been here longest and is connected takes over', async () => {
+  const h = await host(), [a, b] = await join2(h), c = new Bot(h, { name: 'Cat' }); await c.until(() => c.room, 'room'); b.ws.terminate(); await c.until(() => !c.room!.players[1].connected, 'drop');
+  a.send({ t: 'leave' }); await c.until(() => c.me.host, 'the next host'); assert.equal(c.room!.players.filter(p => p.host).length, 1); const back = new Bot(h, { token: b.token }); await back.until(() => back.room, 'back'); assert.ok(!back.me.host); await h.close();
+});
+test('if the host leaves at the results, the next one can take everyone back to the lobby', async () => {
+  const h = await host(), [a, b] = await join2(h); await startMatch(a, b); a.send({ t: 'end' }); await b.until(() => b.room!.phase === 'results', 'results'); a.send({ t: 'leave' }); await b.until(() => b.me.host, 'the next host');
+  b.send({ t: 'lobby' }); await b.until(() => b.room!.phase === 'lobby', 'lobby'); await h.close();
+});
+test('an empty room opens again, and the next to join is the host', async () => {
+  const h = await host(), a = new Bot(h, { name: 'Ann' }); await a.until(() => a.room, 'room'); a.send({ t: 'cfg', locked: true }); await a.until(() => a.room!.locked, 'lock'); a.send({ t: 'leave' }); await a.until(() => a.closed, 'left');
+  const b = new Bot(h, { name: 'Ben' }); await b.until(() => b.room, 'joined'); assert.ok(b.me.host); assert.ok(!b.room!.locked); await h.close();
 });
 test('lobby: one commander a side, unique names and colors, host-only controls', async () => {
   const h = await host(), [a, b] = await join2(h); assert.equal(a.me.role, 'commander'); assert.ok(a.me.host); assert.equal(b.me.role, 'officer'); assert.notEqual(a.me.color, b.me.color);
@@ -113,7 +135,7 @@ test('refreshing mid-match gets your place back; the squad carries on; a second 
   const d = new Bot(h, { token, takeover: false }); await d.denied(); const e = new Bot(h, { token }); await c.until(() => c.closed, 'replaced'); assert.equal(c.closed, CLOSE.REPLACED); await e.until(() => e.snap, 'takeover'); await h.close();
 });
 test('the match waits for a dropped host, then carries on without them', async () => {
-  const h = await host({ holdMs: 600 }), [a, b] = await join2(h); await startMatch(a, b); a.ws.terminate(); await b.until(() => b.room!.paused === 'hostgone', 'pause'); const t = h.room.game!.t; await b.until(() => b.room!.players.length === 1 && !b.room!.paused, 'resume');
+  const h = await host({ holdMs: 600 }), [a, b] = await join2(h); await startMatch(a, b); a.ws.terminate(); await b.until(() => b.room!.paused === 'hostgone', 'pause'); const t = h.room.game!.t; await b.until(() => b.room!.players.length === 1 && !b.room!.paused, 'resume'); assert.ok(b.me.host, 'somebody can still pause or end it');
   assert.ok(t > 0 && h.room.game); assert.ok(h.room.game!.teams[0].ai, 'the computer commands now'); const T = h.room.game!.t; await b.until(() => h.room.game!.t > T, 'running'); await h.close();
 });
 test('a dropped commander is covered by the computer until they return', async () => {
@@ -132,7 +154,7 @@ test('rubbish and floods are survived', async () => {
   for (let i = 0; i < 1000; i++) flood.send({ t: 'ping', n: i }); await flood.until(() => flood.closed, 'flood'); assert.equal(flood.closed, CLOSE.BAD); const n = a.snaps; await a.until(() => a.snaps > n + 5, 'others unaffected'); await h.close();
 });
 test('eight players at once stay on schedule', async t => {
-  const h = await host(); const a = new Bot(h, { name: 'Host', host: h.room.hostKey }); await a.until(() => a.room, 'room'); const rest = Array.from({ length: 7 }, () => new Bot(h, {})); for (const b of rest) await b.until(() => b.room, 'room'); await startMatch(a, ...rest);
+  const h = await host(); const a = new Bot(h, { name: 'Host' }); await a.until(() => a.room, 'room'); const rest = Array.from({ length: 7 }, () => new Bot(h, {})); for (const b of rest) await b.until(() => b.room, 'room'); await startMatch(a, ...rest);
   const g = h.room.game!; for (const T of [0, 1] as const) for (let i = 0; i < 7; i++) g.spawnSquad(T, 'rifle', T ? 18 : -18, i * 8 - 24);
   const go = setInterval(() => { for (const b of rest) b.send({ t: 'in', rt: b.snap!.head.T, c: [0, 1].map(() => [b.seq++, BTN.FWD, b.seq / 50, 0]) }); }, 33), t0 = performance.now(), g0 = g.t, s0 = rest[0].snaps, b0 = rest[0].bytes; await rest[0].until(() => rest[0].snaps >= s0 + 80, '80 snapshots'); clearInterval(go);
   const real = (performance.now() - t0) / 1000, rate = 80 / real; t.diagnostic(`${rate.toFixed(1)} snapshots/s, ${((rest[0].bytes - b0) / real / 1024).toFixed(0)} KB/s per player, game clock ran at ${((g.t - g0) / real * 100).toFixed(0)} %`); assert.ok(rate > 17 && rate < 22, `rate ${rate}`); assert.ok(Math.abs((g.t - g0) / real - 1) < 0.05); await h.close();
