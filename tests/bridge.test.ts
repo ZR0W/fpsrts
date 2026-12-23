@@ -7,6 +7,7 @@ import { BRIDGE, hurt, SATCHEL, total, TYPES, WEAP, type Damage, type SquadType 
 import type { MapDef } from '../shared/map.ts';
 import { generate, goodSeed } from '../shared/mapgen.ts';
 import { applyTuning } from '../shared/tuning.ts';
+import { TWO_BRIDGES } from '../shared/two-bridges.ts';
 import { World, type Bridge } from '../shared/world.ts';
 import { Game, type Soldier } from '../sim/game.ts';
 import { viewFor } from '../sim/view.ts';
@@ -16,7 +17,7 @@ afterEach(() => applyTuning({}));
 /** a river from north to south, a bridge over it at z = 0 and one on the slant further south */
 const RIVER: MapDef = { ...SMALL, buildings: [], grass: [], hedges: [], roads: [], hills: [[0, 60, 10, 10, 1]], rivers: [{ line: [[0, -70], [0, 70]], half: 8 }], bridges: [[-13, 0, 13, 0, 4], [-13, 34, 13, 46, 4]] };
 let river = generate(goodSeed(1)); for (let s = 2; !river.bridges?.length; s++) river = generate(goodSeed(s));
-const MAPS: [string, MapDef][] = [['small', RIVER], ["Berta's Log", BERTAS_LOG], ['generated', river]];
+const MAPS: [string, MapDef][] = [['small', RIVER], ["Berta's Log", BERTAS_LOG], ['Two Bridges', TWO_BRIDGES], ['generated', river]];
 const field = (map = RIVER) => {
   const g = new Game(new World(map), { seed: 3, difficulty: 'normal', tickets: 500, sandbox: false }, [{ id: 1, name: 'A', team: 0, role: 'officer', color: 1 }, { id: 2, name: 'B', team: 1, role: 'commander', color: 2 }]);
   g.freezeAI = true; for (const s of [...g.soldiers]) if (s.sq && !s.sq.fixed) g.kill(s); g.events = []; return g;
