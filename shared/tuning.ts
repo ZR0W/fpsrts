@@ -19,7 +19,8 @@ const kinds = (at: string, spec: (name: string) => Spec) => Object.fromEntries((
 const TAKES = kinds('takes', n => share(`${n} damage taken (×)`)), HURTS = kinds('dmg', n => [`${n} damage`, 0, 5000]);
 const UNIT: Record<string, Spec> = {
   cost: ['Cost (manpower)', 0, 1500, true], build: ['Build time (s)', 0.5, 120], men: ['Men', 1, 10, true], hp: ['Health (each)', 1, 10000], speed: ['Speed (m/s)', 0.5, 20],
-  ...TAKES,
+  ...TAKES, hit: ['How often the computer’s shots hit it (×)', 0, 5], taken: ['Damage received, of every kind (×)', 0, 5],
+  'nerve.suppressed': ['Suppressed above', 0.1, 40], 'nerve.pinned': ['Pinned above', 0.1, 40], 'nerve.resist': ['Resistance to suppression: divides what comes in', 0.05, 20],
   'drive.max': ['Player: top speed (m/s)', 0.5, 30], 'drive.rev': ['Player: reverse speed (m/s)', 0.5, 20], 'drive.acc': ['Player: acceleration', 0.5, 30], 'drive.turn': ['Player: turning (rad/s)', 0.1, 6], 'drive.aiTurn': ['Computer: turning (rad/s)', 0.1, 6],
   'drive.hitR': ['Hitbox: radius (m)', 0.2, 4], 'drive.h': ['Hitbox: height (m)', 0.5, 6],
 };
@@ -27,7 +28,7 @@ const WEAPON: Record<string, Spec> = {
   ...HURTS, range: ['Range the computer opens fire at (m)', 1, 200], min: ['Minimum range (m)', 0, 100], acc: ['Computer: chance to hit up close', 0, 0.95], accFar: ['Computer: share of that left at full range', 0, 1],
   miss: ['Computer: scatter (m)', 0, 30], missPer: ['Computer: extra scatter per metre', 0, 1], fallFrom: ['Full damage up to (m)', 0, 500], fallTo: ['Damage stops dropping at (m)', 0, 500], fallMin: ['Share of damage left there', 0, 1],
   radius: ['Explosion: radius (m)', 0, 30], edge: ['Explosion: share of damage at the edge', 0, 1], reach: ['Bullet and anti-armor damage: reaches vehicles within (m)', 0, 30], rof: ['Shots a second', 0.05, 20], crewGap: ['Computer: seconds between shots', 0.2, 60], mag: ['Shots before reloading', 1, 500, true], reload: ['Reload time (s)', 0.1, 30],
-  supp: ['Suppression from each shot', 0, 5], setup: ['Set-up time (s)', 0.1, 20], speed: ['Flight speed (m/s)', 5, 200], spread: ['Player: spread (rad)', 0, 0.3], adsSpread: ['Player: share of spread when aiming', 0, 1], kick: ['Player: recoil (rad)', 0, 0.3], 'scope.0': ['Lowest zoom (×)', 1, 20], 'scope.1': ['Highest zoom (×)', 1, 20],
+  supp: ['Suppression from each shot, up close', 0, 20], suppFar: ['Share of that suppression left at full range', 0, 2], gone: ['Bullets vanish after (m)', 1, 500], moveMiss: ['Scatter while the vehicle moves (×)', 0, 20], setup: ['Set-up time (s)', 0.1, 20], speed: ['Flight speed (m/s)', 5, 200], spread: ['Player: spread (rad)', 0, 0.3], adsSpread: ['Player: share of spread when aiming', 0, 1], kick: ['Player: recoil (rad)', 0, 0.3], 'scope.0': ['Lowest zoom (×)', 1, 20], 'scope.1': ['Highest zoom (×)', 1, 20],
 };
 const BLAST = { ...HURTS, radius: WEAPON.radius, edge: WEAPON.edge, reach: WEAPON.reach };
 const RULES: Record<string, [title: string, values: object, specs: Record<string, Spec>]> = {
