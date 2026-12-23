@@ -50,10 +50,10 @@ export class Command {
   private centre(q: SquadInfo) { this.m.stage.cam.x = q.x; this.m.stage.cam.z = q.z; }
 
   // ---------- orders ----------
-  private send(k: 'move' | 'amove' | 'stop' | 'retreat', x = 0, z = 0, target = 0, q = false, face: number | null = null) {
-    if (!this.canOrder || !this.sel.size) return; this.m.net.send({ t: 'order', ids: [...this.sel], k, x, z, target, q, face }); if (k === 'move' || k === 'amove') this.m.stage.fx.marker(x, z, target ? 0xff5a4a : k === 'amove' ? 0xff9a4a : 0x9cff8a);
+  private send(k: 'move' | 'amove' | 'stop' | 'retreat', x = 0, z = 0, target = 0, q = false, face: number | null = null, man = 0) {
+    if (!this.canOrder || !this.sel.size) return; this.m.net.send({ t: 'order', ids: [...this.sel], k, x, z, target, man, q, face }); if (k === 'move' || k === 'amove') this.m.stage.fx.marker(x, z, target || man ? 0xff5a4a : k === 'amove' ? 0xff9a4a : 0x9cff8a);
   }
-  private aimAt(k: 'move' | 'amove', px: number, py: number, queued: boolean, attack: boolean) { const foe = attack ? this.manAt(px, py, e => e.team !== this.m.team) : null, g = this.m.stage.groundAt(px, py); if (foe) this.send(k, foe.x, foe.z, foe.sq, queued); else if (g) this.send(k, g.x, g.z, 0, queued); }
+  private aimAt(k: 'move' | 'amove', px: number, py: number, queued: boolean, attack: boolean) { const foe = attack ? this.manAt(px, py, e => e.team !== this.m.team) : null, g = this.m.stage.groundAt(px, py); if (foe) this.send(k, foe.x, foe.z, foe.sq, queued, null, foe.sq ? 0 : foe.id); /* an officer on his own has no squad */ else if (g) this.send(k, g.x, g.z, 0, queued); }
   cmd(c: string) {
     if (!this.canOrder) return; if (c === 'strike') { if (!this.ready) return; if (this.fire.length) this.setPending(c); else this.refuse(); return; } if (c === 'red' || c === 'green') { this.setPending(c); return; } if (c === 'rally') { if (this.pending !== c) this.setPending(c); else { if (this.flag) this.rally(null); this.setPending(null); } return; } if (!this.sel.size) return;
     if (c === 'move' || c === 'amove') this.setPending(c); else if (c === 'stop' || c === 'retreat') this.send(c); else if (c === 'reinf') this.m.net.send({ t: 'reinf', ids: [...this.sel] });
@@ -79,7 +79,7 @@ export class Command {
   }
 
   // ---------- mouse ----------
-  private manAt(px: number, py: number, ok: (e: Ent) => boolean) { let best: Ent | null = null, bd = 22 * 22; for (const e of this.m.ents) { if (!e.alive || !e.sq || !ok(e)) continue; const p = this.m.stage.toScreen(e.x, this.m.world.stand(e.x, e.z) + 1, e.z), d = (p.x - px) ** 2 + (p.y - py) ** 2; if (d < bd) { bd = d; best = e; } } return best; }
+  private manAt(px: number, py: number, ok: (e: Ent) => boolean) { let best: Ent | null = null, bd = 22 * 22; for (const e of this.m.ents) { if (!e.alive || !ok(e)) continue; const p = this.m.stage.toScreen(e.x, this.m.world.stand(e.x, e.z) + 1, e.z), d = (p.x - px) ** 2 + (p.y - py) ** 2; if (d < bd) { bd = d; best = e; } } return best; }
   private down(e: MouseEvent) {
     const { clientX: x, clientY: y } = e; (document.activeElement as HTMLElement | null)?.blur(); if (e.button === 1) { e.preventDefault(); this.drag = { x0: x, y0: y, x, y, add: false, pan: true }; return; } if (this.m.view !== 'cmd') return;
     if (e.button === 2 && (this.pending === 'strike' || this.pending === 'rally')) { this.setPending(null); return; }

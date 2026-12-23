@@ -230,7 +230,7 @@ export class Room {
     else if (m.t === 'rally') { if (m.at && ++c.rallies > 8) return; /* each one takes a few searches for a way there */ const why = setRally(g, me.team, m.at); if (why) this.note(p, why); }
     else if (m.t === 'strike') { const why = g.airstrike(me.team, m.x, m.z, m.dir); if (why) this.note(p, why); }
     else if (m.t === 'order') {
-      const sqs = mine(m.ids), foe = m.target ? g.squads.find(q => q.id === m.target && q.alive && q.team !== me.team && q.men.some(s => g.vis[me.team].has(s))) : undefined;
+      const sqs = mine(m.ids), foe = m.target ? g.squads.find(q => q.id === m.target && q.alive && q.team !== me.team && q.men.some(s => g.vis[me.team].has(s))) : m.man ? g.soldiers.find(s => s.id === m.man && s.officer && !s.sq && s.alive && !s.inactive && s.team !== me.team && g.vis[me.team].has(s)) : undefined;
       sqs.forEach((q, i) => {
         if (foe && m.k !== 'stop' && m.k !== 'retreat') return g.order(q, 'attack', 0, 0, foe, m.q);
         const a = i / sqs.length * Math.PI * 2, r = sqs.length > 1 ? 4 + sqs.length : 0; g.order(q, m.k, m.x + Math.cos(a) * r, m.z + Math.sin(a) * r, null, m.q, m.face);
