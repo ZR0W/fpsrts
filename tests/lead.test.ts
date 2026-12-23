@@ -109,7 +109,7 @@ test('HQ, the truck and his own rest never add up: the fastest counts', () => {
 /** plays the same keys on the server and, from what the server tells the page, on a copy of the body */
 function twin(type: SquadType, script: (i: number) => number, yaw: (i: number) => number, n = 500, second = false) {
   const { g, me, mate } = field(), q = squad(g, type); if (second) join(g, mate, q); join(g, me, q); press(g, me, 0, 0.5); const info = () => told(g, me).head.me!; let c: Ctl = structuredClone(info().c); const out: Ctl[] = [];
-  for (let i = 0; i < n; i += 2) { const m = info(), cmds: Cmd[] = [0, 1].map(k => ({ s: seq++, b: script(i + k), y: wrapA(yaw(i + k)), p: 0 })); me.cmds.push(...cmds.map(x => ({ ...x }))); g.step(DT); for (const x of cmds) if (stepControl(c, x, g.world, { supp: m.supp, pin: m.pin, fast: m.fast, led: m.sq?.lead ? m.sq.type : null, kit: kitOf(m.sq?.type, c.wpn) }) === 'fire') afterShot(c); assert.deepEqual(JSON.parse(JSON.stringify(c)), JSON.parse(JSON.stringify(me.c)), `${type}, step ${i}`); out.push(structuredClone(c)); c = structuredClone(c); }
+  for (let i = 0; i < n; i += 2) { const m = info(), cmds: Cmd[] = [0, 1].map(k => ({ s: seq++, b: script(i + k), y: wrapA(yaw(i + k)), p: 0 })); me.cmds.push(...cmds.map(x => ({ ...x }))); g.step(DT); for (const x of cmds) if (stepControl(c, x, g.world, { supp: m.supp, pin: m.pin, pace: m.sq?.pace, fast: m.fast, led: m.sq?.lead ? m.sq.type : null, kit: kitOf(m.sq?.type, c.wpn) }) === 'fire') afterShot(c); assert.deepEqual(JSON.parse(JSON.stringify(c)), JSON.parse(JSON.stringify(me.c)), `${type}, step ${i}`); out.push(structuredClone(c)); c = structuredClone(c); }
   return out;
 }
 test('page and server agree on every bonus', () => {

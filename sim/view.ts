@@ -63,7 +63,7 @@ function self(g: Game, p: Player): SelfInfo {
   return {
     ent: p.dead ? 0 : s.id, hp: p.dead ? 0 : s.hp / s.maxhp, dead: p.dead, wait: p.respawn, ep: p.epoch, seq: p.lastSeq, c: p.c, supp: !!sq && sq.supp > PINNED.at, pin: g.stuck(sq),
     cov: cov(g, s.vehicle, s.x, s.z, s.team), fast: s.fast, heal: s.rest > 0 || (sq ? sq.men.some(m => m.mended) : s.mended), hq: g.world.inHQ(s.x, s.z, p.team), rep: s.vehicle && s.hp < s.maxhp && g.t - s.lastCombat > REPAIR.after,
-    sq: sq && !p.dead ? { type: sq.type, n: soldiersOf(sq).length, lead: sq.leader === p, state: g.squadState(sq), hp: sq.men.filter(m => !m.officer).map(m => Math.round(m.hp / m.maxhp * 100) / 100) } : null, near: near ? near.sq!.type : null,
+    sq: sq && !p.dead ? { type: sq.type, n: soldiersOf(sq).length, lead: sq.leader === p, pace: sq.mods.pace, state: g.squadState(sq), hp: sq.men.filter(m => !m.officer).map(m => Math.round(m.hp / m.maxhp * 100) / 100) } : null, near: near ? near.sq!.type : null,
   };
 }
 const r1 = (v: number) => Math.round(v * 10) / 10;
