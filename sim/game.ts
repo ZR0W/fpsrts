@@ -16,7 +16,7 @@ import { onFeet } from '../shared/stance.ts';
 import { DECK, rayPost, World, type Obstacle, type Piece, type Vec2, type Vec3 } from '../shared/world.ts';
 import { commanderAI, depth, type Brain } from './ai.ts';
 import { behindWall, ducked, sightTo } from './crouch.ts';
-import { heightOf, lowBody, rayMan, received, type Pose } from './stance.ts';
+import { heightOf, lowBody, rayMan, received, stuck, suppressed, type Pose } from './stance.ts';
 import { fought, medics, rest } from './medic.ts';
 import { playerHit, shakenAim, soldiersOf, steady, stepIn, stepOut } from './lead.ts';
 import { detonate, loseSatchel, type Satchel } from './satchel.ts';
@@ -35,7 +35,7 @@ export interface Soldier {
 }
 export interface Squad {
   id: number; team: Team; type: SquadType; men: Soldier[]; cx: number; cz: number; px: number; pz: number; face: number;
-  order: Order; queue: Order[]; path: Vec2[]; repath: number; setupT: number; supp: number; leader: Player | null;
+  order: Order; queue: Order[]; path: Vec2[]; repath: number; setupT: number; /** the suppression meter, and what it had made of the squad a tick ago (1: suppressed, 2: pinned): that takes a little less to go on. Ask suppressed() and stuck() in stance.ts */ supp: number; shook: 0 | 1 | 2; leader: Player | null;
   mortarCd: number; mtgt: Soldier | null; /** what a mortar crew has ranged in on */ ranged: Ranged | null; moving: boolean; alive: boolean;
   /** the computer commander's plan: which point this squad is meant to be at, or -1 */ post: number;
   /** how long the squad has been waiting for stragglers */ waitT: number;
@@ -63,8 +63,13 @@ interface Strike { x: number; z: number; dir: number; t: number; n: number; team
 export const BOMB_FALL = 1.2;
 /** the share of a bullet's damage left after so many metres */
 const falloff = (w: WeaponDef, d: number) => (w.fallMin === undefined || d <= w.fallFrom! ? 1 : d >= w.fallTo! ? w.fallMin : lerp(1, w.fallMin, (d - w.fallFrom!) / (w.fallTo! - w.fallFrom!)));
+/** what one shot adds to the suppression of whoever is so many metres from the gun: less and less up to the range of the weapon, nothing where its bullets no longer come */
+export const suppAt = (w: WeaponDef, d: number) => (d > goneAt(w) ? 0 : w.supp * lerp(1, w.suppFar ?? 1, Math.min(1, d / w.range)));
+const goneAt = (w: WeaponDef) => w.gone ?? Infinity;
+/** how far the computer's men look for targets: no further than a bullet flies */
+const reachOf = (w: WeaponDef) => Math.min(w.range, goneAt(w));
 /** what goes off. `reach`: see WeaponDef; only things that land by themselves have it */
-interface Blast { dmg: Damage; radius?: number; edge?: number; reach?: number; speed?: number; /** goes off at ground level: walls shield those behind them */ low?: boolean; /** a dump going up: bigger, and it burns */ big?: boolean; /** hurts whoever set it off as well, though not his side */ own?: boolean }
+interface Blast { dmg: Damage; radius?: number; edge?: number; reach?: number; supp?: number; speed?: number; /** goes off at ground level: walls shield those behind them */ low?: boolean; /** a dump going up: bigger, and it burns */ big?: boolean; /** hurts whoever set it off as well, though not his side */ own?: boolean }
 interface Projectile { id: number; p: Vec3; d: Vec3; left: number; team: Team; src: Soldier; w: WeaponKey }
 
 const idle = (): Order => ({ k: 'idle', x: 0, z: 0, sq: null, face: null });
@@ -241,7 +246,7 @@ export class Game {
   }
   spawnSquad(team: Team, type: SquadType, x: number, z: number, men = TYPES[type].men): Squad {
     const T = TYPES[type];
-    const sq: Squad = { id: this.nextId++, team, type, men: [], cx: x, cz: z, px: x, pz: z, face: this.facing(team), order: idle(), queue: [], path: [], repath: 0, setupT: 0, supp: 0, leader: null, mortarCd: 3, mtgt: null, ranged: null, moving: false, alive: true, post: -1, waitT: 0, arc: null, turnT: 0, hold: null, away: false, calmT: 0, refill: false, fillT: 0, fixed: null };
+    const sq: Squad = { id: this.nextId++, team, type, men: [], cx: x, cz: z, px: x, pz: z, face: this.facing(team), order: idle(), queue: [], path: [], repath: 0, setupT: 0, supp: 0, shook: 0, leader: null, mortarCd: 3, mtgt: null, ranged: null, moving: false, alive: true, post: -1, waitT: 0, arc: null, turnT: 0, hold: null, away: false, calmT: 0, refill: false, fillT: 0, fixed: null };
     for (let i = 0; i < men; i++) sq.men.push(this.mkSoldier(team, sq, i === 0 && T.heavy ? T.heavy : T.weapon, T.hp, x + this.rnd(-2, 2), z + this.rnd(-2, 2)));
     this.squads.push(sq); return sq;
   }
@@ -333,16 +338,15 @@ export class Game {
     }
     if (!aliveMen(sq).length) { sq.alive = false; if (sq.fixed?.kind === 'mortar') this.lost(sq.fixed); }
   }
-  private suppress(sq: Squad | null, n: number, most: number = STUCK.at) { if (sq) sq.supp = Math.max(sq.supp, Math.min(most, sq.supp + n)); }
-  /** shots shake a crew only as far as they get through its armor */
-  private rattle(w: WeaponDef, sq: Squad | null, n: number, most?: number) { if (sq) this.suppress(sq, n * share(w.dmg, TYPES[sq.type].takes), most); }
-  /** an HMG round shakes everyone near where it lands; `hit` is the squad it was meant for, or struck */
-  private spray(team: Team, b: Vec2, hit: Squad | null, n: number) {
-    this.rattle(WEAP.hmg, hit, n, STUCK.most); for (const sq of this.squads) if (sq !== hit && sq.alive && sq.team !== team && sq.men.some(m => m.alive && dd2(m.x, m.z, b.x, b.z) < STUCK.near ** 2)) this.rattle(WEAP.hmg, sq, WEAP.hmg.supp, STUCK.most);
+  private suppress(sq: Squad | null, n: number) { if (sq) sq.supp = Math.max(sq.supp, Math.min(STUCK.most, sq.supp + n / TYPES[sq.type].nerve.resist)); }
+  /** A shot shakes whoever it was meant for, or struck, and every other enemy squad within `near` metres of where it lands: each of them once, less further from the gun, and a crew only as far as shots get through its armor */
+  private shake(w: WeaponDef, from: Soldier, hit: Soldier | null, b: Vec2, near: number) {
+    const feel = (m: Soldier) => { if (m.sq) this.suppress(m.sq, suppAt(w, Math.hypot(m.x - from.x, m.z - from.z)) * share(w.dmg, TYPES[m.sq.type].takes)); };
+    if (hit) feel(hit); if (near) for (const sq of this.squads) if (sq !== hit?.sq && sq.alive && sq.team !== from.team) { const m = sq.men.find(q => q.alive && dd2(q.x, q.z, b.x, b.z) < near ** 2); if (m) feel(m); }
   }
-  /** too much machine-gun fire to go on */
-  stuck(sq: Squad | null) { return !!sq && sq.supp > STUCK.at && !TYPES[sq.type].vehicle && sq.order.k !== 'retreat'; }
-  private pinned(s: Soldier) { return !s.vehicle && !!s.sq && s.sq.supp > PINNED.at && s.sq.order.k !== 'retreat'; }
+  /** pinned: too much fire to go on */
+  stuck(sq: Squad | null) { return stuck(sq); }
+  private pinned(s: Soldier) { return !s.vehicle && suppressed(s.sq) && s.sq!.order.k !== 'retreat'; }
   /** Can they see each other well enough, within `range`? Tall grass shortens it, except for someone who has just been fighting. */
   private spots(a: Soldier, b: Soldier, range: number) {
     const d = Math.sqrt(dd2(a.x, a.z, b.x, b.z)); if (d > range) return false;
@@ -362,13 +366,13 @@ export class Game {
   }
   private relay(sq: Squad, face: number) { sq.turnT = 0; sq.arc = null; sq.setupT = -HMG.pack; sq.face = face; }
   private findTarget(s: Soldier, range: number, anywhere = false) {
-    let best: Soldier | null = null, bd = range * range; const pref = s.sq?.order.k === 'attack' ? s.sq.order.sq : null, w = WEAP[s.w], hunts = s.w === 'bazooka' && w.dmg.piercing > 0;
+    let best: Soldier | null = null, bd = Infinity; const pref = s.sq?.order.k === 'attack' ? s.sq.order.sq : null, w = WEAP[s.w], hunts = s.w === 'bazooka' && w.dmg.piercing > 0;
     for (const e of this.soldiers) {
       if (!e.alive || e.inactive || e.team === s.team) continue;
       let d = dd2(s.x, s.z, e.x, e.z); if (d > range * range || (!anywhere && !this.inArc(s, e.x, e.z))) continue;
       if (e.vehicle && e.sq !== pref && share(w.dmg, TYPES[e.sq!.type].takes) < 0.1) continue; // don't waste bullets on a tank
       const sooner = hunts && e.vehicle && !!best && !best.vehicle; if (hunts && !e.vehicle && best?.vehicle) continue; // a bazooka is for vehicles: men only while there is none to shoot at
-      if (pref && e.sq === pref) d *= 0.4; else if (s.w === 'hmg' && this.stuck(e.sq)) d *= 3; // on to those still coming
+      if (pref && e.sq === pref) d *= 0.4; else if (s.w === 'hmg' && stuck(e.sq)) d *= 3; // rather those still coming, if there are any
       if ((d < bd || sooner) && this.spots(s, e, range)) { bd = d; best = e; }
     }
     return best;
@@ -383,7 +387,7 @@ export class Game {
     let p = Math.min(COMBAT.most, w.acc) * (1 - (1 - w.accFar!) * d / w.range); // what the target does changes the damage, not this: see damage()
     if (t.vehicle) p *= COMBAT.atVehicle; if (t.ctl) p *= playerHit(t);
     if (s.vehicle && s.moving) p *= COMBAT.fromMovingVehicle; if (this.onTower(s)) p *= TOWER.aim;
-    if (s.sq && s.sq.supp > PINNED.at) p *= shakenAim(s.sq);
+    if (suppressed(s.sq)) p *= shakenAim(s.sq!);
     const low = lowBody(this.world, t), hit = this.rng() < Math.min(COMBAT.most, p), off = () => (hit ? 0 : this.rnd(-1.2, 1.2));
     const lies = lowBody(this.world, s) === 2, fy = s.vehicle ? s.tyaw : s.yaw, reach = s.vehicle ? 1 : 0.85, back = s.vehicle ? 0.9 : 0;
     const a: Vec3 = { x: s.x + Math.sin(fy) * reach - Math.sin(s.yaw) * back, y: gs + (s.vehicle ? 2 : lies ? 0.4 : s.w === 'hmg' ? 1.15 : 1.27), z: s.z + Math.cos(fy) * reach - Math.cos(s.yaw) * back };
@@ -391,7 +395,7 @@ export class Game {
     this.events.push({ e: 'shot', src: s.id, a, b, team: s.team, big: s.vehicle || s.w === 'hmg', hit, dust: this.rng() < 0.6 });
     s.lastCombat = this.t; s.cd = 1 / w.rof * this.rnd(0.85, 1.3); if (--s.ammo <= 0) s.rel = w.reload;
     this.impact(w, b, s.team, s, hit ? t : null, null, hit ? falloff(w, d) * this.rnd(1 - COMBAT.vary, 1 + COMBAT.vary) : 1);
-    if (s.w === 'hmg') this.spray(s.team, t, t.sq, w.supp); else this.rattle(w, t.sq, w.supp);
+    this.shake(w, s, t, t, s.w === 'hmg' ? STUCK.near : 0); // whether it hits or not
   }
   /** A bullet ends here, in a man or vehicle (`hit`), in a wall, or in neither. `k`: what distance and luck leave of the direct hit. If it carries an explosion, that goes off */
   private impact(w: WeaponDef | typeof HQ_GUN, at: Vec3, team: Team, src: Soldier | null, hit: Soldier | null, wall: Obstacle | null, k = 1, from?: Vec2, up?: number) {
@@ -418,7 +422,7 @@ export class Game {
   }
   /** Something goes off: hurts the other side around a spot and knocks down walls. `direct`, `wall`: whoever or whatever it hit square on. Who gets which part of the damage: shared/damage.ts */
   explode(at: Vec2 & { y?: number }, team: Team | null, src: Soldier | null, w: Blast, id?: number, direct: Soldier | null = null, wall: Obstacle | null = null) {
-    const R = w.radius ?? 0, landed = w.reach !== undefined, D = w.dmg, solid = D.bullet > 0 || D.piercing > 0, { x, z } = at, gy = this.world.ground(x, z), up = (at.y ?? this.world.stand(x, z)) - gy; // how far above the ground: it matters to men on a tower, and below one
+    const R = w.radius ?? 0, landed = w.reach !== undefined, D = w.dmg, solid = D.bullet > 0 || D.piercing > 0, { x, z } = at, gy = this.world.ground(x, z), up = (at.y ?? this.world.stand(x, z)) - gy /* how far above the ground: it matters to men on a tower, and below one */, shaken = new Map<Squad, number>();
     this.events.push({ e: 'boom', x, z, k: Math.round(clamp(R / 5.2, 0.7, w.big ? 3 : 1.5) * 10) / 10, fire: !!w.big, id, ...(up > 3 && { y: gy + up }) });
     for (const s of [...this.soldiers]) {
       if (!s.alive || s.inactive || (s.team === team && !(w.own && s === src))) continue;
@@ -426,9 +430,10 @@ export class Game {
       const far = Math.hypot(s.x - x, s.z - z), d = s === direct ? 0 : Math.hypot(Math.max(0, far - (s.vehicle ? 1.2 : 0)), gap);
       const hit = s === direct || (landed && solid && Math.hypot(Math.max(0, far - (vehicleOf(s.w)?.hitR ?? 0.4)), gap) <= (s.vehicle ? w.reach! : 0)), blast = D.explosion > 0 && (s === direct || d < R); if (!hit && !blast) continue;
       if ((w.speed || w.low) && s !== direct && (!this.world.los(x, z, s.x, s.z, 1, 1) || behindWall(this.world, x, z, Math.max(0.3, up), s))) continue; // a wall shields those behind it
-      let k = !blast ? 0 : s === direct ? 1 : 1 - (1 - (w.edge ?? 0)) * d / R; if (k && !s.vehicle) { const c = this.cover(s.x, s.z, s.team); if (c) k *= c === 'house' ? COVER.houseBlast : COVER.blast; }
-      const T = this.takes(s); this.suppress(s.sq, Math.min(1, Math.max(blast ? T.explosion : 0, hit && D.bullet > 0 ? T.bullet : 0, hit && D.piercing > 0 ? T.piercing : 0))); this.damage(s, parts(D, hit ? 1 : 0, k), src?.team === s.team ? null : src, at, Math.max(0.3, up));
+      const near = !blast ? 0 : s === direct ? 1 : 1 - (1 - (w.edge ?? 0)) * d / R; let k = near; if (k && !s.vehicle) { const c = this.cover(s.x, s.z, s.team); if (c) k *= c === 'house' ? COVER.houseBlast : COVER.blast; }
+      const T = this.takes(s); if (s.sq) shaken.set(s.sq, Math.max(shaken.get(s.sq) ?? 0, near * T.explosion, hit && D.bullet > 0 ? T.bullet : 0, hit && D.piercing > 0 ? T.piercing : 0)); this.damage(s, parts(D, hit ? 1 : 0, k), src?.team === s.team ? null : src, at, Math.max(0.3, up));
     }
+    for (const [sq, much] of shaken) this.suppress(sq, (w.supp ?? 0) * Math.min(1, much)); // once a squad, as its hardest hit man feels it
     if (this.over === null) for (const o of this.world.blast(x, z, R, D, wall, landed)) this.fell(o, src);
   }
 
@@ -444,7 +449,7 @@ export class Game {
     return now;
   }
   private playerFire(p: Player) {
-    const c = p.c, e = p.ent!, w = WEAP[c.wpn], supp = (e.sq?.supp ?? 0) > PINNED.at;
+    const c = p.c, e = p.ent!, w = WEAP[c.wpn], supp = suppressed(e.sq);
     e.lastCombat = this.t;
     if (c.wpn === 'mortar') { const { x, z } = mortarAim(c); this.fireShell(e, mortarShot(e, { x, z }, this.world)); afterShot(c); return; } // exactly where he aims
     if (c.wpn === 'grenade' || c.wpn === 'smoke') { const s = thrownShot(c, this.world), ang = this.rng() * TAU, r = this.rng() * (supp ? 1.5 : 0.4); s.b.x += Math.cos(ang) * r; s.b.z += Math.sin(ang) * r; this.fireShell(e, s, c.wpn); afterShot(c); return; }
@@ -452,7 +457,7 @@ export class Game {
     if (w.speed) { // fly from the weapon to whatever the sight is on
       const n = this.world.rayWorld(o, d), from = c.drive ? { x: c.x, y: gy + 1.95, z: c.z } : { x: o.x, y: o.y - 0.1, z: o.z }; this.launch(e, from, { x: o.x + d.x * n, y: o.y + d.y * n, z: o.z + d.z * n }, c.wpn); afterShot(c); return;
     }
-    const wall = this.world.rayHit(o, d); let best = wall.t, hit: Soldier | null = null;
+    const wall = this.world.rayHit(o, d, w.gone); /* that far it flies, and no further */ let best = wall.t, hit: Soldier | null = null;
     const when = clamp(p.viewTime, this.t - 0.4, this.t);
     for (const s of this.soldiers) {
       if (!s.alive || s.inactive || s.team === e.team) continue;
@@ -462,8 +467,8 @@ export class Game {
     const b: Vec3 = { x: o.x + d.x * best, y: o.y + d.y * best, z: o.z + d.z * best };
     this.events.push({ e: 'shot', src: e.id, a: { x: o.x + d.x * 0.8, y: o.y - 0.15, z: o.z + d.z * 0.8 }, b, team: e.team, big: c.wpn === 'hmg', hit: !!hit, dust: true });
     const back = hit ? 0 : Math.min(best, 0.3); // an explosion goes off just in front of a wall, not inside it
-    this.impact(w, { x: b.x - d.x * back, y: b.y - d.y * back, z: b.z - d.z * back }, e.team, e, hit, hit ? null : wall.ob, falloff(w, best)); if (hit && c.wpn !== 'hmg') this.rattle(w, hit.sq, w.supp * 2);
-    if (c.wpn === 'hmg') this.spray(e.team, b, hit?.sq ?? null, w.supp * 2); else if (!hit) for (const sq of this.squads) if (sq.alive && sq.team !== e.team && sq.men.some(m => m.alive && dd2(m.x, m.z, b.x, b.z) < 9)) this.rattle(w, sq, w.supp);
+    this.impact(w, { x: b.x - d.x * back, y: b.y - d.y * back, z: b.z - d.z * back }, e.team, e, hit, hit ? null : wall.ob, falloff(w, best));
+    this.shake(w, e, hit, b, c.wpn === 'hmg' ? STUCK.near : hit ? 0 : 3);
     afterShot(c);
   }
   private runPlayer(p: Player) {
@@ -472,7 +477,7 @@ export class Game {
       const cmd = p.cmds.shift()!; p.tokens--; p.lastSeq = cmd.s;
       const s = p.ent; if (!s || p.dead || p.commanding || s.ctl !== p) continue;
       if (cmd.b & BTN.USE) { if (s.sq) this.leaveSquad(p); else this.joinSquad(p); continue; }
-      const r = stepControl(p.c, cmd, this.world, { supp: (s.sq?.supp ?? 0) > PINNED.at, pin: this.stuck(s.sq), fast: s.fast, led: s.sq?.leader === p ? s.sq.type : null, kit: kitOf(s.sq?.type, p.c.wpn) });
+      const r = stepControl(p.c, cmd, this.world, { supp: suppressed(s.sq), pin: stuck(s.sq), fast: s.fast, led: s.sq?.leader === p ? s.sq.type : null, kit: kitOf(s.sq?.type, p.c.wpn) });
       s.x = p.c.x; s.z = p.c.z; s.yaw = p.c.yaw; s.moving = p.c.moving; s.w = p.c.wpn; if (s.w === 'cannon') s.tyaw = wrapA(s.yaw + p.c.tur); p.eye = { x: s.x, z: s.z };
       if (r === 'fire') this.playerFire(p); else if (r === 'plant') this.satchels.push({ id: this.nextId++, x: s.x, z: s.z, team: p.team, owner: p }); else if (r === 'detonate') detonate(this, p); else if (r === 'setup') this.say(p.c.wpn === 'bazooka' ? 'Right-click to kneel and aim first' : `Right-click to set up the ${p.c.wpn === 'hmg' ? 'HMG' : 'mortar'}`, { player: p.id });
     }
@@ -482,9 +487,9 @@ export class Game {
   // ---------- squads ----------
   private updateSquad(sq: Squad, dt: number) {
     const men = aliveMen(sq); if (!men.length) { sq.alive = false; return; }
-    sq.supp = Math.max(0, sq.supp - PINNED.fade * dt);
+    sq.supp *= Math.exp(-PINNED.fade * dt); if (sq.supp < 0.001) sq.supp = 0; sq.shook = stuck(sq) ? 2 : suppressed(sq) ? 1 : 0;
     if (sq.fixed) { this.holdPost(sq, men, dt); return; }
-    const T = TYPES[sq.type], o = sq.order, lead = sq.leader; const spd = T.speed * (!lead && o.k === 'retreat' ? SQUAD.retreat : sq.supp > PINNED.at ? PINNED.move : 1); let moving = false;
+    const T = TYPES[sq.type], o = sq.order, lead = sq.leader; const spd = T.speed * (!lead && o.k === 'retreat' ? SQUAD.retreat : suppressed(sq) ? PINNED.move : 1); let moving = false;
     if (lead?.ent) { sq.cx = lead.ent.x; sq.cz = lead.ent.z; sq.face = lead.c.yaw; const gun = men.find(m => m.w === T.heavy); moving = gun && !gun.ctl ? gun.moving : lead.ent.moving; }
     else {
       let halt = false;
@@ -492,14 +497,15 @@ export class Game {
         const ts = o.sq;
         if (!ts || !ts.alive) this.nextOrder(sq);
         else {
-          const rng = (sq.type === 'mortar' ? 55 : WEAP[T.heavy ?? T.weapon].range) * 0.8;
+          let rng = reachOf(WEAP[T.heavy ?? T.weapon]) * 0.8;
+          if (sq.type === 'mortar') { sq.calmT = ts.men.some(m => m.alive && this.vis[sq.team].has(m)) ? 0 : sq.calmT + dt; if (sq.calmT > MORTAR.quiet) rng = Math.min(rng, sightOf('mortar') * 0.8); } // nobody sees them any more: go and look
           if (Math.hypot(ts.px - sq.cx, ts.pz - sq.cz) > rng || (sq.type !== 'mortar' && !this.world.los(sq.cx, sq.cz, ts.px, ts.pz))) {
             sq.repath -= dt; if (sq.repath <= 0 || !sq.path.length) { sq.path = this.route(sq, ts.px, ts.pz); sq.repath = 1.5; }
           } else { halt = true; sq.face = Math.atan2(ts.px - sq.cx, ts.pz - sq.cz); }
         }
       }
       if (o.k === 'amove' && !this.world.wading(sq.cx, sq.cz)) /* nobody stops to fight in a river */ halt = sq.type === 'mortar' ? !!sq.mtgt : men.some(m => m.tgt?.alive);
-      if (this.stuck(sq)) halt = true;
+      if (stuck(sq)) halt = true;
       if (!halt && sq.path.length) {
         const wp = sq.path[0], dx = wp.x - sq.cx, dz = wp.z - sq.cz, d = Math.hypot(dx, dz);
         // wait for anyone who has fallen behind, though not for ever
@@ -519,10 +525,10 @@ export class Game {
       if (sq.arc !== null && !lead) sq.face = sq.arc; // the crew stays lined up behind the gun
     }
     // each man walks to his place in the formation
-    const stuck = this.stuck(sq);
+    const held = stuck(sq);
     const fx = Math.sin(sq.face), fz = Math.cos(sq.face), n = men.length; let k = 0;
     for (let i = 0; i < n; i++) {
-      const m = men[i]; if (m.ctl) continue; if (stuck) { m.moving = false; if (steady(sq)) m.yaw = turn(m.yaw, this.look(m, m.yaw), 4 * dt); continue; } // pinned: down where he is
+      const m = men[i]; if (m.ctl) continue; if (held) { m.moving = false; if (steady(sq)) m.yaw = turn(m.yaw, this.look(m, m.yaw), 4 * dt); continue; } // pinned: down where he is
       if (lead?.ent) { this.besideLeader(m, lead.ent, k++, n - 1, spd, dt); continue; }
       let lat: number, back: number;
       if (m.w === T.heavy) { lat = 0; back = -0.5; }
@@ -596,18 +602,18 @@ export class Game {
     for (const e of this.vis[sq.team]) { if (!e.alive || (e.vehicle && hurt(w.dmg, TYPES[e.sq!.type].takes) < w.dmg.explosion)) continue; /* shells do little to a tank */ const d = Math.hypot(e.x - g.x, e.z - g.z); if (inRange(d) && d - favor(sq.ranged, e) < bd) { bd = d - favor(sq.ranged, e); sq.mtgt = e; } }
     const want = sq.order.k === 'attack' ? sq.order.sq?.men.find(m => m.alive && this.vis[sq.team].has(m)) : null;
     if (want && inRange(Math.hypot(want.x - g.x, want.z - g.z))) sq.mtgt = want;
-    const t = sq.mtgt; if (!t || this.stuck(sq) || sq.setupT <= w.setup! || sq.mortarCd > 0) return;
+    const t = sq.mtgt; if (!t || stuck(sq) || sq.setupT <= w.setup! || sq.mortarCd > 0) return;
     const a = this.rng() * TAU, r = this.rng() * scatterAt(sq.ranged, t) * (shaken ? PINNED.wild : 1); sq.ranged = ranged(sq.ranged, t);
     g.yaw = Math.atan2(t.x - g.x, t.z - g.z); this.fireShell(g, mortarShot(g, { x: t.x + Math.cos(a) * r, z: t.z + Math.sin(a) * r }, this.world)); sq.mortarCd = w.crewGap!; g.acted = this.t;
   }
   private updateSoldierAI(s: Soldier, dt: number) {
     if (!s.alive || s.inactive || s.w === 'truck' || (s.ctl && s.w !== 'jeepmg')) return; // a jeep's gunner keeps shooting while a player drives
     if (s.w === 'binoc' || s.w === 'grenade' || s.w === 'smoke' || s.w === 'satchel') { s.w = 'smg'; s.ammo = s.mags?.smg ?? WEAP.smg.mag; } // the player holding them has dropped out
-    if (this.stuck(s.sq) && !steady(s.sq)) return; // pinned: heads down, hands on their helmets. Nor do they reload or get ready to shoot, or the whole squad would fire the moment it lifts
-    const w = WEAP[s.w], fast = s.fast ? SUPPLY.rate : 1; s.cd -= dt * fast;
+    if (stuck(s.sq) && !steady(s.sq)) return; // pinned: heads down, hands on their helmets. Nor do they reload or get ready to shoot, or the whole squad would fire the moment it lifts
+    const w = WEAP[s.w], far = reachOf(w), fast = s.fast ? SUPPLY.rate : 1; s.cd -= dt * fast;
     if (s.rel > 0) { s.rel -= dt * fast * (w.miss !== undefined && this.pinned(s) ? PINNED.reload : 1); if (s.rel <= 0) s.ammo = w.mag; return; }
     if (s.w === 'mortar') return;
-    s.rt -= dt; if (s.rt <= 0) { const since = s.rt = 0.35 + this.rng() * 0.25; s.tgt = this.findTarget(s, w.range); if (this.arcOf(s) !== null) this.turnGun(s, w.range, since); }
+    s.rt -= dt; if (s.rt <= 0) { const since = s.rt = 0.35 + this.rng() * 0.25; s.tgt = this.findTarget(s, far); if (this.arcOf(s) !== null) this.turnGun(s, far, since); }
     const t = s.tgt; if (!t || !t.alive || t.inactive || !this.inArc(s, t.x, t.z)) { s.tgt = null; return; }
     if (s.sq?.order.k === 'retreat' || (w.setup && (!s.sq || s.sq.setupT < w.setup))) return;
     const want = Math.atan2(t.x - s.x, t.z - s.z);

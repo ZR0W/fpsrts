@@ -96,7 +96,7 @@ test('officers get better anywhere after some quiet seconds, slowly, and are tol
 });
 test('leading on foot too, but not his men, nor while any of them fights or the squad is suppressed', () => {
   const { g, me } = field(), q = squad(g, 'rifle'); join(g, me, q); me.ent!.hp = 100; q.men[1].hp = 50; go(g, 2); near(me.ent!.hp, 100 + 2 * OFFICER.rest); assert.equal(q.men[1].hp, 50); let was = me.ent!.hp; g.damage(q.men[2], 1, null); go(g, OFFICER.quiet - 0.2); assert.equal(me.ent!.hp, was); go(g, 1.2); near(me.ent!.hp, was + OFFICER.rest);
-  was = me.ent!.hp; q.supp = PINNED.at + 0.5; go(g, 1); assert.ok(me.ent!.hp - was < 0.1); press(g, me, BTN.USE); go(g, 1); assert.ok(me.ent!.hp > was + 2);
+  was = me.ent!.hp; q.supp = TYPES.rifle.nerve.suppressed + 0.5; go(g, 1); assert.ok(me.ent!.hp - was < 0.1); press(g, me, BTN.USE); go(g, 1); assert.ok(me.ent!.hp > was + 2);
   const j = squad(g, 'jeep'); put(me, 0, 0); g.joinSquad(me); assert.ok(me.officer!.inactive); was = me.officer!.hp; go(g, 2); assert.equal(me.officer!.hp, was, 'not at the wheel'); assert.ok(j.alive);
 });
 test('HQ, the truck and his own rest never add up: the fastest counts', () => {

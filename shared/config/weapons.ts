@@ -16,7 +16,8 @@ import type { Damage, WeaponKey } from '../defs.ts';
 // spread, adsSpread, kick, auto, scope  a player's own gun: scatter (radians), share of it left when aiming, recoil, full auto, zoom
 // gone         metres after which a bullet vanishes: it hurts and suppresses nobody beyond that, whoever fired it
 // moveMiss     how many times as far off shells land while the vehicle that fires them is moving
-// supp         how much one shot suppresses up close, or an explosion in its middle. suppFar: the share of that left at `range`. setup: seconds to set up. speed: metres a second, for rockets and shells
+// supp         how much one shot suppresses up close, or an explosion in its middle (one squad feels it once, however many men it catches). suppFar: the share of a
+//              shot's left at `range`: it falls in a straight line up to there, and stays the same from there to `gone`. All fire adds up on one meter: see PINNED in rules.ts. setup: seconds to set up. speed: metres a second, for rockets and shells
 export interface WeaponDef {
   name: string; dmg: Damage; range: number; min?: number; acc: number; accFar?: number; miss?: number; missPer?: number;
   fallFrom?: number; fallTo?: number; fallMin?: number; radius?: number; edge?: number; reach?: number; rof: number; crewGap?: number; mag: number; reload: number;
@@ -24,32 +25,32 @@ export interface WeaponDef {
 }
 export const WEAP: Record<WeaponKey, WeaponDef> = {
   rifle: {
-    name: 'Rifle', dmg: { bullet: 40, explosion: 0, piercing: 0 }, range: 38, acc: 0.79, accFar: 0.55, fallFrom: 60.8, fallTo: 60.8, fallMin: 0.6, radius: 2.5, edge: 0.2,
-    rof: 0.8, mag: 5, reload: 2.2, supp: 0.04, suppFar: 0.5, gone: 55, spread: 0.003, adsSpread: 0.3, kick: 0.05, auto: false,
+    name: 'Rifle', dmg: { bullet: 40, explosion: 0, piercing: 0 }, range: 28, acc: 0.79, accFar: 0.55, fallFrom: 15, fallTo: 45, fallMin: 0.3, radius: 2.5, edge: 0.2,
+    rof: 0.8, mag: 5, reload: 2.2, supp: 0.055, suppFar: 0.4, gone: 55, spread: 0.003, adsSpread: 0.3, kick: 0.05, auto: false,
   },
   smg: {
-    name: 'Submachine gun', dmg: { bullet: 14, explosion: 0, piercing: 0 }, range: 20, acc: 0.72, accFar: 0.55, fallFrom: 32, fallTo: 32, fallMin: 0.6, radius: 2.5, edge: 0.2,
-    rof: 10, mag: 30, reload: 2, supp: 0.03, suppFar: 0.5, gone: 35, spread: 0.03, adsSpread: 0.3, kick: 0.012, auto: true,
+    name: 'Submachine gun', dmg: { bullet: 14, explosion: 0, piercing: 0 }, range: 16, acc: 0.72, accFar: 0.55, fallFrom: 10, fallTo: 28, fallMin: 0.3, radius: 2.5, edge: 0.2,
+    rof: 10, mag: 30, reload: 2, supp: 0.03, suppFar: 0.4, gone: 35, spread: 0.03, adsSpread: 0.3, kick: 0.012, auto: true,
   },
   hmg: {
-    name: 'Heavy MG', dmg: { bullet: 16, explosion: 0, piercing: 0 }, range: 48, acc: 0.54, accFar: 0.55, fallFrom: 76.8, fallTo: 76.8, fallMin: 0.6, radius: 2.5, edge: 0.2,
-    rof: 9, mag: 100, reload: 4.5, supp: 0.3, suppFar: 0.5, gone: 60, setup: 2.2, spread: 0.012, adsSpread: 0.3, kick: 0.006, auto: true,
+    name: 'Heavy MG', dmg: { bullet: 16, explosion: 0, piercing: 0 }, range: 36, acc: 0.54, accFar: 0.55, fallFrom: 18, fallTo: 52, fallMin: 0.3, radius: 2.5, edge: 0.2,
+    rof: 9, mag: 100, reload: 4.5, supp: 0.28, suppFar: 0.36, gone: 60, setup: 2.2, spread: 0.012, adsSpread: 0.3, kick: 0.006, auto: true,
   },
   jeepmg: {
-    name: 'Mounted MG', dmg: { bullet: 10, explosion: 0, piercing: 0 }, range: 34, acc: 0.5, accFar: 0.55, fallFrom: 54.4, fallTo: 54.4, fallMin: 0.6, radius: 2.5, edge: 0.2,
-    rof: 7, mag: 60, reload: 3, supp: 0.09, suppFar: 0.5, gone: 50, spread: 0.02, adsSpread: 0.3, kick: 0, auto: true,
+    name: 'Mounted MG', dmg: { bullet: 10, explosion: 0, piercing: 0 }, range: 26, acc: 0.5, accFar: 0.55, fallFrom: 14, fallTo: 42, fallMin: 0.3, radius: 2.5, edge: 0.2,
+    rof: 7, mag: 60, reload: 3, supp: 0.12, suppFar: 0.4, gone: 50, spread: 0.02, adsSpread: 0.3, kick: 0, auto: true,
   },
   sniper: {
-    name: 'Sniper rifle', dmg: { bullet: 170, explosion: 0, piercing: 0 }, range: 75, acc: 0.95, accFar: 0.55, fallFrom: 120, fallTo: 120, fallMin: 0.6, radius: 2.5, edge: 0.2,
+    name: 'Sniper rifle', dmg: { bullet: 170, explosion: 0, piercing: 0 }, range: 55, acc: 0.95, accFar: 0.55, fallFrom: 45, fallTo: 80, fallMin: 0.5, radius: 2.5, edge: 0.2,
     rof: 0.5, mag: 5, reload: 3.2, supp: 0.5, suppFar: 0.5, gone: 90, spread: 0.035, adsSpread: 0.01, kick: 0.06, auto: false, scope: [2, 8],
   },
   mortar: {
-    name: 'Mortar', dmg: { bullet: 0, explosion: 95, piercing: 0 }, range: 75, min: 14, acc: 0, radius: 5.5, edge: 0.2, reach: 0,
-    rof: 0.3, crewGap: 5.5, mag: 1, reload: 3, supp: 1, setup: 2, spread: 0, kick: 0.08, auto: false,
+    name: 'Mortar', dmg: { bullet: 0, explosion: 95, piercing: 0 }, range: 60, min: 14, acc: 0, radius: 5.5, edge: 0.2, reach: 0,
+    rof: 0.3, crewGap: 5.5, mag: 1, reload: 3, supp: 2, setup: 2, spread: 0, kick: 0.08, auto: false,
   },
   grenade: { // mag: how many an officer carries. They come back one at a time: see GRENADE in rules.ts
     name: 'Grenades', dmg: { bullet: 0, explosion: 80, piercing: 0 }, range: 30, acc: 0, radius: 4.5, edge: 0.2, reach: 0,
-    rof: 1.2, mag: 2, reload: 0, supp: 1, spread: 0, kick: 0.02, auto: false,
+    rof: 1.2, mag: 2, reload: 0, supp: 2, spread: 0, kick: 0.02, auto: false,
   },
   smoke: { // hurts nobody; mag works as for grenades: see SMOKE in rules.ts
     name: 'Smoke canisters', dmg: { bullet: 0, explosion: 0, piercing: 0 }, range: 0, acc: 0,
@@ -57,15 +58,15 @@ export const WEAP: Record<WeaponKey, WeaponDef> = {
   },
   satchel: { // an officer's: see SATCHEL in rules.ts. Its owner is not spared
     name: 'Satchel charge', dmg: { bullet: 0, explosion: 400, piercing: 1360 }, range: 0, acc: 0, radius: 7, edge: 0.15, reach: 3.5,
-    rof: 1, mag: 1, reload: 0, supp: 1, spread: 0, kick: 0, auto: false,
+    rof: 1, mag: 1, reload: 0, supp: 4, spread: 0, kick: 0, auto: false,
   },
   bazooka: {
-    name: 'Bazooka', dmg: { bullet: 0, explosion: 0, piercing: 360 }, range: 45, acc: 0, miss: 0.3, missPer: 0.025, radius: 2.5, edge: 0.2,
+    name: 'Bazooka', dmg: { bullet: 0, explosion: 0, piercing: 360 }, range: 32, acc: 0, miss: 0.3, missPer: 0.025, radius: 2.5, edge: 0.2,
     rof: 1, mag: 1, reload: 5.5, supp: 1, setup: 1.2, speed: 42, spread: 0.006, adsSpread: 0.3, kick: 0.05, auto: false,
   },
   cannon: {
-    name: 'Tank gun', dmg: { bullet: 0, explosion: 140, piercing: 350 }, range: 55, acc: 0, miss: 0.3, missPer: 0.025, moveMiss: 3, radius: 7, edge: 0.2,
-    rof: 1, mag: 1, reload: 5, supp: 1, speed: 75, spread: 0.003, adsSpread: 0.3, kick: 0.03, auto: false,
+    name: 'Tank gun', dmg: { bullet: 0, explosion: 140, piercing: 350 }, range: 40, acc: 0, miss: 0.3, missPer: 0.025, moveMiss: 3, radius: 7, edge: 0.2,
+    rof: 1, mag: 1, reload: 5, supp: 2, speed: 75, spread: 0.003, adsSpread: 0.3, kick: 0.03, auto: false,
   },
   binoc: { name: 'Binoculars', dmg: { bullet: 0, explosion: 0, piercing: 0 }, range: 0, acc: 0, rof: 1, mag: 0, reload: 0, supp: 0, spread: 0, kick: 0, auto: false, scope: [3, 10] },
   truck: { name: 'Supply truck', dmg: { bullet: 0, explosion: 0, piercing: 0 }, range: 0, acc: 0, rof: 1, mag: 0, reload: 0, supp: 0, spread: 0, kick: 0, auto: false }, // unarmed

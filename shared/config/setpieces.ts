@@ -12,4 +12,4 @@ export const TOWER: { height: number; teams: number; aim: number; hp: number; ta
  *  Vehicles over the water fall with it. After that men wade there, and vehicles need another crossing */
 export const BRIDGE: { hp: number; takes: Takes } = { hp: 1100, takes: { bullet: 0, explosion: 1, piercing: 1 } };
 /** crates and fuel drums. `takes`: what hurts it. The rest is the blast when it goes up, which spares neither side */
-export const DUMP: { hp: number; takes: Takes; dmg: Damage; radius: number; edge: number; reach: number } = { hp: 220, takes: { bullet: 0.3, explosion: 1, piercing: 0.22 }, dmg: { bullet: 0, explosion: 260, piercing: 0 }, radius: 13, edge: 0.15, reach: 3 };
+export const DUMP: { hp: number; takes: Takes; dmg: Damage; radius: number; edge: number; reach: number; supp: number } = { hp: 220, takes: { bullet: 0.3, explosion: 1, piercing: 0.22 }, dmg: { bullet: 0, explosion: 260, piercing: 0 }, radius: 13, edge: 0.15, reach: 3, supp: 4 };
