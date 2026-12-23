@@ -36,10 +36,10 @@ test('the message can name an officer, and nothing but a whole number in range',
 
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 class Wire extends EventEmitter { OPEN = 1; readyState = 1; bufferedAmount = 0; got: ServerMsg[] = []; snap: Snapshot | null = null;
-  constructor(room: Room, name: string, team: number, role: string, host = '') { super(); room.connect(this as unknown as WebSocket, '127.0.0.1'); this.say({ t: 'hello', v: PROTOCOL, name, host, token: '', takeover: true }); this.say({ t: 'set', team, role }); this.say({ t: 'set', ready: true }); }
+  constructor(room: Room, name: string, team: number, role: string) { super(); room.connect(this as unknown as WebSocket, '127.0.0.1'); this.say({ t: 'hello', v: PROTOCOL, name, token: '', takeover: true }); this.say({ t: 'set', team, role }); this.say({ t: 'set', ready: true }); }
   send(d: string | Uint8Array<ArrayBuffer>) { if (typeof d === 'string') this.got.push(JSON.parse(d) as ServerMsg); else this.snap = decodeSnapshot(d.buffer); } say(m: object) { this.emit('message', JSON.stringify(m), false); } ping() { this.emit('pong'); } terminate() {} close() {} }
 test('the server takes an enemy officer on his own whom the side can see, and nobody else', async () => {
-  const errors: string[] = [], room = new Room({ countdownMs: 10, log: s => { if (/error/.test(s)) errors.push(s); } }), a = new Wire(room, 'A', 0, 'commander', room.hostKey), b = new Wire(room, 'B', 1, 'officer'), c = new Wire(room, 'C', 0, 'officer'); room.start();
+  const errors: string[] = [], room = new Room({ countdownMs: 10, log: s => { if (/error/.test(s)) errors.push(s); } }), a = new Wire(room, 'A', 0, 'commander'), b = new Wire(room, 'B', 1, 'officer'), c = new Wire(room, 'C', 0, 'officer'); room.start();
   try {
     a.say({ t: 'start', sandbox: false }); for (const w of [a, b, c]) w.say({ t: 'loaded' }); for (let i = 0; i < 400 && !a.snap; i++) await wait(20); room.stop(); assert.ok(a.snap);
     const g = (room as unknown as { game: Game }).game, of = (t: number) => [...g.players.values()].find(p => p.team === t && p.role === 'officer')!, p = of(1), o = p.officer!, mine = of(0).officer!, q = g.squadsOf(0).find(s => !s.leader)!; assert.ok(o && mine && q);

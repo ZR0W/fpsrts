@@ -55,6 +55,8 @@ export const BELT = 1.25;
 /** who is moving: a man, something on wheels, or something on tracks */
 export type Body = boolean | 'tracks';
 const wireFor = (b: Body) => (b === 'tracks' ? WIRE.tracks : b ? WIRE.wheels : WIRE.men);
+/** blk: which cells are too close to an obstacle for a body of some size. area: which cells it can get to from each other */
+interface Grid { blk: Uint8Array; area: Int32Array }
 /** What a metre costs a walker (or a vehicle) in each cell of the path grid, next to open level ground. low: the cheapest there is; far: metres of dearer ground, at least, before the nearest cell cheaper than open ground.
  *  road, grass, sand, wire: the balance values it was worked out from */
 interface Going { road: number; grass: number; sand: number; wire: number; cost: Float32Array; low: number; far: Float32Array }
@@ -132,7 +134,7 @@ export class World {
   readonly bridges: Bridge[] = []; /** which bridges are down, and what follows from it: the sides of those that stand, and Terrain.tanks without the others */ private down = ''; private rails: number[][] = []; private tanks: Float32Array | null;
   /** tree trunks, rocks, poles and everything else that is round and never breaks */ readonly posts!: Posts;
   private ter: Terrain; private bw: number; private bh: number; private buckets: Obstacle[][] = [];
-  private gw: number; private gh: number; private grids = new Map<number, Uint8Array>();
+  private gw: number; private gh: number; private grids = new Map<number, Grid>(); /** the same without walls and houses: it stays as it is when a wall falls */ private bare = new Map<number, Uint8Array>();
   private g: Float32Array; private h: Float32Array; private from: Int32Array; private stamp: Int32Array; private shut: Int32Array; private stampN = 0;
 
   constructor(map: MapDef) {
@@ -189,7 +191,7 @@ export class World {
   /** after a bridge goes, or is back for the next match: the river below it is a river again, for feet, wheels and routes */
   private span() {
     const down = this.bridges.map(b => +b.ob.broken).join(''); if (down === this.down || (!this.down && !down.includes('1'))) return; this.down = down;
-    const up = this.bridges.filter(b => !b.ob.broken), at = up.map(b => b.at), { map, hx, hz } = this, { shore } = this.ter; this.rails = up.flatMap(b => b.rails); this.tall = null; this.ways = [null, null, null]; this.tanks = this.ter.tanks;
+    const up = this.bridges.filter(b => !b.ob.broken), at = up.map(b => b.at), { map, hx, hz } = this, { shore } = this.ter; this.rails = up.flatMap(b => b.rails); this.tall = null; this.ways = [null, null, null]; this.bare.clear(); this.tanks = this.ter.tanks;
     if (up.length === this.bridges.length || !this.tanks) return; const near = this.tanks = this.tanks.slice();
     for (const { ob: o } of this.bridges) if (o.broken) spots(map, o.x0 - FAR, o.x1 + FAR, o.z0 - FAR, o.z1 + FAR, 0, (x, z) => { let m = banks(map, shore, at, x, z); for (const [wx, wz, r] of map.woods ?? []) m = Math.min(m, Math.sqrt((x - wx) ** 2 + (z - wz) ** 2) - r); near[x + hx + (z + hz) * (map.w + 1)] = m; });
   }
@@ -383,10 +385,9 @@ export class World {
   // ---------- path finding ----------
   private cellOf(x: number, z: number) { return clamp(Math.floor((x + this.hx) / CELL), 0, this.gw - 1) + clamp(Math.floor((z + this.hz) / CELL), 0, this.gh - 1) * this.gw; }
   private cellPt(c: number): Vec2 { return { x: -this.hx + ((c % this.gw) + 0.5) * CELL, z: -this.hz + (Math.floor(c / this.gw) + 0.5) * CELL }; }
-  /** which cells are too close to an obstacle, worked out once for each body size and again when a wall falls */
-  private grid(gap: number) {
-    let b = this.grids.get(gap); if (b) return b; b = new Uint8Array(this.gw * this.gh); this.grids.set(gap, b); const { gw, gh, hx, hz } = this;
-    for (const o of this.obs) if (!o.broken && o.body !== 'bridge') for (let j = Math.max(0, Math.floor((o.z0 - gap + hz) / CELL)); j < gh && (j + 0.5) * CELL - hz < o.z1 + gap; j++) for (let i = Math.max(0, Math.floor((o.x0 - gap + hx) / CELL)); i < gw && (i + 0.5) * CELL - hx < o.x1 + gap; i++) if ((i + 0.5) * CELL - hx > o.x0 - gap && (j + 0.5) * CELL - hz > o.z0 - gap) b[i + j * gw] = 1;
+  /** which cells are too close to water, trees, rocks and the like, or the side of a bridge */
+  private terrain(gap: number) {
+    let b = this.bare.get(gap); if (b) return b; b = new Uint8Array(this.gw * this.gh); this.bare.set(gap, b); const { gw, gh, hx, hz } = this;
     for (const p of this.posts.walls[+(gap > 1.15)]) { const R = p.r + gap; for (let j = Math.max(0, Math.floor((p.z - R + hz) / CELL)); j < gh && (j + 0.5) * CELL - hz < p.z + R; j++) for (let i = Math.max(0, Math.floor((p.x - R + hx) / CELL)); i < gw && (i + 0.5) * CELL - hx < p.x + R; i++) { const x = (i + 0.5) * CELL - hx - p.x, z = (j + 0.5) * CELL - hz - p.z; if (x * x + z * z < R * R) b[i + j * gw] = 1; } }
     if (gap <= 1.15) { for (const r of this.rails) for (let j = 0, c = 0; j < gh; j++) for (let i = 0; i < gw; i++, c++) { const x = (i + 0.5) * CELL - hx, z = (j + 0.5) * CELL - hz; if (x > Math.min(r[0], r[2]) - 2 && x < Math.max(r[0], r[2]) + 2 && toLine(x, z, r[0], r[1], r[2], r[3]) < 1.01) b[c] = 1; } }
     else if (this.ter.tanks) {
@@ -394,8 +395,27 @@ export class World {
       // two free cells can still have a tight spot between them, beside the end of a small bridge say: the tighter of the two is closed
       for (let j = 0, c = 0; j < gh; j++) for (let i = 0; i < gw; i++, c++) if (free[c] >= gap && free[c] < gap + 1.5) for (let q = 0; q < 8; q++) { const x = i + STEP_I[q], z = j + STEP_J[q], o = x + z * gw; if (x < 0 || z < 0 || x >= gw || z >= gh || free[o] < free[c]) continue; if ([0.25, 0.5, 0.75].some(u => this.room((lerp(i, x, u) + 0.5) * CELL - hx, (lerp(j, z, u) + 0.5) * CELL - hz, gap) < gap - 0.1)) { b[c] = 1; break; } }
     }
-    if (gap > 1) for (const H of this.houses) if (this.roofUp(H)) for (let j = Math.floor((H.z0 + hz) / CELL); j * CELL - hz < H.z1; j++) for (let i = Math.floor((H.x0 + hx) / CELL); i * CELL - hx < H.x1; i++) b[i + j * gw] = 1; // no parking in the parlour
     return b;
+  }
+  /** which cells are too close to an obstacle, worked out once for each body size and again when a wall falls */
+  private grid(gap: number): Grid {
+    const old = this.grids.get(gap); if (old) return old; const b = this.terrain(gap).slice(), { gw, gh, hx, hz } = this;
+    for (const o of this.obs) if (!o.broken && o.body !== 'bridge') for (let j = Math.max(0, Math.floor((o.z0 - gap + hz) / CELL)); j < gh && (j + 0.5) * CELL - hz < o.z1 + gap; j++) for (let i = Math.max(0, Math.floor((o.x0 - gap + hx) / CELL)); i < gw && (i + 0.5) * CELL - hx < o.x1 + gap; i++) if ((i + 0.5) * CELL - hx > o.x0 - gap && (j + 0.5) * CELL - hz > o.z0 - gap) b[i + j * gw] = 1;
+    if (gap > 1) for (const H of this.houses) if (this.roofUp(H)) for (let j = Math.floor((H.z0 + hz) / CELL); j * CELL - hz < H.z1; j++) for (let i = Math.floor((H.x0 + hx) / CELL); i * CELL - hx < H.x1; i++) b[i + j * gw] = 1; // no parking in the parlour
+    const made = { blk: b, area: this.areas(b) }; this.grids.set(gap, made); return made;
+  }
+  /** Numbers the parts of a grid that are cut off from each other, from 1 on; 0 is a blocked cell. Steps along the sides are enough: search() goes from corner to corner only where both cells beside the corner are free */
+  private areas(blk: Uint8Array) {
+    const { gw, from: todo } = this, n = blk.length, area = new Int32Array(n); let id = 0;
+    for (let c0 = 0; c0 < n; c0++) {
+      if (blk[c0] || area[c0]) continue; area[c0] = ++id; todo[0] = c0; let k = 1;
+      while (k) {
+        const c = todo[--k], i = c % gw;
+        if (i > 0 && !blk[c - 1] && !area[c - 1]) { area[c - 1] = id; todo[k++] = c - 1; } if (i < gw - 1 && !blk[c + 1] && !area[c + 1]) { area[c + 1] = id; todo[k++] = c + 1; }
+        if (c >= gw && !blk[c - gw] && !area[c - gw]) { area[c - gw] = id; todo[k++] = c - gw; } if (c < n - gw && !blk[c + gw] && !area[c + gw]) { area[c + gw] = id; todo[k++] = c + gw; }
+      }
+    }
+    return area;
   }
   /** the height of the ground in the middle of each cell, and the steepest way from one to the next */
   private tall: Float32Array | null = null; private steep = 0;
@@ -441,19 +461,33 @@ export class World {
     }
     return best >= 0 ? best : any >= 0 ? any : c;
   }
+  /** the cell of this area that is nearest to a point, and of equally near ones the nearest to the start */
+  private nearestIn(id: number, area: Int32Array, x: number, z: number, sx: number, sz: number) {
+    const { gw, gh } = this, c = this.cellOf(x, z), ci = c % gw, cj = (c - ci) / gw; let best = -1, bd = Infinity, bs = Infinity;
+    for (let ring = 0; ring < Math.max(gw, gh) && (ring - 0.5) * CELL <= bd; ring++) for (let j = Math.max(0, cj - ring); j <= Math.min(gh - 1, cj + ring); j++) {
+      for (let i = ci - ring, step = Math.abs(j - cj) === ring ? 1 : 2 * ring; i <= ci + ring; i += step) {
+        if (i < 0 || i >= gw || area[i + j * gw] !== id) continue; const p = this.cellPt(i + j * gw), d = Math.hypot(p.x - x, p.z - z); if (d > bd + 0.001) continue;
+        const ds = Math.hypot(p.x - sx, p.z - sz); if (d < bd - 0.001 || ds < bs) { bd = d; bs = ds; best = i + j * gw; }
+      }
+    }
+    return best;
+  }
 
   /** The quickest way, by A* on a 2 m grid and then pulled straight, for a body of radius r: 1 m or more is a vehicle, which has its own pace on each kind of ground; `tracks`: it hardly minds barbed wire. Ends as close as it can get if the target is inside something. */
   findPath(sx: number, sz: number, tx: number, tz: number, r = 0.35, tracks = false): Vec2[] {
     const P = this.probe, t0 = P ? P.now() : 0, path = this.search(sx, sz, tx, tz, r, tracks); P?.add('path finding', P.now() - t0); return path;
   }
   private search(sx: number, sz: number, tx: number, tz: number, r: number, tracks: boolean): Vec2[] {
-    const line = r < 1 ? 0.8 : r + 0.05, blk = this.grid(r < 1 ? 0.9 : r + 0.1), { cost: W, low, far } = this.going(tracks ? 'tracks' : r >= 1), H = this.heights();
+    const line = r < 1 ? 0.8 : r + 0.05, { blk, area } = this.grid(r < 1 ? 0.9 : r + 0.1), { cost: W, low, far } = this.going(tracks ? 'tracks' : r >= 1), H = this.heights();
     const { gw, gh, g: gS, h: hS, from, stamp, shut } = this, straight = this.clearPath(sx, sz, tx, tz, line) ? this.toll(sx, sz, tx, tz, W) : Infinity;
     // The least that `d` metres can cost, from height `y0` to `y1`, of which at least `off` are not on a road (unless none are). Going down never saves more than going up the same way costs, so the hills between don't matter
     const { up, down, least, most } = SLOPE, k = Math.min(up, down, this.steep ? (1 / least - 1) / this.steep : 0), dear = (1 - low) / most, bound = (d: number, y0: number, y1: number, off: number) => low * Math.max(0, d + k * (y1 - y0)) + dear * Math.min(d, off);
     if (straight < Infinity) { const a = this.cellOf(sx, sz), b = this.cellOf(tx, tz); if (straight <= bound(Math.hypot(tx - sx, tz - sz), H[a], H[b], far[a] + far[b]) + 1) return [{ x: tx, z: tz }]; }
     // there may be a quicker way round, by a road say. It need not look further than the straight way costs; the grid's zigzags make a route look up to 8% longer than it is
-    const s = this.freeNear(sx, sz, blk, r), t = this.freeNear(tx, tz, blk, r), N = ++this.stampN, limit = straight * 1.08;
+    const s = this.freeNear(sx, sz, blk, r), N = ++this.stampN, limit = straight * 1.08; let t = this.freeNear(tx, tz, blk, r);
+    if (area[s] && area[s] !== area[t]) { // no way there: rather than look everywhere, go as close as possible. If there is no free cell round the start either, the search ends at once anyway
+      if (straight < Infinity) return [{ x: tx, z: tz }]; t = this.nearestIn(area[s], area, tx, tz, sx, sz);
+    }
     const hf: number[] = [], hc: number[] = []; // a heap: the best guess at each route's whole cost, and the cell it has got to
     const push = (f: number, c: number) => { let i = hf.length; hf.push(f); hc.push(c); while (i) { const p = (i - 1) >> 1; if (hf[p] <= f) break; hf[i] = hf[p]; hc[i] = hc[p]; i = p; } hf[i] = f; hc[i] = c; };
     const drop = () => { // takes the best one off

@@ -6,9 +6,11 @@ The host picks the computer's difficulty (how much income it gets) and personali
 
 ## Play
 
-**Host:** double-click `start.cmd` (or run `npm start`). Your browser opens as the host. Keep that link private, because it controls the room.
+**Start the server:** double-click `start.cmd` (or run `npm start`). Your browser opens the game.
 
 **Everyone else:** open the address shown in the lobby in Chrome or Edge and type a name. Nothing to install.
+
+**The host** is whoever joins first, on any PC. *Make host* beside a player's name in the lobby hands the role over.
 
 - `npm run local`: play on this PC only.
 - `node server/main.ts --ip 192.168.1.20 --port 8000`: choose the address or port.
@@ -76,13 +78,13 @@ On generated maps the Allies get a supply truck to make up for them.
 
 **Airstrike** (commander, H): press where it should hit, inside a green circle, drag for the direction, let go. It costs 200 manpower, bombs a 40 by 11 m strip after 6 seconds, marks it with red smoke that nearby enemies also see, and takes 75 seconds to be ready again. It does not hurt your own side. The computer commander uses it too.
 
-If someone drops out, their place is held for two minutes and refreshing the page returns them to it. The match pauses for the host, and the computer covers for a missing commander after 20 seconds.
+If someone drops out, their place is held for two minutes and refreshing the page returns them to it. The match pauses for the host. If the host leaves, or is away longer than that, the role passes to the connected player who joined earliest. The computer covers for a missing commander after 20 seconds.
 
 ## What keeps it on your network
 
 - The server listens on one private address only, never on the internet-facing or IPv6 ones, and drops connections from outside that subnet.
 - It checks the address and the website each connection came from, so a web page open in a player's browser can't reach it.
-- Anyone on the same network can join until the host sets Room to Locked; the host can also remove players. Host controls need the host key. Floods and malformed messages are cut off.
+- Anyone on the same network can join until the host sets Room to Locked; the host can also remove players. Only the host's own connection can use the host controls, but the host is simply whoever joined first. Floods and malformed messages are cut off.
 - The server decides everything. A player's PC is sent only what that player may know, so hidden enemies can't be revealed by a modified page.
 - The game loads nothing from the internet. The server stores one thing: performance logs in `logs/`, on this PC only. They hold player numbers, roles, frame rates and graphics chip names, but no names, addresses or chat.
 - Traffic is plain HTTP, not encrypted: someone already on your Wi-Fi with the right tools could read it. Don't use a real password as a name or chat message. Don't set up port forwarding for it.

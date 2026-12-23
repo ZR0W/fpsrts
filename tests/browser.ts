@@ -32,17 +32,18 @@ const standIn = () => {
   Object.defineProperty(Document.prototype, 'pointerLockElement', { get: () => held, configurable: true });
   Element.prototype.requestPointerLock = function (this: Element) { set(this); return Promise.resolve(); }; Document.prototype.exitPointerLock = () => set(null);
 };
-async function open(who: string, hash = '') {
+async function open(who: string) {
   const p = await (await b.newContext({ viewport: { width: 1440, height: 860 }, ...(soft && { deviceScaleFactor: 0.3 }) })).newPage(); if (!process.argv.includes('--real-mouse')) await p.addInitScript(standIn); p.on('pageerror', e => fails.push(`${who}: ${e.message}`)); p.on('console', m => { if (m.type() === 'error' || (m.type() === 'warning' && !(soft ? /GPU stall|GL Driver|KHR_parallel_shader_compile/ : /GPU stall|GL Driver/).test(m.text()))) fails.push(`${who}: ${m.text()}`); }); p.on('request', r => { if (!r.url().startsWith(url) && !/^(data|blob):/.test(r.url())) fails.push(`${who} reached outside the server: ${r.url()}`); });
-  await p.goto(url + hash); await p.waitForSelector('#join:not([hidden])'); await p.fill('#name', who); await p.click('#joinform button'); await p.waitForSelector('#lobby:not([hidden])'); return p;
+  await p.goto(url); await p.waitForSelector('#join:not([hidden])'); await p.fill('#name', who); await p.click('#joinform button'); await p.waitForSelector('#lobby:not([hidden])'); return p;
 }
 const sc = <T>(p: Page, f: string) => p.evaluate(`(() => { const m = __sc.match; return ${f}; })()`) as Promise<T>;
 /** polls from outside: the page's own security policy forbids evaluating strings inside it */
 async function until(p: Page, f: string, ms = 40000) { for (const end = Date.now() + ms; ; await new Promise(r => setTimeout(r, 40))) { if (await p.evaluate(f).catch(() => false)) return; if (Date.now() > end) throw new Error(`timed out waiting for ${f}`); } }
 try {
-  const A = await open('Ada', `#host=${room.hostKey}`), B = await open('<b>Bo</b>');
-  assert.equal(await A.evaluate('location.hash'), ''); await A.waitForSelector('.pn:text("<b>Bo</b>")'); ok('host and guest join; a name cannot inject HTML');
+  const A = await open('Ada'), B = await open('<b>Bo</b>');
+  await A.waitForSelector('.pn:text("<b>Bo</b>")'); ok('host and guest join; a name cannot inject HTML');
   await B.click('.swatch:nth-child(4)'); await B.fill('#chatin', 'hello there'); await B.press('#chatin', 'Enter'); await A.waitForSelector('#chatlog :text("hello there")'); await A.selectOption('select:has(option[value=turtle])', 'turtle'); await B.waitForSelector('.cpu:text("Turtle")'); assert.ok(await B.isDisabled('select:has(option[value=turtle])')); ok('the host picks the computer personality and everyone sees it'); assert.ok(await B.isDisabled('.check input')); await A.click('.check input'); await until(B, '__sc.room.cheats'); ok('the host can allow cheats'); await shot(A, '1-lobby');
+  assert.equal(await B.locator('.give').count(), 0); await A.click('.give'); await B.waitForSelector('#toast:text("You are now the host")'); await B.waitForSelector('.give'); assert.ok(await A.isDisabled('.check input')); assert.equal(await A.locator('.give').count(), 0); await B.click('.give'); await A.waitForSelector('.give'); ok('the first to join is the host, and can hand that over and get it back');
   assert.ok(await A.isDisabled('#go .big')); await B.click('#go .big'); await A.click('#go .big:not([disabled])'); ok('chat, colors and ready work; the host can only start when everyone is ready');
   for (const p of [A, B]) await until(p, '__sc.room.phase === "playing" && __sc.match?.head'); ok('both load and the match starts');
   for (const p of [A, B]) await until(p, '(s => s.on && s.sounds.hmg === 2 && s.sounds.grass === 4 && s.sounds.dirt === 4 && s.sounds.wood === 4 && s.sounds.soft === 3 && s.sounds.metal === 3 && s.sounds.stone === 3 && s.sounds.plank === 2)(__sc.audio)');
