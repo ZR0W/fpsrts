@@ -31,7 +31,7 @@ export interface Soldier {
   officer: boolean; color: number; inactive: boolean; vehicle: boolean; lastCombat: number; /** near a supply truck: fires and reloads faster */ fast: boolean;
   /** when he last fought in a way that lastCombat leaves out: see fought() in medic.ts */ acted: number; /** the medics are at work on him */ mended: boolean; /** an officer: health a second he is getting back by himself */ rest: number;
   // in a squad led by a player: stay put, or run to a place near the leader (follow) or to cover
-  follow: boolean; goal: Vec2 | null; way: Vec2 | null; wayT: number; coverT: number;
+  follow: boolean; goal: Vec2 | null; way: Vec2 | null; /** `way` is as near as he can get: nothing lies beyond it */ wayEnd: boolean; wayT: number; coverT: number;
 }
 export interface Squad {
   id: number; team: Team; type: SquadType; men: Soldier[]; cx: number; cz: number; px: number; pz: number; face: number;
@@ -236,7 +236,7 @@ export class Game {
   // ---------- creating things ----------
   private mkSoldier(team: Team, sq: Squad | null, w: WeaponKey, hp: number, x: number, z: number): Soldier {
     const yaw = this.facing(team);
-    const s: Soldier = { id: this.nextId++, team, sq, w, hp, maxhp: hp, x, z, yaw, tyaw: yaw, cd: this.rnd(0, 1), ammo: WEAP[w].mag, mags: null, rel: 0, rt: this.rnd(0, 0.4), tgt: null, alive: true, deadT: 0, moving: false, ctl: null, officer: false, color: 255, inactive: false, vehicle: !!vehicleOf(w), lastCombat: -99, fast: false, acted: -99, mended: false, rest: 0, follow: false, goal: null, way: null, wayT: 0, coverT: 0 };
+    const s: Soldier = { id: this.nextId++, team, sq, w, hp, maxhp: hp, x, z, yaw, tyaw: yaw, cd: this.rnd(0, 1), ammo: WEAP[w].mag, mags: null, rel: 0, rt: this.rnd(0, 0.4), tgt: null, alive: true, deadT: 0, moving: false, ctl: null, officer: false, color: 255, inactive: false, vehicle: !!vehicleOf(w), lastCombat: -99, fast: false, acted: -99, mended: false, rest: 0, follow: false, goal: null, way: null, wayEnd: false, wayT: 0, coverT: 0 };
     this.soldiers.push(s); return s;
   }
   spawnSquad(team: Team, type: SquadType, x: number, z: number, men = TYPES[type].men): Squad {
@@ -494,7 +494,7 @@ export class Game {
         else {
           const rng = (sq.type === 'mortar' ? 55 : WEAP[T.heavy ?? T.weapon].range) * 0.8;
           if (Math.hypot(ts.px - sq.cx, ts.pz - sq.cz) > rng || (sq.type !== 'mortar' && !this.world.los(sq.cx, sq.cz, ts.px, ts.pz))) {
-            sq.repath -= dt; if (sq.repath <= 0 || !sq.path.length) { sq.path = this.route(sq, ts.px, ts.pz); sq.repath = 1.5; }
+            sq.repath -= dt; if (sq.repath <= 0) /* not sooner, even at the end of the path: if the target is out of reach, each search goes over the whole map */ { sq.path = this.route(sq, ts.px, ts.pz); sq.repath = 1.5; }
           } else { halt = true; sq.face = Math.atan2(ts.px - sq.cx, ts.pz - sq.cz); }
         }
       }
@@ -557,15 +557,15 @@ export class Game {
   /** the next step towards a place: straight there if nothing is in the way, otherwise round it */
   private wayTo(m: Soldier, x: number, z: number, r: number, dt: number): Vec2 {
     const near = (p: Vec2) => dd2(p.x, p.z, m.x, m.z) < (r > 1 ? 1.2 : 0.4) ** 2;
-    if ((m.wayT -= dt) <= 0 || (m.way && near(m.way))) {
-      m.wayT = 0.4; m.way = null; if (!this.world.clearPath(m.x, m.z, x, z, r - 0.06)) { const p = this.world.findPath(m.x, m.z, x, z, r); m.way = p.find(q => !near(q)) ?? p[p.length - 1]; }
+    if ((m.wayT -= dt) <= 0 || (m.way && !m.wayEnd && near(m.way))) {
+      m.wayT = 0.4; m.way = null; m.wayEnd = false; if (!this.world.clearPath(m.x, m.z, x, z, r - 0.06)) { const p = this.world.findPath(m.x, m.z, x, z, r); const next = p.find(q => !near(q)); m.way = next ?? p[p.length - 1]; m.wayEnd = !next; }
     }
     return m.way ?? { x, z };
   }
   /** A man in a player's squad holds his ground and fights from there. Once the leader is well away he runs to his own place around them. */
   private besideLeader(m: Soldier, L: Soldier, k: number, n: number, spd: number, dt: number) {
-    if (!m.follow && dd2(m.x, m.z, L.x, L.z) > FOLLOW_R ** 2) { m.follow = true; m.wayT = 0; }
-    if (m.follow && (m.wayT -= dt) <= 0) {
+    if (!m.follow && dd2(m.x, m.z, L.x, L.z) > FOLLOW_R ** 2) m.follow = true;
+    if ((m.wayT -= dt) <= 0 && m.follow) { // it runs on while he stands, so that he sets off at once, but does not search again and again if he cannot get any nearer
       const a = (k + 0.5) / n * TAU, r = 4.5 + (k % 2) * 2.5, spot = { x: L.x + Math.sin(a) * r, z: L.z + Math.cos(a) * r }; this.world.pushOut(spot, 0.6);
       const route = this.world.findPath(m.x, m.z, spot.x, spot.z); m.goal = route.at(-1) ?? spot; /* as near as he can get: a spot right beside a wall is out of reach */ m.way = route[0]; m.wayT = 0.5;
     }
