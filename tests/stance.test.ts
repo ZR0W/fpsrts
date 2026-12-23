@@ -10,10 +10,10 @@ import { World } from '../shared/world.ts';
 import { Game, type Soldier } from '../sim/game.ts';
 import { lowBody, received } from '../sim/stance.ts';
 import { viewFor } from '../sim/view.ts';
-import { SMALL } from './small-map.ts';
+import { ASIDE, SMALL } from './small-map.ts';
 
 afterEach(() => applyTuning({}));
-const EMPTY: MapDef = { ...SMALL, buildings: [], grass: [], hedges: [], roads: [] }, DT = 1 / 30, R = RECEIVED;
+const EMPTY: MapDef = { ...SMALL, points: ASIDE, buildings: [], grass: [], hedges: [], roads: [] }, DT = 1 / 30, R = RECEIVED;
 const near = (a: number, b: number, why = '', by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${why} ${a}, not ${b}`);
 const field = (map: MapDef = EMPTY) => {
   const g = new Game(new World(map), { seed: 5, difficulty: 'normal', tickets: 500, sandbox: false }, [{ id: 1, name: 'A', team: 0, role: 'officer', color: 1 }, { id: 2, name: 'B', team: 1, role: 'officer', color: 2 }]);

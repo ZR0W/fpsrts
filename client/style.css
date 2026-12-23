@@ -16,6 +16,7 @@ input[type=text],select{font:inherit;font-size:14px;color:#e8e4d4;background:#1a
 input[type=range]{width:100%;accent-color:#d9c98f}
 label{display:block;margin:8px 0}label>span{display:block;color:#b9c09f;font-size:12px;margin-bottom:3px}
 .seed input{width:90px;margin-right:6px}
+.wishes{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:0 8px;align-items:end;border-left:2px solid #454b3b;padding-left:10px}.wishes label{margin:4px 0}.wishes select{padding:5px 6px;font-size:13px}.wishes button{margin:4px 0}
 label.check{display:flex;gap:8px;align-items:center}label.check>span{margin:0;font-size:13px;color:inherit}
 .hud{position:fixed;inset:0;pointer-events:none;z-index:5}
 /* ---- command view ---- */

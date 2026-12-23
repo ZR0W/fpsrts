@@ -297,7 +297,7 @@ export class Game {
     sq.order = o; sq.path = this.route(sq, o.x, o.z);
   }
 
-  private route(sq: Squad, x: number, z: number) { return this.world.findPath(sq.cx, sq.cz, x, z, vehicleOf(TYPES[sq.type].weapon)?.r); }
+  private route(sq: Squad, x: number, z: number) { return this.world.findPath(sq.cx, sq.cz, x, z, vehicleOf(TYPES[sq.type].weapon)?.r, sq.type === 'tank'); }
 
   // ---------- combat ----------
   /** the share of each kind of damage that gets through to this soldier or vehicle */
@@ -505,7 +505,7 @@ export class Game {
         // wait for anyone who has fallen behind, though not for ever
         const behind = men.some(m => !m.ctl && dd2(m.x, m.z, sq.cx, sq.cz) > 81); sq.waitT = behind ? sq.waitT + dt : 0;
         let ease = 1; if (d > 0.01 && sq.waitT < 6) for (const m of men) if (!m.ctl) ease = Math.min(ease, (9 - ((sq.cx - m.x) * dx + (sq.cz - m.z) * dz) / d) / 5); // and go easy once somebody trails by more than 4 m, in deep sand beside a road say, so that nobody has to stop
-        const step = behind && sq.waitT < 6 ? 0 : spd * (d > 0.01 ? this.world.climb(sq.cx, sq.cz, dx / d, dz / d, T.vehicle) : 1) * Math.max(0.25, ease) * dt;
+        const step = behind && sq.waitT < 6 ? 0 : spd * (d > 0.01 ? this.world.climb(sq.cx, sq.cz, dx / d, dz / d, sq.type === 'tank' ? 'tracks' : T.vehicle) : 1) * Math.max(0.25, ease) * dt;
         if (d > 0.01) sq.face = turn(sq.face, Math.atan2(dx, dz), 6 * dt);
         if (d <= step) { sq.cx = wp.x; sq.cz = wp.z; sq.path.shift(); if (!sq.path.length && o.k !== 'attack') this.nextOrder(sq); }
         else { sq.cx += dx / d * step; sq.cz += dz / d * step; }
@@ -529,14 +529,15 @@ export class Game {
       else { lat = (i - (n - 1) / 2) * 2.3; back = (i % 2) * 1.6; }
       let px = sq.cx, pz = sq.cz; // his place, pulled in towards the middle if a wall is in the way
       for (const s of [1, 0.5]) { const x = sq.cx + (fz * lat - fx * back) * s, z = sq.cz - (fx * lat + fz * back) * s; if (this.world.clearPath(sq.cx, sq.cz, x, z, 0.4)) { px = x; pz = z; break; } }
-      const V = vehicleOf(m.w), d = Math.hypot(px - m.x, pz - m.z), to = this.wayTo(m, px, pz, V?.r ?? 0.35, dt), dx = to.x - m.x, dz = to.z - m.z, hop = Math.hypot(dx, dz) || 1;
+      const V = vehicleOf(m.w), slot = { x: px, z: pz }; this.world.posts.push(slot, V?.r ?? 0.35); px = slot.x; pz = slot.z; // nobody can stand in a tree
+      const d = Math.hypot(px - m.x, pz - m.z), to = this.wayTo(m, px, pz, V?.r ?? 0.35, dt), hop = Math.hypot(to.x - m.x, to.z - m.z) || 1, { x: ux, z: uz } = this.world.posts.aside(m.x, m.z, (to.x - m.x) / hop, (to.z - m.z) / hop, V?.r ?? 0.35, hop);
       if (V) { // a car turns towards its slot and drives forward, slowing in tight turns
         m.moving = d > 0.8;
-        if (m.moving) { const want = Math.atan2(dx, dz); m.yaw = turn(m.yaw, want, V.aiTurn * dt); const st = Math.min(hop, spd * 1.3 * Math.max(m.w === 'cannon' ? 0 : 0.15, Math.cos(wrapA(want - m.yaw))) * this.world.climb(m.x, m.z, Math.sin(m.yaw), Math.cos(m.yaw), true) * dt); m.x += Math.sin(m.yaw) * st; m.z += Math.cos(m.yaw) * st; }
+        if (m.moving) { const want = Math.atan2(ux, uz); m.yaw = turn(m.yaw, want, V.aiTurn * dt); const st = Math.min(hop, spd * 1.3 * Math.max(m.w === 'cannon' ? 0 : 0.15, Math.cos(wrapA(want - m.yaw))) * this.world.climb(m.x, m.z, Math.sin(m.yaw), Math.cos(m.yaw), m.w === 'cannon' ? 'tracks' : true) * dt); m.x += Math.sin(m.yaw) * st; m.z += Math.cos(m.yaw) * st; }
         this.world.pushOut(m, V.r); continue;
       }
       m.moving = d > 0.3;
-      if (m.moving) { const st = Math.min(hop, spd * 1.5 * this.world.climb(m.x, m.z, dx / hop, dz / hop) * dt); m.x += dx / hop * st; m.z += dz / hop * st; m.yaw = turn(m.yaw, Math.atan2(dx, dz), 8 * dt); }
+      if (m.moving) { const st = Math.min(hop, spd * 1.5 * this.world.climb(m.x, m.z, ux, uz) * dt); m.x += ux * st; m.z += uz * st; m.yaw = turn(m.yaw, Math.atan2(ux, uz), 8 * dt); }
       else m.yaw = turn(m.yaw, this.look(m, sq.face), 5 * dt);
       this.world.pushOut(m, 0.35);
     }
@@ -558,7 +559,7 @@ export class Game {
   private wayTo(m: Soldier, x: number, z: number, r: number, dt: number): Vec2 {
     const near = (p: Vec2) => dd2(p.x, p.z, m.x, m.z) < (r > 1 ? 1.2 : 0.4) ** 2;
     if ((m.wayT -= dt) <= 0 || (m.way && !m.wayEnd && near(m.way))) {
-      m.wayT = 0.4; m.way = null; m.wayEnd = false; if (!this.world.clearPath(m.x, m.z, x, z, r - 0.06)) { const p = this.world.findPath(m.x, m.z, x, z, r); const next = p.find(q => !near(q)); m.way = next ?? p[p.length - 1]; m.wayEnd = !next; }
+      m.wayT = 0.4; m.way = null; m.wayEnd = false; if (!this.world.clearPath(m.x, m.z, x, z, r - 0.06)) { const p = this.world.findPath(m.x, m.z, x, z, r, m.w === 'cannon'); const next = p.find(q => !near(q)); m.way = next ?? p[p.length - 1]; m.wayEnd = !next; }
     }
     return m.way ?? { x, z };
   }
@@ -583,7 +584,7 @@ export class Game {
     m.moving = !!m.goal;
     if (m.goal && m.way) {
       const dx = m.way.x - m.x, dz = m.way.z - m.z, d = Math.hypot(dx, dz);
-      if (d > 0.01) { const st = Math.min(d, spd * 1.35 * this.world.climb(m.x, m.z, dx / d, dz / d) * dt); m.x += dx / d * st; m.z += dz / d * st; m.yaw = turn(m.yaw, Math.atan2(dx, dz), 8 * dt); }
+      if (d > 0.01) { const u = this.world.posts.aside(m.x, m.z, dx / d, dz / d, 0.35, d), st = Math.min(d, spd * 1.35 * this.world.climb(m.x, m.z, u.x, u.z) * dt); m.x += u.x * st; m.z += u.z * st; m.yaw = turn(m.yaw, Math.atan2(u.x, u.z), 8 * dt); }
       if (dd2(m.x, m.z, m.goal.x, m.goal.z) < 0.5) { m.follow = false; m.goal = m.way = null; } else if (d < 0.3) m.wayT = 0;
     } else m.yaw = turn(m.yaw, this.look(m, Math.atan2(m.x - L.x, m.z - L.z)), 4 * dt); // otherwise watch outwards
     this.world.pushOut(m, 0.35);

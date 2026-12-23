@@ -28,7 +28,7 @@ export class Foley {
   /** a bullet landing at b */
   impact(b: Vec3, hit: boolean, ents: Ent[]) {
     if (hit) { if (ents.some(e => vehicleOf(e.w) && Math.hypot(e.x - b.x, e.z - b.z) < 3)) snd('metal', b.x, b.z); return; }
-    snd(b.y - this.world.ground(b.x, b.z) > 0.3 ? 'stone' : 'soft', b.x, b.z); // above the ground it can only have hit a wall
+    const on = this.world.posts.at(b.x, b.z, 0.15)?.kind; snd(on === 'tree' || on === 'crate' || on === 'pole' || on === 'leg' ? 'plank' : on === 'barrel' || on === 'flag' ? 'metal' : b.y - this.world.ground(b.x, b.z) > 0.3 ? 'stone' : 'soft', b.x, b.z); // above the ground it can only have hit something solid
   }
   crumble(x: number, z: number) { snd('stone', x, z, false, 1.5); snd('plank', x, z); }
 }
