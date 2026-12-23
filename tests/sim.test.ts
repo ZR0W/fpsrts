@@ -92,13 +92,13 @@ test('officers join squads, take the crew weapon, share a squad and hand it over
   const g = quiet([CMD, OFF, OFF2]), a = g.players.get(2)!, b = g.players.get(3)!, q = g.spawnSquad(0, 'hmg', -60, 30); run(g, 1);
   warp(a, q.px, q.pz); g.joinSquad(a); assert.equal(a.c.wpn, 'hmg'); assert.equal(q.leader, a);
   g.order(q, 'move', 0, 0); assert.equal(q.order.k, 'idle'); // the commander can't pull it away
-  warp(b, q.px, q.pz); g.joinSquad(b); assert.equal(b.c.wpn, 'rifle'); assert.equal(q.leader, a);
-  g.leaveSquad(a); assert.equal(q.leader, b); assert.equal(a.ent, a.officer); assert.equal(a.c.wpn, 'smg'); g.leaveSquad(b); assert.equal(q.leader, null);
+  warp(b, q.px, q.pz); g.joinSquad(b); assert.ok(['srifle', 'ssmg'].includes(b.c.wpn), b.c.wpn); assert.equal(q.leader, a);
+  g.leaveSquad(a); assert.equal(q.leader, b); assert.equal(a.ent, a.officer); assert.equal(a.c.wpn, 'revolver'); g.leaveSquad(b); assert.equal(q.leader, null);
 });
 test('an officer who joins takes over the gun as it is, and hands it back the same way', () => {
   const g = quiet(), p = g.players.get(2)!, q = g.spawnSquad(0, 'hmg', -60, 30), gun = q.men.find(m => m.w === 'hmg')!; run(g, WEAP.hmg.setup! + 2); const arc = q.arc!; assert.ok(q.arc !== null);
-  gun.ammo = 17; p.c.ammo.smg = 5; warp(p, q.px, q.pz); g.joinSquad(p); assert.equal(p.ent, p.officer); assert.equal(gun.w, 'rifle'); assert.equal(p.c.ammo.hmg, 17); assert.equal(p.c.set, 1, 'the gun stays set up'); assert.equal(p.c.setDir, arc); run(g, 0.5); assert.equal(p.c.set, 1);
-  p.c.ammo.hmg = 9; const at = { x: gun.x, z: gun.z }; warp(p, gun.x + 1, gun.z); g.leaveSquad(p); assert.equal(gun.w, 'hmg'); assert.equal(gun.ammo, 9); assert.equal(p.c.ammo.smg, 5, 'his own weapon is as he left it'); run(g, 0.5);
+  gun.ammo = 17; p.c.ammo.revolver = 5; warp(p, q.px, q.pz); g.joinSquad(p); assert.equal(p.ent, p.officer); assert.ok(['srifle', 'ssmg'].includes(gun.w), gun.w); assert.equal(p.c.ammo.hmg, 17); assert.equal(p.c.set, 1, 'the gun stays set up'); assert.equal(p.c.setDir, arc); run(g, 0.5); assert.equal(p.c.set, 1);
+  p.c.ammo.hmg = 9; const at = { x: gun.x, z: gun.z }; warp(p, gun.x + 1, gun.z); g.leaveSquad(p); assert.equal(gun.w, 'hmg'); assert.equal(gun.ammo, 9); assert.equal(p.c.ammo.revolver, 5, 'his own weapon is as he left it'); run(g, 0.5);
   assert.ok(q.setupT >= WEAP.hmg.setup! && q.arc !== null && Math.abs(q.arc - arc) < 0.01, 'still set up'); assert.ok(Math.hypot(gun.x - at.x, gun.z - at.z) < 0.4);
   // half-way through a reload, and through setting up
   const r = g.spawnSquad(0, 'rifle', -60, 45); run(g, 1); for (const m of r.men) { m.ammo = 0; m.rel = 1.5; } warp(p, r.px, r.pz); g.joinSquad(p); assert.equal(p.c.ammo.rifle, WEAP.rifle.mag, 'he has a rifle of his own'); p.c.ammo.rifle = 0; g.leaveSquad(p); g.joinSquad(p); assert.equal(p.c.ammo.rifle, 0); assert.ok(p.c.rel > 0); g.leaveSquad(p); assert.equal(r.men[0].ammo, 0);
@@ -135,10 +135,10 @@ test('a joined squad holds, then follows and spreads out once the officer has go
   warp(p, -35, 3); g.step(DT); assert.equal(g.squadState(q), 'follow'); run(g, 14); assert.equal(g.squadState(q), 'hold');
   for (const a of men) { assert.ok(Math.hypot(a.x - p.ent!.x, a.z - p.ent!.z) < FOLLOW_R); for (const b of men) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 2.5, 'spread out'); }
 });
-test('an officer alone carries an SMG, grenades, smoke and binoculars', () => {
-  const g = quiet(), p = g.players.get(2)!; assert.equal(p.c.wpn, 'smg'); press(g, p, BTN.SLOT2); assert.equal(p.c.wpn, 'grenade'); press(g, p, BTN.SLOT3); assert.equal(p.c.wpn, 'smoke'); press(g, p, BTN.SLOT4); assert.equal(p.ent!.w, 'binoc'); press(g, p, 0, 0.5); g.events = [];
-  press(g, p, BTN.TRIG | BTN.FIRE, 1); assert.ok(!g.events.some(e => e.e === 'shot')); assert.equal(p.c.ads, 1); press(g, p, BTN.SWITCH); assert.equal(p.c.wpn, 'smg');
-  press(g, p, BTN.SLOT4); g.setConnected(p, false); run(g, 0.2); assert.equal(p.ent!.w, 'smg'); assert.deepEqual(kitOf('hmg', 'hmg'), ['hmg']);
+test('an officer alone carries a revolver, grenades, smoke and binoculars', () => {
+  const g = quiet(), p = g.players.get(2)!; assert.equal(p.c.wpn, 'revolver'); press(g, p, BTN.SLOT2); assert.equal(p.c.wpn, 'grenade'); press(g, p, BTN.SLOT3); assert.equal(p.c.wpn, 'smoke'); press(g, p, BTN.SLOT4); assert.equal(p.ent!.w, 'binoc'); press(g, p, 0, 0.5); g.events = [];
+  press(g, p, BTN.TRIG | BTN.FIRE, 1); assert.ok(!g.events.some(e => e.e === 'shot')); assert.equal(p.c.ads, 1); press(g, p, BTN.SWITCH); assert.equal(p.c.wpn, 'revolver');
+  press(g, p, BTN.SLOT4); g.setConnected(p, false); run(g, 0.2); assert.equal(p.ent!.w, 'revolver'); assert.deepEqual(kitOf('hmg', 'hmg'), ['hmg']);
 });
 test('bullets barely scratch a tank; a kneeling player destroys it with four rockets', () => {
   const g = quiet(), p = g.players.get(2)!, t = g.spawnSquad(1, 'tank', -20, 60).men[0], q = g.spawnSquad(0, 'bazooka', -55, 60); g.damage(t, 100, null); assert.ok(Math.abs(t.maxhp - t.hp - 3 * RECEIVED.still) < 1e-9);

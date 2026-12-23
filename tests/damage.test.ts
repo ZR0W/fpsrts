@@ -21,7 +21,7 @@ const mix = (w: WeaponKey, d: Partial<Damage>, more: Tuning = {}) => applyTuning
 
 test('what each weapon is made of', () => {
   const made = (d: Damage) => (Object.keys(DAMAGE_KINDS) as DamageKind[]).filter(k => d[k] > 0).join('+');
-  assert.deepEqual(Object.fromEntries(WEAPON_KEYS.map(k => [k, made(WEAP[k].dmg)])), { rifle: 'bullet', smg: 'bullet', hmg: 'bullet', jeepmg: 'bullet', sniper: 'bullet', mortar: 'explosion', grenade: 'explosion', bazooka: 'piercing', cannon: 'explosion+piercing', satchel: 'explosion+piercing', binoc: '', truck: '', smoke: '' });
+  assert.deepEqual(Object.fromEntries(WEAPON_KEYS.map(k => [k, made(WEAP[k].dmg)])), { rifle: 'bullet', hmg: 'bullet', jeepmg: 'bullet', sniper: 'bullet', mortar: 'explosion', grenade: 'explosion', bazooka: 'piercing', cannon: 'explosion+piercing', satchel: 'explosion+piercing', binoc: '', truck: '', smoke: '', revolver: 'bullet', srifle: 'bullet', ssmg: 'bullet' });
   assert.equal(made(STRIKE.dmg), 'explosion+piercing'); assert.equal(made(HQ_GUN.dmg), 'bullet'); assert.equal(made(DUMP.dmg), 'explosion');
 });
 test('hits to kill', () => {
@@ -52,8 +52,8 @@ test('a rifle with an explosion: it goes off where the bullet lands, for a playe
   applyTuning({ 'weapons.rifle.dmg.explosion': 50, 'weapons.rifle.acc': 0 }); b.hp = b.maxhp; for (let i = 0; i < 20; i++) inside(g).aiFire(a, b); assert.ok(lost(b) > 20 * 50 * 0.3 && lost(b) < 20 * 50, 'near misses count now');
   mix('rifle', { explosion: 50 }, { 'weapons.rifle.radius': 0, 'weapons.rifle.accFar': 1, 'weapons.rifle.fallFrom': 30, 'combat.most': 1 }); b.hp = b.maxhp; c.hp = c.maxhp; b.sq!.supp = 0; WEAP.rifle.acc = 5; inside(g).aiFire(a, b); assert.ok(lost(b) > 69); assert.equal(lost(c), 0, 'radius 0: only what it hits'); assert.ok(Number.isFinite(b.hp));
   // a player, at a wall with somebody just in front of it
-  mix('smg', { explosion: 40 }, { 'weapons.smg.spread': 0 }); const h = make({ ...EMPTY, buildings: [[0, 0, 1.2, 20, 1.15]] }, [{ id: 1, name: 'A', team: 0, role: 'officer', color: 1 }]), p = h.players.get(1)!, o = h.world.obs.find(w => w.low && w.z0 <= 0.2 && w.z1 > 0.2)!, foe = tough(one(h, 1, 'rifle', -1.4, 1.2));
-  Object.assign(p.ent!, { x: -12, z: 0.2 }); Object.assign(p.c, { x: -12, z: 0.2, yaw: Math.PI / 2, wpn: 'smg' }); p.cmds.push({ s: 1, b: 16 | 256 | 64, y: Math.PI / 2, p: -0.07 }); (h as unknown as { playerFire(q: object): void }).playerFire(Object.assign(p, { c: { ...p.c, pitch: -0.07 } })); assert.ok(lost(foe) > 5, 'whoever stands by the wall'); assert.ok(o.hp < o.max, 'and it wears the wall');
+  mix('revolver', { explosion: 40 }, { 'weapons.revolver.spread': 0 }); const h = make({ ...EMPTY, buildings: [[0, 0, 1.2, 20, 1.15]] }, [{ id: 1, name: 'A', team: 0, role: 'officer', color: 1 }]), p = h.players.get(1)!, o = h.world.obs.find(w => w.low && w.z0 <= 0.2 && w.z1 > 0.2)!, foe = tough(one(h, 1, 'rifle', -1.4, 1.2));
+  Object.assign(p.ent!, { x: -12, z: 0.2 }); Object.assign(p.c, { x: -12, z: 0.2, yaw: Math.PI / 2, wpn: 'revolver' }); p.cmds.push({ s: 1, b: 16 | 256 | 64, y: Math.PI / 2, p: -0.07 }); (h as unknown as { playerFire(q: object): void }).playerFire(Object.assign(p, { c: { ...p.c, pitch: -0.07 } })); assert.ok(lost(foe) > 5, 'whoever stands by the wall'); assert.ok(o.hp < o.max, 'and it wears the wall');
 });
 test('a mortar shell with a bullet and an anti-armor part hits who it falls on, and vehicles within its reach', () => {
   mix('mortar', { bullet: 200, piercing: 300 }, { 'weapons.mortar.reach': 1 }); const g = make(), on = tough(one(g, 1, 'rifle', 0.3)), by = tough(one(g, 1, 'rifle', 0, 1)); inside(g).explode({ x: 0, z: 0 }, 0, null, WEAP.mortar); near(lost(on), 200 * RECEIVED.still + 300 + 95 * (1 - 0.8 * 0.3 / 5.5)); near(lost(by), 95 * (1 - 0.8 / 5.5));

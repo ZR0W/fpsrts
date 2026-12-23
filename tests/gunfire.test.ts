@@ -63,7 +63,7 @@ test('each unit has its own nerve', () => {
   h.order.k = 'retreat'; assert.ok(!stuck(h)); const v = g.spawnSquad(1, 'jeep', 20, 0); v.supp = STUCK.most; assert.ok(suppressed(v) && !stuck(v), 'vehicles are never pinned');
 });
 test('every number of it is in the stat editor', () => {
-  for (const p of ['pinned.fade', 'pinned.hold', 'stuck.most', 'strike.supp', 'dump.supp', ...['suppressed', 'pinned', 'resist'].flatMap(k => ['rifle', 'hmg', 'mortar', 'sniper', 'bazooka'].map(u => `units.${u}.nerve.${k}`)), ...['supp', 'suppFar', 'gone', 'range', 'fallFrom', 'fallTo', 'fallMin'].flatMap(k => ['rifle', 'smg', 'hmg', 'jeepmg', 'sniper'].map(w => `weapons.${w}.${k}`)), ...['mortar', 'grenade', 'satchel', 'bazooka', 'cannon'].map(w => `weapons.${w}.supp`)]) assert.ok(FIELDS.has(p), p);
+  for (const p of ['pinned.fade', 'pinned.hold', 'stuck.most', 'strike.supp', 'dump.supp', ...['suppressed', 'pinned', 'resist'].flatMap(k => ['rifle', 'hmg', 'mortar', 'sniper', 'bazooka'].map(u => `units.${u}.nerve.${k}`)), ...['supp', 'suppFar', 'gone', 'range', 'fallFrom', 'fallTo', 'fallMin'].flatMap(k => ['rifle', 'revolver', 'srifle', 'ssmg', 'hmg', 'jeepmg', 'sniper'].map(w => `weapons.${w}.${k}`)), ...['mortar', 'grenade', 'satchel', 'bazooka', 'cannon'].map(w => `weapons.${w}.supp`)]) assert.ok(FIELDS.has(p), p);
 });
 
 // ---------- how far bullets go ----------

@@ -15,14 +15,14 @@ export interface SquadDef {
   name: string; short: string; /** manpower */ cost: number; /** seconds */ build: number; men: number; /** for each man */ hp: number; /** metres a second, with the computer walking or driving */ speed: number;
   takes: Takes; /** how well the squad stands up to being shot at */ nerve: Nerve;
   /** The squad's own hit and damage modifiers, before any buff such as an officer's lead. `hit`: how often the computer's shots hit it (×). `taken`: damage it receives, of every kind and from everybody (×) */ hit: number; taken: number;
-  weapon: WeaponKey; /** what one man of the team carries instead */ heavy?: WeaponKey; vehicle?: boolean; drive?: Drive;
+  weapon: WeaponKey; /** what every other man of a crew carries instead of `weapon`: see armFor() in sim/lead.ts */ second?: WeaponKey; /** what one man of the team carries instead */ heavy?: WeaponKey; vehicle?: boolean; drive?: Drive;
 }
 export const TYPES: Record<SquadType, SquadDef> = {
   rifle: { name: 'Riflemen', short: 'RIF', cost: 240, build: 12, men: 5, hp: 100, speed: 3.2, takes: flesh(), nerve: nerve(), hit: 1, taken: 1, weapon: 'rifle' },
-  hmg: { name: 'HMG Team', short: 'HMG', cost: 280, build: 15, men: 3, hp: 85, speed: 2.7, takes: flesh(), nerve: nerve(), hit: 1, taken: 1, weapon: 'rifle', heavy: 'hmg' },
-  mortar: { name: 'Mortar Team', short: 'MOR', cost: 300, build: 17, men: 3, hp: 85, speed: 2.7, takes: flesh(), nerve: nerve(), hit: 1, taken: 1, weapon: 'rifle', heavy: 'mortar' },
-  sniper: { name: 'Sniper Team', short: 'SNI', cost: 320, build: 16, men: 2, hp: 75, speed: 3.2, takes: flesh(), nerve: nerve(), hit: 1, taken: 1, weapon: 'rifle', heavy: 'sniper' },
-  bazooka: { name: 'Bazooka Team', short: 'BAZ', cost: 300, build: 16, men: 3, hp: 90, speed: 3, takes: flesh(), nerve: nerve(), hit: 1, taken: 1, weapon: 'rifle', heavy: 'bazooka' },
+  hmg: { name: 'HMG Team', short: 'HMG', cost: 280, build: 15, men: 3, hp: 85, speed: 2.7, takes: flesh(), nerve: nerve(), hit: 1, taken: 1, weapon: 'srifle', second: 'ssmg', heavy: 'hmg' },
+  mortar: { name: 'Mortar Team', short: 'MOR', cost: 300, build: 17, men: 3, hp: 85, speed: 2.7, takes: flesh(), nerve: nerve(), hit: 1, taken: 1, weapon: 'srifle', second: 'ssmg', heavy: 'mortar' },
+  sniper: { name: 'Sniper Team', short: 'SNI', cost: 320, build: 16, men: 2, hp: 75, speed: 3.2, takes: flesh(), nerve: nerve(), hit: 1, taken: 1, weapon: 'srifle', second: 'ssmg', heavy: 'sniper' },
+  bazooka: { name: 'Bazooka Team', short: 'BAZ', cost: 300, build: 16, men: 3, hp: 90, speed: 3, takes: flesh(), nerve: nerve(), hit: 1, taken: 1, weapon: 'srifle', second: 'ssmg', heavy: 'bazooka' },
   jeep: {
     name: 'Jeep', short: 'JEP', cost: 250, build: 14, men: 1, hp: 260, speed: 6.5, takes: { bullet: 0.35, explosion: 1, piercing: 1 }, nerve: nerve(), hit: 1, taken: 1, weapon: 'jeepmg',
     vehicle: true, drive: { max: 10, rev: 4, acc: 6, turn: 1.4, aiTurn: 2.4, r: 1.3, hitR: 1.4, h: 1.8 },

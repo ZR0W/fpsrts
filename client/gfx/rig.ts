@@ -44,13 +44,15 @@ type BodyName = keyof typeof BODY;
 interface Hold { at: number[]; twist: number; r: number[] | null; l: number[] | null; laid?: boolean }
 const hold = (at: number[], twist: number, r: Hold['r'], l: Hold['l'], laid = false): Hold => ({ at, twist, r, l, laid });
 type Ways = { /** standing about */ rest: Hold; /** on the move */ carry: Hold; /** firing, or ready to */ aim: Hold; /** set up */ up?: Hold; /** flat on his belly */ low?: Hold; /** flat on his belly at a weapon that is set up */ flat?: Hold };
-const G = [0, -0.03, -0.01], RF = [0, -0.035, 0.31], long = (reach: number): Ways => ({
+const PISTOL = [0.045, -0.06, 0.015], G = [0, -0.03, -0.01], RF = [0, -0.035, 0.31], long = (reach: number): Ways => ({
   rest: hold([-0.13, -0.27, 0.13, -0.3, 0.55, 0], -0.12, G, RF), carry: hold([-0.13, -0.33, 0.16, 0.55, 0.95, 0.2], -0.05, G, RF), aim: hold([-0.13, 0.0, 0.27, 0, 0.06, 0], -0.5, G, [0, -0.035, reach]), low: hold([-0.12, 0.02, 0.22, 0.0, 0.04, 0], -0.25, G, [0, -0.035, 0.27]),
 });
 const free = null, hand: Ways = { rest: hold([-0.24, -0.38, 0.22, 0, 0, 0], 0, [0, 0, 0], free), carry: hold([-0.27, -0.2, 0.24, 0, 0, 0], 0, [0, 0, 0], free), aim: hold([-0.33, 0.14, -0.1, 0, 0, 0], -0.3, [0, 0, 0], free) }, both = (h: Hold): Ways => ({ rest: h, carry: h, aim: h });
 const tubeUp = hold([-0.235, 0.155, 0.07, 0.1, 0.04, 0], -0.08, [0, -0.1, 0.12], [0, -0.09, 0.32]);
 const WAYS: Partial<Record<WeaponKey, Ways>> & { rifle: Ways } = {
-  rifle: long(0.33), sniper: long(0.33), smg: { ...long(0.28), carry: hold([-0.13, -0.33, 0.16, 0.45, 0.85, 0.2], -0.05, G, [0, -0.03, 0.27]), rest: hold([-0.13, -0.27, 0.15, -0.3, 0.5, 0], -0.12, G, [0, -0.03, 0.28]) },
+  rifle: long(0.33), sniper: long(0.33), srifle: long(0.33), ssmg: { ...long(0.28), carry: hold([-0.13, -0.33, 0.16, 0.45, 0.85, 0.2], -0.05, G, [0, -0.03, 0.27]), rest: hold([-0.13, -0.27, 0.15, -0.3, 0.5, 0], -0.12, G, [0, -0.03, 0.28]) },
+  // in both hands, the left one round the right: low in front of him, and at arm's length to fire
+  revolver: { rest: hold([-0.05, -0.3, 0.27, -0.6, 0.1, 0], 0, [0, -0.05, 0], PISTOL), carry: hold([-0.08, -0.22, 0.3, -0.25, 0.25, 0], 0, [0, -0.05, 0], PISTOL), aim: hold([-0.03, 0.1, 0.48, 0, 0.02, 0], 0, [0, -0.05, 0], PISTOL), low: hold([-0.02, 0.12, 0.42, 0, 0, 0], 0, [0, -0.05, 0], PISTOL) },
   bazooka: { rest: tubeUp, carry: hold([-0.235, 0.155, 0.02, 0.2, 0.04, 0], 0, [0, -0.1, 0.12], free), aim: tubeUp, up: hold([-0.235, 0.155, 0.1, 0, 0, 0], -0.15, [0, -0.1, 0.12], [0, -0.09, 0.32]), low: hold([-0.2, 0.05, 0.13, 0.05, 0.1, 0], -0.1, [0, -0.1, 0.12], [0, -0.09, 0.32]) },
   hmg: { ...both(hold([-0.25, 0.17, -0.42, 0.12, 0.05, 0], 0, [0, -0.06, 0.62], free)), up: hold([0, 1.13, 0.5, 0, 0, 0], 0, [-0.075, 0, -0.02], [0.075, 0, -0.02], true), flat: hold([0, 0.42, 0.5, 0, 0, 0], 0, [-0.075, 0, -0.02], [0.075, 0, -0.02], true), low: hold([-0.12, -0.06, 0.2, 0.02, 0.1, 0], 0, [0, 0, 0], [0, -0.08, 0.3]) },
   mortar: { ...both(hold([-0.25, 0.125, -0.02, 0.16, 0.06, 0], 0, [0, -0.06, 0.22], free)), up: hold([0, 0, 0.4, 0, 0, 0], -0.1, [-0.065, 0.74, 0.34], [0.065, 0.56, 0.25], true), flat: hold([0, 0, 0.4, 0, 0, 0], 0, free, free, true), low: hold([-0.2, 0.0, 0.32, 0, 0.35, 0], 0, [0, -0.06, -0.1], [0, -0.06, 0.1]) },

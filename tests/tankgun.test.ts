@@ -30,7 +30,7 @@ if (process.env.TABLE) for (const by of ['computer', 'player'] as const) for (co
 
 test('spread: a vehicle has its own, by driving or turning its hull; men keep theirs', () => {
   const c = newCtl(0, 0, 0, 'cannon'), w = WEAP.cannon; c.drive = true; assert.equal(spreadOf(c, false), w.spread); c.moving = true; assert.equal(spreadOf(c, false), w.spread * w.moveMiss!); c.moving = false; c.steer = -1; assert.equal(spreadOf(c, false), w.spread * w.moveMiss!);
-  for (const wpn of ['smg', 'bazooka'] as WeaponKey[]) { const m = newCtl(0, 0, 0, wpn); m.moving = true; assert.equal(spreadOf(m, false), WEAP[wpn].spread * PLAYER.moveSpread); }
+  for (const wpn of ['revolver', 'bazooka'] as WeaponKey[]) { const m = newCtl(0, 0, 0, wpn); m.moving = true; assert.equal(spreadOf(m, false), WEAP[wpn].spread * PLAYER.moveSpread); }
 });
 test('turning on the spot spoils a player’s aim, and standing still brings it back', () => {
   const { g, p } = make(1); place(g, 0, 'tank', X, Z); Object.assign(p.ent!, { x: X - 3, z: Z }); Object.assign(p.c, { x: X - 3, z: Z }); g.joinSquad(p); assert.equal(p.c.wpn, 'cannon'); let s = 1; const press = (b: number, n: number) => { for (let i = 0; i < n; i++) { p.cmds.push({ s: s++, b: b | BTN.DRIVE, y: 0, p: 0 }, { s: s++, b: b | BTN.DRIVE, y: 0, p: 0 }); g.step(DT); } };

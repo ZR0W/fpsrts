@@ -45,7 +45,7 @@ test('a throw that meets a wall drops to its foot and goes off there', () => {
 });
 test('the arc follows the config, and the weapon in hand', () => {
   const world = maps[0][1], far = () => aimedShot(armed(world, 'grenade', 0, 0, 0, 0.3), world)!.b.z, was = far(); applyTuning({ 'grenade.speed': 25 }); assert.ok(far() > was * 1.4); applyTuning({});
-  for (const w of ['smg', 'binoc', 'satchel', 'bazooka', 'cannon'] as const) assert.equal(aimedShot(armed(world, w, 0, 0, 0, 0), world), null, w); const c = armed(world, 'grenade', 0, 0, 0, 0); c.ammo.grenade = 0; assert.equal(aimedShot(c, world), null, 'none left');
+  for (const w of ['revolver', 'binoc', 'satchel', 'bazooka', 'cannon'] as const) assert.equal(aimedShot(armed(world, w, 0, 0, 0, 0), world), null, w); const c = armed(world, 'grenade', 0, 0, 0, 0); c.ammo.grenade = 0; assert.equal(aimedShot(c, world), null, 'none left');
   const m = armed(world, 'mortar', 0, 0, 1, 0.2), a = mortarAim(m), s = aimedShot(m, world)!; assert.deepEqual([s.b.x, s.b.z], [a.x, a.z]);
 });
 test('it is one mesh without a ring, drawn again through walls, ending at the spot', () => {

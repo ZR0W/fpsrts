@@ -19,7 +19,7 @@ export interface Ctl extends Stance {
   /** satchel charge. plant: seconds spent so far on planting one; laid: one is on the ground; satch: seconds until the next can be planted */ plant: number; laid: boolean; satch: number;
 }
 export const fullAmmo = () => Object.fromEntries(WEAPON_KEYS.map(k => [k, WEAP[k].mag])) as Record<WeaponKey, number>;
-export const newCtl = (x: number, z: number, yaw: number, wpn: WeaponKey = 'smg'): Ctl => ({
+export const newCtl = (x: number, z: number, yaw: number, wpn: WeaponKey = 'revolver'): Ctl => ({
   x, z, yaw, pitch: 0, wpn, ammo: fullAmmo(), cd: 0, rel: 0, ads: 0, set: 0, setting: false, setTo: false, setDir: 0,
   drive: false, vel: 0, steer: 0, look: 0, moving: false, kick: 0, tur: 0, nade: 0, smk: 0, crouch: false, prone: false, lie: 0, plant: 0, laid: false, satch: 0,
 });

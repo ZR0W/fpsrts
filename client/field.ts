@@ -12,7 +12,7 @@ import { zoomFov } from './gfx/stage.ts';
 import type { Match } from './match.ts';
 import { $, el, prefs, show, text, toast, typing } from './ui.ts';
 
-const SLOT_NAME: Partial<Record<WeaponKey, string>> = { smg: 'SMG', grenade: 'Grenades', smoke: 'Smoke', binoc: 'Binoculars', rifle: 'Rifle', satchel: 'Satchel' };
+const SLOT_NAME: Partial<Record<WeaponKey, string>> = { revolver: 'Revolver', grenade: 'Grenades', smoke: 'Smoke', binoc: 'Binoculars', rifle: 'Rifle', satchel: 'Satchel' };
 const COVER: Record<string, [string, string]> = { house: ['house', 'Building'], '': ['open', 'No cover'], water: ['water', 'In water: exposed'], grass: ['grass', 'Tall grass'], wood: ['grass', 'Woods'], wall: ['wall', 'Low wall'], vehicle: ['vehicle', 'Vehicle'] };
 
 /** the heading tape: pixels for each degree, and how far from its middle a ping's marker may go */
@@ -38,7 +38,7 @@ export class Field {
   }
   dispose() { this.exit(); this.ac.abort(); }
   private get scoped() { return !!this.c && !this.c.drive && !!WEAP[this.c.wpn].scope && this.c.ads > 0.5; }
-  private get magnify() { const w = this.c?.wpn ?? 'smg'; return this.zoom[w] ?? (WEAP[w].scope?.[0] ?? 1) * 1.5; }
+  private get magnify() { const w = this.c?.wpn ?? 'revolver'; return this.zoom[w] ?? (WEAP[w].scope?.[0] ?? 1) * 1.5; }
   get facing() { const c = this.c; return c?.drive ? c.yaw + c.look : this.yaw; }
   private get looking() { return !!document.pointerLockElement || this.noLock; }
   lock() { try { void Promise.resolve(this.m.stage.renderer.domElement.requestPointerLock()).catch((e: Error) => { if (e.name === 'NotSupportedError') this.noLock = true; }); } catch { this.noLock = true; } }
@@ -90,7 +90,7 @@ export class Field {
     text('wsub', c.wpn === 'cannon' ? `${Math.round(Math.abs(drivePace(c, this.m.world)) * 3.6)} km/h · W/S drive · A/D turn · shells land in the circle, which widens on the move` : c.wpn === 'binoc' ? 'Click: red ping · right-click: green ping · wheel zooms' : c.wpn === 'grenade' ? (c.ammo.grenade < w.mag ? `Next one in ${Math.ceil(GRENADE.again - c.nade)} s` : 'Click to throw · look up to throw further') : c.wpn === 'smoke' ? (c.ammo.smoke > 0 ? 'Click to throw · marks a target for an airstrike' : `Next one in ${Math.ceil(SMOKE.again - c.smk)} s`) : c.wpn === 'satchel' ? (c.laid ? 'Right-click to detonate, from anywhere' : c.satch > 0 ? `Next one in ${Math.ceil(c.satch)} s` : c.plant > 0 ? `Planting… ${Math.floor(c.plant / SATCHEL.plant * 100)}% · keep still` : 'Hold click to plant it at your feet') : c.wpn === 'sniper' ? 'Right-click: scope · wheel zooms' : c.wpn === 'bazooka' && !c.setting ? (c.set < 1 ? 'Right-click to kneel and aim' : 'Kneeling — click to fire, right-click to stand') : c.drive ? 'W/S throttle · A/D steer · Space brake · mouse looks around' : w.setup ? (c.setting ? (c.setTo ? 'Setting up…' : 'Packing up…') : c.set < 1 ? 'Right-click to set up' : c.wpn === 'mortar' ? `Range ${Math.round(mortarAim(c).r)} m — look up/down to adjust` : 'Set up — right-click to pack up') : '');
     this.status(c, me);
     const free = !this.looking && !this.m.menuOpen, pr = free ? 'Click to take control' : me.dead ? '' : [me.near ? (TYPES[me.near].vehicle ? `E — drive the ${TYPES[me.near].name}` : `E — join ${TYPES[me.near].name}`) : sq ? (c.drive ? 'E — get out' : 'E — leave squad') : '', this.m.room.sandbox && me.hq ? 'Tab — take command' : ''].filter(Boolean).join('   ·   '); show('prompt', !!pr); text('prompt', pr);
-    $('vign').style.opacity = String(this.red * 0.8); $('supv').style.opacity = me.pin ? '0.9' : me.supp ? '0.6' : '0'; $('hitm').style.opacity = this.marker > 0 ? '1' : '0'; $('hitm').classList.toggle('kill', this.kill); $('cross').style.opacity = (c.drive && c.wpn !== 'cannon') || me.dead || this.scoped ? '0' : c.wpn === 'mortar' || c.wpn === 'satchel' || isThrown(c.wpn) || (c.ads > 0.6 && c.wpn === 'rifle') ? '0.25' : '1';
+    $('vign').style.opacity = String(this.red * 0.8); $('supv').style.opacity = me.pin ? '0.9' : me.supp ? '0.6' : '0'; $('hitm').style.opacity = this.marker > 0 ? '1' : '0'; $('hitm').classList.toggle('kill', this.kill); $('cross').style.opacity = (c.drive && c.wpn !== 'cannon') || me.dead || this.scoped ? '0' : c.wpn === 'mortar' || c.wpn === 'satchel' || isThrown(c.wpn) || (c.ads > 0.6 && (c.wpn === 'rifle' || c.wpn === 'srifle')) ? '0.25' : '1';
     show('hurtdir', !!this.hurtAt); if (this.hurtAt) { const a = wrapA(Math.atan2(this.hurtAt.x - this.x, this.hurtAt.z - this.z) - this.facing); $('hurtdir').style.transform = `rotate(${-a}rad)`; $('hurtdir').style.opacity = String(Math.min(1, this.hurtAt.t)); }
     this.who(); const open = this.m.keys.has('KeyM'); if (open || open !== this.map) { this.map = open; show('mapov', open); if (open) this.paperMap(c); }
   }

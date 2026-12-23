@@ -40,8 +40,8 @@ function crowd(scene: THREE.Scene): Crowd { // every shape from the start, so th
 }
 
 const TORSO: Record<Kind, PartName> = { rifle: 'rifleman', hmg: 'hmgman', mortar: 'mortarman', sniper: 'sniperman', bazooka: 'bazookaman', officer: 'officer' };
-const HELD: Partial<Record<WeaponKey, PartName>> = { rifle: 'rifle', smg: 'smg', hmg: 'hmg', sniper: 'sniper', mortar: 'tube', bazooka: 'launcher', binoc: 'glasses', grenade: 'grenade', smoke: 'smoke', satchel: 'satchel' };
-/** weapons that say what kind of squad their owner is in; the others of the squad carry rifles */
+const HELD: Partial<Record<WeaponKey, PartName>> = { rifle: 'rifle', srifle: 'rifle', ssmg: 'smg', revolver: 'revolver', hmg: 'hmg', sniper: 'sniper', mortar: 'tube', bazooka: 'launcher', binoc: 'glasses', grenade: 'grenade', smoke: 'smoke', satchel: 'satchel' };
+/** weapons that say what kind of squad their owner is in; the others of the squad carry support rifles and SMGs */
 const HEAVY: Partial<Record<WeaponKey, Kind>> = { hmg: 'hmg', mortar: 'mortar', sniper: 'sniper', bazooka: 'bazooka' };
 
 interface View { man: Man; /** where he was in the last frame */ x: number; z: number; /** smoothed speed over the ground, in world directions */ vx: number; vz: number; dead: number; seen: number; /** seconds left of keeping his weapon up after a shot */ hot: number; /** height of the feet, and how fast they drop */ y: number; vy: number; /** the slope under him, where it was last measured, and whether there is room to lie there */ rise: number; risel: number; mx: number; mz: number; myaw: number; cramped: boolean; kind: Kind; pin: boolean }

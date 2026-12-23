@@ -33,8 +33,8 @@ async function measure(p: Page, scene: string, ms: number): Promise<Result> {
 const GALLERY = `(() => {
   const m = __sc.match, st = m.stage, sc = st.scenery, fx = st.fx; m.alive = false; st.units.clear(); fx.clear(); fx.fires = []; fx.update(0, false); fx.waypoints([]); fx.box.visible = false; sc.setFog(null); sc.clock.value = 0;
   const ents = []; let id = 1; const put = (o, col, row) => ents.push({ id: id++, sq: 0, x: -150 + col * 1.6, z: -8 + row * 2.4, yaw: 0.5, tyaw: 0.9, hp: 1, color: 255, w: 'rifle', team: 0, alive: true, moving: false, officer: false, up: false, player: false, ...o });
-  for (const team of [0, 1]) { ['grenade', 'rifle', 'smg', 'hmg', 'mortar', 'sniper', 'bazooka', 'binoc'].forEach((w, i) => { [{}, { moving: true }, { up: true }, { alive: false }].forEach((s, k) => put({ w, team, ...s }, i * 2 + team * 17, k)); });
-    for (let c = 0; c < 8; c++) { put({ team, officer: true, player: true, color: c, w: 'smg' }, c * 2 + team * 17, 4); put({ team, color: c, sq: c % 2 }, c * 2 + team * 17, 5); }
+  for (const team of [0, 1]) { ['grenade', 'rifle', 'ssmg', 'revolver', 'hmg', 'mortar', 'sniper', 'bazooka', 'binoc'].forEach((w, i) => { [{}, { moving: true }, { up: true }, { alive: false }].forEach((s, k) => put({ w, team, ...s }, i * 2 + team * 17, k)); });
+    for (let c = 0; c < 8; c++) { put({ team, officer: true, player: true, color: c, w: 'revolver' }, c * 2 + team * 17, 4); put({ team, color: c, sq: c % 2 }, c * 2 + team * 17, 5); }
     ['jeepmg', 'cannon'].forEach((w, i) => [true, false].forEach((alive, k) => put({ w, team, alive }, (i * 2 + k) * 4 + team * 17, 7.5))); }
   const shots = [], snap = field => { for (let i = 0; i < 6; i++) st.units.sync(ents, { field, hideId: 0, driveId: 0, steer: 0, selected: q => q === 1, dt: 0.05 }); sc.update(0, field); sc.clouds.forEach(c => { c.visible = false; }); st.gun.visible = false; st.render(field); shots.push(st.renderer.domElement.toDataURL()); };
   Object.assign(st.cam, { x: -124, z: 0, h: 34, y: m.world.ground(-124, 0) }); for (let i = 0; i < 60; i++) st.poseRts(); snap(false); st.units.clear();
