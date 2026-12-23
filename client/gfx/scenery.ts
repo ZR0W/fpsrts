@@ -120,7 +120,7 @@ export class Scenery {
       for (let k = -60; k <= 60; k++) { g.strokeStyle = k % 2 ? 'rgba(62,48,34,.4)' : 'rgba(176,156,116,.28)'; const ox = c0[0] - uz * k * 5.5, oz = c0[1] + ux * k * 5.5; g.beginPath(); g.moveTo(ox - ux * 900, oz - uz * 900); g.lineTo(ox + ux * 900, oz + uz * 900); g.stroke(); } g.restore();
     });
     for (const [x, z, r] of M.woods ?? []) blob(X(x), Z(z), (r + 3) * P, '52,58,34', 0.95);
-    for (const { line, half } of M.rivers ?? []) for (const [more, color] of [[9, 'rgba(150,140,98,.35)'], [5, 'rgba(146,130,94,.6)'], [1, '#6d6248']] as [number, string][]) { g.strokeStyle = color; g.lineWidth = (half * 2 + more) * P; g.lineCap = g.lineJoin = 'round'; g.beginPath(); for (const [x, z] of line) g.lineTo(X(x), Z(z)); g.stroke(); }
+    for (const [more, color] of [[9, 'rgba(150,140,98,.35)'], [5, 'rgba(146,130,94,.6)'], [1, '#6d6248']] as [number, string][]) for (const { line, half } of M.rivers ?? []) { /* all the banks before any bed: a river that narrows is several, end to end */ g.strokeStyle = color; g.lineWidth = (half * 2 + more) * P; g.lineCap = g.lineJoin = 'round'; g.beginPath(); for (const [x, z] of line) g.lineTo(X(x), Z(z)); g.stroke(); }
     for (const [x, z, rx, rz] of M.sand ?? []) for (const [k, a] of [[1.12, 0.35], [1, 0.95]]) { g.fillStyle = `rgba(206,192,154,${a})`; g.beginPath(); g.ellipse(X(x), Z(z), rx * k * P, rz * k * P, 0, 0, TAU); g.fill(); }
     for (const p of [...M.points, ...M.hq.map(h => ({ x: h.x, z: h.z + 10 }))]) blob(X(p.x), Z(p.z), 11 * P, '128,112,88', 0.75);
     for (let i = 0; i < 30000; i++) { g.fillStyle = R() < 0.5 ? 'rgba(95,85,68,.22)' : 'rgba(210,200,175,.19)'; g.beginPath(); g.ellipse(R() * c.width, R() * c.height, r(1, 3.5), r(1, 3.5), 0, 0, TAU); g.fill(); }
