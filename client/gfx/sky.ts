@@ -1,6 +1,7 @@
 // What drifts overhead, for looks only: clouds, and now and then a flock of birds that can be shot into feathers. The server knows
 // nothing of either. Where they are follows from the match's clock alone, so every page shows the same flock in the same place;
 // each page works out for itself which birds the shots the server tells it about went through, and they all find the same.
+// Before shooting a bird may count for anything, the server must decide the hits: docs/birds.md has the steps.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp, lerp, TAU } from '../../shared/defs.ts';
