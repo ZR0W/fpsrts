@@ -25,7 +25,7 @@ export const newCtl = (x: number, z: number, yaw: number, wpn: WeaponKey = 'smg'
 });
 export type FireResult = 'fire' | 'setup' | /** a satchel charge has been planted here */ 'plant' | /** or set off */ 'detonate' | null;
 
-export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean; pin?: boolean; /** near a supply truck */ fast?: boolean; /** the kind of squad he leads, if he leads one */ led?: Led; kit: readonly WeaponKey[] }): FireResult {
+export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean; pin?: boolean; /** on foot: what his squad's buffs make of it (×) */ pace?: number; /** near a supply truck */ fast?: boolean; /** the kind of squad he leads, if he leads one */ led?: Led; kit: readonly WeaponKey[] }): FireResult {
   const dt = CMD_DT, b = cmd.b, on = (m: number) => (b & m) !== 0;
   c.pitch = clamp(cmd.p, -1.35, 1.35);
   if (c.drive) {
@@ -42,7 +42,7 @@ export function stepControl(c: Ctl, cmd: Cmd, world: World, env: { supp: boolean
   if (c.set > 0 || c.setting) mx = mz = 0;
   // a set-up weapon has its own height, and the water is too deep to duck in; running stands you up. Space is the brake of a vehicle
   stepStance(c, on(BTN.CROUCH), on(BTN.PRONE), on(BTN.SPRINT) && mz > 0, on(BTN.BRAKE), c.set > 0 || c.setting, world.wading(c.x, c.z), !!env.pin, dt); const low = c.lie > 0 ? PRONE.speed : c.crouch ? CROUCH.speed : 1;
-  const spd = PLAYER.speed * (on(BTN.SPRINT) && mz > 0 && !c.lie ? PLAYER.sprint : 1) * (c.ads > 0.5 ? PLAYER.aimSpeed : 1) * (env.pin ? Math.min(STUCK.crawl, low) : (env.supp ? PINNED.walk : 1) * low);
+  const spd = PLAYER.speed * (env.pace ?? 1) * (on(BTN.SPRINT) && mz > 0 && !c.lie ? PLAYER.sprint : 1) * (c.ads > 0.5 ? PLAYER.aimSpeed : 1) * (env.pin ? Math.min(STUCK.crawl, low) : (env.supp ? PINNED.walk : 1) * low);
   const fx = Math.sin(c.yaw), fz = Math.cos(c.yaw), vx = fx * mz - fz * mx, vz = fz * mz + fx * mx, l = Math.hypot(vx, vz);
   c.moving = l > 0;
   if (l) { const go = spd * world.climb(c.x, c.z, vx / l, vz / l) * dt; c.x += vx / l * go; c.z += vz / l * go; }
@@ -114,7 +114,8 @@ export function throwAim(c: Ctl, world: World) {
   }
   const x = clamp(o.x, -world.hx, world.hx), z = clamp(o.z, -world.hz, world.hz), up = o.y - Math.max(world.stand(x, z), world.surface(x, z)); return { x, z, T: Math.max(0.2, T), wall: up > 0.3 ? up : 0 };
 }
-export const spreadOf = (c: Ctl, supp: boolean) => WEAP[c.wpn].spread * (c.ads > 0.5 ? WEAP[c.wpn].adsSpread ?? 0.3 : 1) * (c.moving ? PLAYER.moveSpread : 1) * (supp ? PLAYER.suppSpread : 1);
+/** how far a shot strays (radians). A vehicle's gun is thrown about by driving and by turning the hull */
+export const spreadOf = (c: Ctl, supp: boolean) => WEAP[c.wpn].spread * (c.ads > 0.5 ? WEAP[c.wpn].adsSpread ?? 0.3 : 1) * (c.drive ? (c.moving || Math.abs(c.steer) > 0.1 ? WEAP[c.wpn].moveMiss ?? 1 : 1) : c.moving ? PLAYER.moveSpread : 1) * (supp ? PLAYER.suppSpread : 1);
 export function mortarAim(c: Ctl) {
   const w = WEAP.mortar, r = lerp(w.min!, w.range, clamp((c.pitch + 0.5) / 1.1, 0, 1));
   return { r, x: c.x + Math.sin(c.yaw) * r, z: c.z + Math.cos(c.yaw) * r };

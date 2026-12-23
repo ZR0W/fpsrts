@@ -15,7 +15,7 @@ import type { Damage, WeaponKey } from '../defs.ts';
 // mag, reload  shots before reloading, and the seconds that takes
 // spread, adsSpread, kick, auto, scope  a player's own gun: scatter (radians), share of it left when aiming, recoil, full auto, zoom
 // gone         metres after which a bullet vanishes: it hurts and suppresses nobody beyond that, whoever fired it
-// moveMiss     how many times as far off shells land while the vehicle that fires them is moving
+// moveMiss     how many times as far off shells land while the vehicle that fires them is moving; for a player also while its hull turns
 // supp         how much one shot suppresses up close, or an explosion in its middle. suppFar: the share of that left at `range`. setup: seconds to set up. speed: metres a second, for rockets and shells
 export interface WeaponDef {
   name: string; dmg: Damage; range: number; min?: number; acc: number; accFar?: number; miss?: number; missPer?: number;
@@ -55,7 +55,7 @@ export const WEAP: Record<WeaponKey, WeaponDef> = {
     name: 'Smoke canisters', dmg: { bullet: 0, explosion: 0, piercing: 0 }, range: 0, acc: 0,
     rof: 1.2, mag: 2, reload: 0, supp: 0, spread: 0, kick: 0.02, auto: false,
   },
-  satchel: { // an officer's: see SATCHEL in rules.ts. Its owner is not spared
+  satchel: { // an officer's: see SATCHEL in rules.ts. Nobody is spared, friends included
     name: 'Satchel charge', dmg: { bullet: 0, explosion: 400, piercing: 1360 }, range: 0, acc: 0, radius: 7, edge: 0.15, reach: 3.5,
     rof: 1, mag: 1, reload: 0, supp: 1, spread: 0, kick: 0, auto: false,
   },
@@ -64,8 +64,8 @@ export const WEAP: Record<WeaponKey, WeaponDef> = {
     rof: 1, mag: 1, reload: 5.5, supp: 1, setup: 1.2, speed: 42, spread: 0.006, adsSpread: 0.3, kick: 0.05, auto: false,
   },
   cannon: {
-    name: 'Tank gun', dmg: { bullet: 0, explosion: 140, piercing: 350 }, range: 55, acc: 0, miss: 0.3, missPer: 0.025, moveMiss: 3, radius: 7, edge: 0.2,
-    rof: 1, mag: 1, reload: 5, supp: 1, speed: 75, spread: 0.003, adsSpread: 0.3, kick: 0.03, auto: false,
+    name: 'Tank gun', dmg: { bullet: 0, explosion: 140, piercing: 350 }, range: 55, acc: 0, miss: 0.5, missPer: 0.06, moveMiss: 3, radius: 7, edge: 0.2,
+    rof: 1, mag: 1, reload: 5, supp: 1, speed: 75, spread: 0.012, adsSpread: 0.3, kick: 0.03, auto: false,
   },
   binoc: { name: 'Binoculars', dmg: { bullet: 0, explosion: 0, piercing: 0 }, range: 0, acc: 0, rof: 1, mag: 0, reload: 0, supp: 0, spread: 0, kick: 0, auto: false, scope: [3, 10] },
   truck: { name: 'Supply truck', dmg: { bullet: 0, explosion: 0, piercing: 0 }, range: 0, acc: 0, rof: 1, mag: 0, reload: 0, supp: 0, spread: 0, kick: 0, auto: false }, // unarmed

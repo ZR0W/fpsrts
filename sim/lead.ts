@@ -4,6 +4,7 @@
 // Driving a vehicle is different, as he sits inside it: see joinSquad() in game.ts.
 import { fullAmmo } from '../shared/control.ts';
 import { LEAD, PINNED, PLAYER, TYPES, WEAP, type WeaponKey } from '../shared/defs.ts';
+import { setLeader } from './buffs.ts';
 import { fought } from './medic.ts';
 import type { Game, Player, Soldier, Squad } from './game.ts';
 
@@ -17,7 +18,7 @@ export const soldiersOf = (sq: Squad) => sq.men.filter(m => m.alive && !m.office
 /** is this man a player who leads his squad? */
 const leads = (s: Soldier) => !!s.ctl && s.sq?.leader === s.ctl;
 
-// ---------- what his lead is worth to the computer's side of things; the rest is in shared/lead.ts ----------
+// ---------- what his lead is worth to the computer's side of things; what the whole squad gains is in buffs.ts, the rest in shared/lead.ts ----------
 /** riflemen whose leader is a player keep firing while pinned */
 export const steady = (sq: Squad | null) => sq?.type === 'rifle' && !!sq.leader;
 /** how often a suppressed squad's shots still hit */
@@ -49,7 +50,7 @@ export function stepIn(g: Game, p: Player, sq: Squad) {
 export function stepOut(g: Game, p: Player) {
   const o = p.officer!, sq = o.sq!, heavy = TYPES[sq.type].heavy; g.handBack(p, o); // which puts the state of a gun into the squad
   sq.men = sq.men.filter(m => m !== o); o.sq = null; o.moving = false; let men = sq.men.filter(m => m.alive); if (men[0]) men[0].acted = Math.max(men[0].acted, fought(o)); // the fight he was in is still theirs
-  if (sq.leader === p) { g.settle(sq); sq.leader = men.find(m => m.ctl)?.ctl ?? null; }
+  if (sq.leader === p) { g.settle(sq); setLeader(sq, men.find(m => m.ctl)?.ctl ?? null); }
   let at: Soldier | undefined; const next = sq.leader;
   if (men.length && heavy && o.w === heavy) {
     const far = (m: Soldier) => (m.x - o.x) ** 2 + (m.z - o.z) ** 2; at = next?.ent ?? men.reduce((a, m) => (far(m) < far(a) ? m : a));

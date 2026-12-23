@@ -11,7 +11,7 @@ import { FIELDS, readStat, type StatValue, type Tuning } from './tuning.ts';
 import type { Vec2, Vec3 } from './world.ts';
 import type { Shot } from './flight.ts';
 
-export const PROTOCOL = 22;
+export const PROTOCOL = 23;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -129,7 +129,7 @@ export interface SquadInfo {
 }
 export interface SelfInfo {
   ent: number; hp: number; dead: boolean; wait: number; ep: number; seq: number; c: Ctl; supp: boolean; pin: boolean; cov: string; hq: boolean; rep: boolean; /** near a supply truck */ fast: boolean; /** you are getting better out of combat, or its medics are healing you or somebody in your squad */ heal: boolean;
-  /** n, hp: its soldiers, or the vehicle; officers on foot are not among them */ sq: { type: SquadType; n: number; lead: boolean; state: 'hold' | 'follow' | 'fight'; hp: number[] } | null; near: SquadType | null;
+  /** n, hp: its soldiers, or the vehicle; officers on foot are not among them */ sq: { type: SquadType; n: number; lead: boolean; /** what its buffs make of his own pace (×) */ pace: number; state: 'hold' | 'follow' | 'fight'; hp: number[] } | null; near: SquadType | null;
 }
 /** refreshed a few times a second rather than in every snapshot */
 export interface SlowInfo {
