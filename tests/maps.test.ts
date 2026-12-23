@@ -10,7 +10,7 @@ for (const key of MAP_KEYS) test(`${MAP_NAME[key]}: both sides can reach every p
   const M = mapOf(key, 1), w = new World(M); assert.ok(Math.max(M.w, M.h) <= 430 && M.w % 2 === 0 && M.h % 2 === 0, 'positions are sent in 16 bits, and the path grid is 2 m'); assert.ok(M.hq[0].x < M.hq[1].x, 'the Allies start in the west');
   for (const [t, h] of M.hq.entries()) for (const p of M.points) for (const r of [0.35, 1.3, 1.6]) { const end = w.findPath(h.x + (t ? -12 : 12), h.z, p.x, p.z, r).at(-1)!; assert.ok(Math.hypot(end.x - p.x, end.z - p.z) < 3, `side ${t}, ${p.name}, size ${r}: stopped at ${end.x}, ${end.z}`); }
   const g = new Game(w, { seed: 1, difficulty: 'normal', tickets: 300, sandbox: false }, []); for (const t of [0, 1] as Team[]) { const q = g.squadsOf(t)[0]; assert.ok(w.inHQ(q.cx, q.cz, t), 'the first squad starts at home'); }
-  for (const v of [...M.houses, ...M.buildings]) assert.ok(v.length === 5 && v[4] > 0, `no height: ${v}`);
+  for (const v of [...M.houses, ...M.buildings]) assert.ok(v[4] > 0, `no height: ${v}`);
   for (const [x, z] of M.fires) assert.ok(w.land(x, z) > WATER, `a fire in the river at ${x}, ${z}`);
   for (const H of w.houses) { for (const [x, z] of [[H.x0, H.z0], [H.x1, H.z0], [H.x0, H.z1], [H.x1, H.z1]]) assert.ok(w.land(x, z) > -0.3, `a house at ${x}, ${z} stands in the river`); assert.ok(M.points.every(p => Math.hypot(Math.max(H.x0 - p.x, 0, p.x - H.x1), Math.max(H.z0 - p.z, 0, p.z - H.z1)) > 3 && CAP_R > 3)); }
   for (const list of [M.bridges ?? [], M.fords ?? []]) for (const [a, b, c, d] of list) for (const [x, z] of [[a, b], [c, d]]) assert.ok(w.land(x, z) > -0.2, `a crossing ends in the water at ${x}, ${z}`);

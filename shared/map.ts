@@ -10,7 +10,7 @@ export interface MapDef {
   points: PointDef[];
   /** smooth hills [x, z, rx, rz, height]. The ground is levelled around HQs, points and houses. None: a flat map */
   hills?: number[][];
-  /** houses you can walk into and blow apart [x, z, width, depth, height]. Odd centres, so the doors line up with the path grid */
+  /** houses you can walk into and blow apart [x, z, width, depth, height, kind]. The kind is a place in BUILDING_KEYS (buildings.ts) and only changes how it looks; without one it is a plain house. Odd centres, so the doors line up with the path grid */
   houses: number[][];
   /** solid blocks [x, z, width, depth, height]; height < 2.5 is a low wall: blocks movement, not sight, gives cover, and can be destroyed */
   buildings: number[][];
