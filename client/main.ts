@@ -1,5 +1,6 @@
 // Which screen is showing: join form, lobby, loading, match, results. Everything follows the server's room state.
 import { CHEAT_MP, COLORS, TEAMS } from '../shared/defs.ts';
+import { optionsKey } from '../shared/gen/options.ts';
 import { mapOf } from '../shared/maps.ts';
 import type { DebugKey, RoomState, ServerMsg } from '../shared/protocol.ts';
 import { World } from '../shared/world.ts';
@@ -12,7 +13,7 @@ import { applyTuning } from '../shared/tuning.ts';
 import { Tuner } from './tune.ts';
 import { $, el, prefs, savePrefs, show, text, toast } from './ui.ts';
 
-const began = performance.now(); let world: World | null = null, mapKey = '', worldMs = 0; const keyOf = (r: RoomState) => (r.map === 'generated' ? `seed ${r.seed}` : r.map);
+const began = performance.now(); let world: World | null = null, mapKey = '', worldMs = 0; const keyOf = (r: RoomState) => (r.map === 'generated' ? `seed ${r.seed} ${optionsKey(r.options)}` : r.map);
 const CHEATS: [DebugKey, string][] = [['reveal', 'Fog of war on / off'], ['ally', `+${CHEAT_MP} manpower: my side`], ['foe', `+${CHEAT_MP} manpower: enemy`]];
 const TUNE = 'Edit unit stats…';
 let stage: Stage | null = null, match: Match | null = null, room: RoomState | null = null, loading = false, online = false, countTimer = 0;
@@ -51,7 +52,7 @@ async function load() {
   try {
     if (room && keyOf(room) !== mapKey) { // another map: start again on a fresh canvas
       if (stage) { const old = $('gl'); stage.dispose(); stage = null; old.replaceWith(old.cloneNode()); }
-      const t0 = performance.now(); mapKey = keyOf(room); world = new World(mapOf(room.map, room.seed)); worldMs = performance.now() - t0;
+      const t0 = performance.now(); mapKey = keyOf(room); world = new World(mapOf(room.map, room.seed, room.options)); worldMs = performance.now() - t0;
     }
     if (!stage) { const t0 = performance.now(); stage = new Stage($<HTMLCanvasElement>('gl'), world!); stage.setQuality(prefs.low); const t1 = performance.now(); await stage.warmUp(); loadInfo(stage, t1 - t0, performance.now() - t1); } }
   catch (e) { loading = false; stage = null; text('loadwho', `This browser could not start 3D graphics (${(e as Error).message}). Turn on hardware acceleration and reload.`); return; }

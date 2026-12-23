@@ -60,8 +60,32 @@ A map is one `MapDef` (see `shared/map.ts`) and one line in `MAPS` in `shared/ma
 
 ## Generated maps
 
-`shared/mapgen.ts` turns a seed into a `MapDef`. `generate()` picks a layout (a river from north to south, a river between the two bases, or a dry ridge), then places in this order: bases, river, capture points on three lanes, roads with a bridge or ford wherever one meets the river, hills, set pieces, villages and farms, woods and grass, and last of all rocks (`shared/rocks.ts`). The villages and farms are the hand-made `Part`s at the top of the file; each is tried in its eight turns and keeps what fits. To add variety, add a part or a layout. `flaw()` then builds the `World` and says what is wrong with the map, if anything: a point that men or tanks can't reach, a house or crossing in the water, no room for a set piece, or more than `LIMITS` allows. `goodSeed()` goes on to the next seed until there is no flaw; about four seeds in five are good.
+`shared/mapgen.ts` turns a seed, and the host's options, into a `MapDef`. `generate()` works in stages, and each only builds where the earlier ones left room:
 
-Only the seed is sent to the pages (`RoomState.seed`), and each builds the map itself. So `generate()` may use only `+ - * /` and `Math.sqrt`, which give the same result in every browser, never `sin`, `cos`, `pow` or `hypot`. Any change to it changes the map behind every seed.
+1. **Plan:** the size (300 to 428 m a side), the number of points (5 to 15, whatever the size), 1, 3 or 5 stars, and the kind of country.
+2. **Bases:** the Allies always further west, but the front can lie at a slant.
+3. **Water** (`shared/gen/water.ts`): none, a river on any course, one with streams running into it, or lakes. It also lists every place where a road could cross.
+4. **Towns** (`town.ts`): only their streets, so far. A big town wants 50 to 66 buildings and mostly finds room for 40 to 50.
+5. **Hills**, gathered in some parts of the map.
+6. **Points:** the towns first, then hamlets, works, farms, hilltops and crossings. They can lie evenly, in a knot or along the front. The stars are picked from them in a row, along the front, all together or apart.
+7. **Roads** (`roads.ts`): each takes the cheapest way over the land, and existing road is cheap, so they join up. A river that is crossed gets a ford as well as a bridge if there is room, because bridges can be blown up for good.
+8. **Set pieces**, before anything is built in their way.
+9. **Buildings:** along the streets of the towns, then a hand-made part (`parts.ts`) at each other point.
+10. **Land** (`land.ts`): the country is cut into districts, each with one use (crops, pasture, orchard, forest and so on).
+11. **War damage:** wire, tank traps, craters and fires, most of them along the front.
+12. **Rocks** (`shared/rocks.ts`): outcrops on steep slopes and crests, clear of everything placed before.
 
-`LIMITS` keeps generated maps lighter than Berta's Log. `npm run bench -- <name> --map generated --seed 5` measures one. The computer calls its airstrike on towers and mortar pits it has found (`strongpoint()` in `sim/ai.ts`); without that, and the Allies' truck, it lost nearly every match as the Allies.
+Every stage draws its random numbers from its own stream (`dice(seed, 'roads')`), so a change to one stage does not reshuffle the others.
+
+To add to it:
+
+- **A kind of building:** a row in `BUILDINGS` (`shared/buildings.ts`) with its sizes, height, colors, roof and chimneys, and a weight in `PLOTS` (`town.ts`). A house in a `MapDef` names its kind by its place in that list, so add new kinds at the end. `World` knows the kind too (`House.kind`), which is where different walls or a second floor would start; so far a kind only changes size and looks.
+- **A set piece:** a `place()` line in stage 8, with the depth it may stand at and what makes a spot good.
+- **A place for a point:** a `Site` with its names in `NAMES` and its odds in `kinds`, or just another `Part`.
+- **An option for the host:** a row in `MAP_OPTIONS` (`shared/gen/options.ts`). The lobby and the message check follow from it.
+
+Maps may be lopsided. `flaw()` builds the `World` and only refuses what would spoil a match: a point that men or tanks can't reach, a house or crossing in the water, no room for a set piece, an even number of stars, or more than `LIMITS` allows. `goodSeed()` goes on to the next seed until there is no flaw. With the options left to the seed, all of the first 300 seeds are good.
+
+Only the seed and the options are sent to the pages (`RoomState.seed`, `RoomState.options`), and each builds the map itself. So the generator may use only `+ - * /` and `Math.sqrt`, which give the same result in every browser, never `sin`, `cos`, `pow` or `hypot`. Any change to it changes the map behind every seed.
+
+`LIMITS` keeps generated maps lighter than Berta's Log. `npm run bench -- <name> --map generated --seed 5 --want homes=town` measures one, from the middle of its town. The computer calls its airstrike on towers and mortar pits it has found (`strongpoint()` in `sim/ai.ts`); without that, and the Allies' truck, it lost nearly every match as the Allies.
