@@ -22,18 +22,16 @@ try {
 } catch (e) { const x = e as NodeJS.ErrnoException; fail(x.code === 'EADDRINUSE' ? `Port ${port} is already in use. Is the game already running? Otherwise try --port ${port + 1}` : x.message); }
 room.start();
 
-const url = `http://${lan!.ip}:${port}/`, hostUrl = `${url}#host=${room.hostKey}`;
+const url = `http://${lan!.ip}:${port}/`;
 console.log(`
   SQUAD COMMAND server is running on ${lan!.name} (${lan!.ip})
 
-  Host (you):     ${hostUrl}
-                  Keep this link to yourself: it controls the room.
-
-  Other players:  ${url}
-                  No code needed. Lock the room in the lobby to stop more people joining.
+  Everybody:      ${url}
+                  Whoever joins first is the host, and can hand that over in the lobby.
+                  The host can lock the room to stop more people joining.
 
 ${perf ? `  Performance log: ${perf.file}\n                  Run "npm run perf" to read it.\n\n` : ''}  Close this window or press Ctrl+C to stop the game.
 `);
 if (!arg.local && isVirtual(lan!)) console.log('  Note: this looks like a virtual network adapter. If others cannot connect, pick another address with --ip.\n');
 const others = found.filter(a => a.ip !== lan!.ip); if (!arg.local && !arg.ip && others.length) console.log(`  Other addresses on this PC: ${others.map(a => `${a.ip} (${a.name})`).join(', ')}\n`);
-if (arg.open) { const [cmd, ...a] = process.platform === 'win32' ? ['rundll32', 'url.dll,FileProtocolHandler'] : [process.platform === 'darwin' ? 'open' : 'xdg-open']; spawn(cmd, [...a, hostUrl], { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); }
+if (arg.open) { const [cmd, ...a] = process.platform === 'win32' ? ['rundll32', 'url.dll,FileProtocolHandler'] : [process.platform === 'darwin' ? 'open' : 'xdg-open']; spawn(cmd, [...a, url], { stdio: 'ignore', detached: true }).on('error', () => {}).unref(); }

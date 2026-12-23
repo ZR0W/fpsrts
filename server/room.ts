@@ -13,7 +13,7 @@ import { viewFor } from '../sim/view.ts';
 import type { PerfLog } from './perf.ts';
 
 export const TICK = 1 / 30;
-export interface RoomOptions { hostKey?: string; holdMs?: number; standInMs?: number; loadMs?: number; countdownMs?: number; log?: (s: string) => void; perf?: PerfLog }
+export interface RoomOptions { holdMs?: number; standInMs?: number; loadMs?: number; countdownMs?: number; log?: (s: string) => void; perf?: PerfLog }
 interface Member {
   id: number; token: string; name: string; team: Team; role: Role; color: number; ready: boolean; host: boolean; inMatch: boolean; loaded: boolean;
   conn: Conn | null; goneAt: number;
@@ -23,7 +23,6 @@ interface Conn { ws: WebSocket; ip: string; member: Member | null; budget: numbe
 const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 
 export class Room {
-  readonly hostKey: string;
   private opt: Required<Pick<RoomOptions, 'holdMs' | 'standInMs' | 'loadMs' | 'countdownMs' | 'log'>>;
   private members: Member[] = []; private conns = new Set<Conn>();
   private nextId = 1; private map: MapKey = 'crossroads'; private seed = 0;
@@ -33,7 +32,7 @@ export class Room {
   private perf: PerfLog | undefined; private last = 0; private acc = 0; private snapAcc = 0; private snapN = 0; private timers: NodeJS.Timeout[] = [];
 
   constructor(o: RoomOptions = {}) {
-    this.perf = o.perf; this.hostKey = o.hostKey ?? randomBytes(16).toString('hex');
+    this.perf = o.perf;
     this.opt = { holdMs: o.holdMs ?? 120_000, standInMs: o.standInMs ?? 20_000, loadMs: o.loadMs ?? 30_000, countdownMs: o.countdownMs ?? 3000, log: o.log ?? (() => {}) };
   }
   start() { this.last = performance.now(); this.timers.push(setInterval(() => this.tick(), 8), setInterval(() => this.heartbeat(), 2500)); }
@@ -77,17 +76,14 @@ export class Room {
       if (old) { old.member = null; old.ws.close(CLOSE.REPLACED, 'Opened in another tab'); }
       this.opt.log(`${back.name} reconnected`); return;
     }
-    const isHost = !!m.host && same(m.host, this.hostKey);
     if (!m.name) return deny(''); // a returning tab whose place is gone: show the form
-    if (!isHost && this.locked) return deny('The host has locked the room.');
+    if (this.locked) return deny('The host has locked the room.');
     if (this.members.length >= MAX_PLAYERS) return deny(`The room is full (${MAX_PLAYERS} players).`);
-    if (isHost) for (const p of this.members) p.host = false;
     const p: Member = {
       id: this.nextId++, token: randomBytes(16).toString('hex'), name: this.freeName(m.name), team: 0, role: this.freeCommander(0) ? 'commander' : 'officer',
-      color: COLORS.findIndex((_, i) => !this.members.some(x => x.color === i)), ready: false, host: isHost, inMatch: false, loaded: false, conn: null, goneAt: 0,
+      color: COLORS.findIndex((_, i) => !this.members.some(x => x.color === i)), ready: false, host: !this.members.length, inMatch: false, loaded: false, conn: null, goneAt: 0,
     };
     this.members.push(p); this.attach(c, p); this.opt.log(`${p.name} joined from ${c.ip}${p.host ? ' (host)' : ''}`);
-    if (m.host && !isHost) this.note(p, 'That host link is from an earlier session, so you joined as a normal player');
   }
   private attach(c: Conn, p: Member) {
     c.member = p; p.conn = c; p.goneAt = 0; p.loaded = false;
@@ -103,8 +99,13 @@ export class Room {
   private remove(p: Member, why: string) {
     this.members = this.members.filter(x => x !== p); this.game?.removePlayer(p.id);
     if (p.conn) { const c = p.conn; p.conn = null; c.member = null; c.ws.close(CLOSE.KICKED, why); }
-    this.opt.log(`${p.name} left (${why})`); this.broadcast();
+    this.opt.log(`${p.name} left (${why})`);
+    if (!this.members.length) this.locked = false; // or nobody could ever get in again
+    else if (p.host) this.makeHost(this.members.find(x => x.conn) ?? this.members[0]); // they are in the order they joined
+    this.broadcast();
   }
+  /** there is always exactly one host: the first to join, until they hand it over or their place is gone */
+  private makeHost(p: Member) { for (const x of this.members) x.host = x === p; this.opt.log(`${p.name} is now the host`); for (const x of this.members) this.note(x, x === p ? 'You are now the host' : `${p.name} is now the host`); this.broadcast(); }
   private player(p: Member): Player | undefined { return p.inMatch ? this.game?.players.get(p.id) : undefined; }
 
   // ---------- lobby ----------
@@ -148,7 +149,7 @@ export class Room {
       case 'loaded': p.loaded = true; return;
       case 'perf': if (this.phase === 'playing' && p.inMatch) this.perf?.client(p.id, p.role, m); return;
       case 'loadinfo': if (!c.told) { c.told = true; this.perf?.load(p.id, m); } return;
-      case 'cfg': case 'start': case 'kick': case 'pause': case 'end': case 'lobby': case 'tune': if (p.host) this.hostCommand(p, m); else this.note(p, 'Only the host can do that'); return;
+      case 'cfg': case 'start': case 'kick': case 'host': case 'pause': case 'end': case 'lobby': case 'tune': if (p.host) this.hostCommand(p, m); else this.note(p, 'Only the host can do that'); return;
       default: this.play(c, p, m);
     }
   }
@@ -175,6 +176,7 @@ export class Room {
       if (this.phase === 'lobby') { this.map = m.map ?? this.map; if (m.seed || (this.map === 'generated' && !this.seed)) this.sow(p, m.seed); this.difficulty = m.difficulty ?? this.difficulty; this.style = m.style ?? this.style; this.tickets = m.tickets ?? this.tickets; this.cheats = m.cheats ?? this.cheats; this.retune(); }
       this.broadcast();
     } else if (m.t === 'kick') { const k = this.members.find(x => x.id === m.id); if (k && k !== p) this.remove(k, 'Removed by the host'); }
+    else if (m.t === 'host') { const x = this.members.find(x => x.id === m.id); if (!x || x === p) return; if (!x.conn) return this.note(p, `${x.name} is not connected`); this.makeHost(x); }
     else if (m.t === 'pause') { if (this.phase === 'playing') { this.userPaused = m.on; this.broadcast(); } }
     else if (m.t === 'end') { if (this.phase === 'playing' && this.game) this.finish(null); else if (this.phase === 'loading' || this.phase === 'countdown') this.toLobby(); }
     else if (m.t === 'lobby') { if (this.phase === 'results') this.toLobby(); }

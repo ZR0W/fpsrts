@@ -10,7 +10,7 @@ import { FIELDS, readStat, type StatValue, type Tuning } from './tuning.ts';
 import type { Vec2, Vec3 } from './world.ts';
 import type { Shot } from './flight.ts';
 
-export const PROTOCOL = 21;
+export const PROTOCOL = 22;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -18,10 +18,10 @@ export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as 
 export type Role = 'commander' | 'officer' | 'spectator';
 export type DebugKey = 'ally' | 'foe' | 'reveal' | 'freeze' | 'enemy';
 export type ClientMsg =
-  | { t: 'hello'; v: number; name: string; host: string; token: string; takeover: boolean }
+  | { t: 'hello'; v: number; name: string; token: string; takeover: boolean }
   | { t: 'set'; name?: string; team?: Team; role?: Role; color?: number; ready?: boolean }
   | { t: 'cfg'; map?: MapKey; /** of a generated map */ seed?: number; difficulty?: Difficulty; style?: StyleChoice; tickets?: number; locked?: boolean; cheats?: boolean }
-  | { t: 'start'; sandbox: boolean } | { t: 'end' } | { t: 'lobby' } | { t: 'pause'; on: boolean } | { t: 'kick'; id: number }
+  | { t: 'start'; sandbox: boolean } | { t: 'end' } | { t: 'lobby' } | { t: 'pause'; on: boolean } | { t: 'kick'; id: number } | /** hand the role over */ { t: 'host'; id: number }
   | { t: 'chat'; text: string } | { t: 'loaded' } | { t: 'ping'; n: number } | { t: 'leave' }
   | { t: 'in'; rt: number; c: Cmd[] }
   | { t: 'order'; ids: number[]; k: 'move' | 'amove' | 'stop' | 'retreat'; x: number; z: number; target: number; q: boolean; /** which way to face on arrival */ face?: number | null }
@@ -53,12 +53,12 @@ export function parseClient(raw: string): ClientMsg | null {
   try {
     const m = JSON.parse(raw) as Record<string, unknown>; if (typeof m !== 'object' || m === null) return null;
     switch (m.t) {
-      case 'hello': return { t: 'hello', v: int(m.v, 0, 1e6), name: str(m.name, 16), host: str(m.host, 64), token: str(m.token, 64), takeover: bool(m.takeover) };
+      case 'hello': return { t: 'hello', v: int(m.v, 0, 1e6), name: str(m.name, 16), token: str(m.token, 64), takeover: bool(m.takeover) };
       case 'set': return { t: 'set', name: opt(m.name, v => str(v, 16)), team: opt(m.team, v => oneOf(v, [0, 1] as const)), role: opt(m.role, v => oneOf(v, ['commander', 'officer', 'spectator'] as const)), color: opt(m.color, v => int(v, 0, 7)), ready: opt(m.ready, bool) };
       case 'cfg': return { t: 'cfg', map: opt(m.map, v => oneOf(v, MAP_KEYS)), seed: opt(m.seed, v => int(v, 1, SEED_MAX)), difficulty: opt(m.difficulty, v => oneOf(v, ['easy', 'normal', 'hard'] as const)), style: opt(m.style, v => oneOf(v, STYLE_CHOICES)), tickets: opt(m.tickets, v => oneOf(v, TICKET_OPTIONS)), locked: opt(m.locked, bool), cheats: opt(m.cheats, bool) };
       case 'start': return { t: 'start', sandbox: bool(m.sandbox) };
       case 'pause': return { t: 'pause', on: bool(m.on) };
-      case 'kick': return { t: 'kick', id: int(m.id, 0, 65535) };
+      case 'kick': case 'host': return { t: m.t, id: int(m.id, 0, 65535) };
       case 'chat': { const text = str(m.text, 160); return text ? { t: 'chat', text } : null; }
       case 'end': case 'lobby': case 'loaded': case 'view': case 'leave': return { t: m.t };
       case 'ping': return { t: 'ping', n: num(m.n, 0, 1e12) };
