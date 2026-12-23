@@ -60,22 +60,28 @@ const WAYS: Partial<Record<WeaponKey, Ways>> & { rifle: Ways } = {
 const RIFLE = WAYS.rifle;
 
 /** what a man is doing, as far as his looks go */
-export interface Doing { w: WeaponKey; /** metres a second, in his own size */ speed: number; alive: boolean; up: boolean; low: boolean; pin: boolean; crouch: boolean; /** kneels when he stands still: the crew round a gun that is set up */ kneel: boolean; /** has fired a moment ago */ firing: boolean; /** lying down, with something behind him that his legs would go through */ cramped: boolean; /** which way he falls */ front: boolean; variant: number }
-export interface Man { /** the pose, moving smoothly towards the one it should have */ p: Float64Array; /** where in his stride he is, 0 to 1 */ phase: number; /** 1 while he moves on foot */ go: number; /** his speed, forward and to the left, smoothed */ vf: number; vl: number; /** 1 just after a shot */ kick: number; hold: Hold; /** the last hold with that hand on the weapon */ gripR: number[]; gripL: number[] }
-export const man = (): Man => ({ p: BODY.stand.slice(), phase: 0, go: 0, vf: 0, vl: 0, kick: 0, hold: RIFLE.rest, gripR: G, gripL: RF });
+export interface Doing { w: WeaponKey; /** metres a second, in his own size */ speed: number; alive: boolean; up: boolean; low: boolean; pin: boolean; crouch: boolean; /** kneels when he stands still: the crew round a gun that is set up */ kneel: boolean; /** has fired a moment ago */ firing: boolean; /** lying down, with something behind him that his legs would go through */ cramped: boolean; /** which way he falls */ front: boolean; variant: number; /** speaking to his men, with a hand to help */ talk?: boolean }
+export interface Man { /** the pose, moving smoothly towards the one it should have */ p: Float64Array; /** where in his stride he is, 0 to 1 */ phase: number; /** 1 while he moves on foot */ go: number; /** his speed, forward and to the left, smoothed */ vf: number; vl: number; /** 1 just after a shot */ kick: number; /** 1 while he talks, and in between as he starts and stops */ talk: number; hold: Hold; /** the last hold with that hand on the weapon */ gripR: number[]; gripL: number[] }
+export const man = (): Man => ({ p: BODY.stand.slice(), phase: 0, go: 0, vf: 0, vl: 0, kick: 0, talk: 0, hold: RIFLE.rest, gripR: G, gripL: RF });
 
-const to = new Float64Array(N);
-/** the pose for what he is doing goes to `to` */
+const to = new Float64Array(N); let talks = false;
+/** only a man on his feet or crouching talks with his hand, and not while he shoots or works a gun that is set up */
+const speaking = (d: Doing, b: BodyName) => !!d.talk && d.alive && !d.firing && (b === 'stand' || b === 'crouch');
+/** the pose for what he is doing goes to `to`, and whether he talks in it to `talks` */
 function aim(m: Man, d: Doing) {
   const still = d.speed < 0.35, stuck = d.pin && still && !d.firing, set = d.up && !!(WAYS[d.w] ?? RIFLE).up; let b: BodyName, h: Hold; const W = WAYS[d.w] ?? RIFLE;
   if (!d.alive) b = d.front ? 'onFace' : 'onBack'; else if (d.low) b = stuck && !d.firing ? 'cower' : 'prone'; else if (set) b = stuck ? 'duck' : d.w === 'hmg' ? 'gunner' : d.w === 'mortar' ? 'server' : 'kneel'; else if (stuck) b = 'duck'; else if (d.crouch) b = 'crouch'; else b = d.kneel && still ? 'kneel' : 'stand';
   const flat = b === 'prone' || b === 'cower'; h = set && !flat ? W.up! : set && W.flat ? W.flat : flat ? W.low ?? W.rest : d.firing && d.speed < 4 ? W.aim : still ? (b === 'kneel' || b === 'crouch' ? W.aim : W.rest) : W.carry;
+  talks = speaking(d, b); if (talks) h = W.rest; // his weapon hangs from one hand meanwhile
   to.set(BODY[b]); if (flat && set && d.w === 'hmg') { to[HIPZ] += 0.4; to[FL + 2] += 0.4; to[FR + 2] += 0.4; } // up to the grips of his gun
   if (flat && d.cramped) { to[SPLAY] = 1; to[HIPZ] += 0.2; to[FL] = 0.4; to[FR] = -0.4; to[FL + 2] = to[HIPZ] - 0.1; to[FR + 2] = to[HIPZ] - 0.16; } // legs drawn up beside him
   to[TWIST] += h.twist * (b === 'stand' || b === 'kneel' || b === 'crouch' ? 1 : 0.5); for (let i = 0; i < 6; i++) to[GUN + i] = h.at[i]; to[LAID] = h.laid ? 1 : 0; to[FREER] = h.r ? 0 : 1; to[FREEL] = h.l ? 0 : 1; to[SWING] = 1; if (h.r) m.gripR = h.r; if (h.l) m.gripL = h.l; m.hold = h;
   const hands = (rx: number, ry: number, rz: number, lx: number, ly: number, lz: number) => { to[FREER] = to[FREEL] = 1; to[SWING] = 0; to[HANDR] = rx; to[HANDR + 1] = ry; to[HANDR + 2] = rz; to[HANDL] = lx; to[HANDL + 1] = ly; to[HANDL + 2] = lz; }, lay = (x: number, y: number, z: number, yaw: number) => { to[LAID] = 1; to[GUN] = x; to[GUN + 1] = y; to[GUN + 2] = z; to[GUN + 3] = 0; to[GUN + 4] = yaw; to[GUN + 5] = Math.PI / 2; };
   to[HANDR] = -0.33; to[HANDR + 1] = to[HIP] + 0.02; to[HANDR + 2] = 0.08; to[HANDL] = 0.33; to[HANDL + 1] = to[HIP] + 0.02; to[HANDL + 2] = 0.08;
   if (b === 'prone' && !h.r) hands(-0.2, 0.06, 0.1, 0.2, 0.06, 0.12); else if (b === 'prone' && !h.l) { to[HANDL] = 0.2; to[HANDL + 1] = 0.06; to[HANDL + 2] = 0.07; to[SWING] = 0; }
+  if (talks) { // the left hand in front of his shoulder, wherever that is in this pose; joints() moves it about
+    const a = to[LEAN]; to[FREEL] = 1; to[SWING] = 0; to[HANDL] = 0.3; to[HANDL + 1] = to[HIP] + B.shoulderY * Math.cos(a) - 0.02; to[HANDL + 2] = to[HIPZ] + B.shoulderY * Math.sin(a) + 0.36; to[TWIST] = to[TWIST] * 0.5 - 0.06; to[NOD] -= 0.04; if (d.w === 'binoc') { to[GUN + 1] -= 0.36; to[GUN + 2] += 0.04; } // the glasses down from his eyes
+  }
   if (!d.alive) { const v = d.variant; if (d.front) hands(-0.42 - v * 0.1, 0.05, 0.75 + v * 0.35, 0.5, 0.05, 1.15 - v * 0.5); else hands(-0.62, 0.05, -0.75 - v * 0.35, 0.45 - v * 0.15, 0.05 + v * 0.2, -0.45 + v * 0.05); to[FL] += v * 0.12; to[TWIST] = (v - 0.5) * 0.3; lay(d.front ? -0.62 : 0.72, 0.06, d.front ? 0.1 : -0.5, 0.5 + v); }
   else if (b === 'cower') { const z = to[HIPZ] + 0.74, y = 0.32; hands(-0.12, y, z, 0.12, y, z); if (!set) lay(-0.42, 0.05, to[HIPZ] + 0.45, 0.12); }
   else if (b === 'duck') { hands(-0.12, 0.94, 0.58, 0.12, 0.94, 0.58); if (!set) lay(-0.5, 0.05, -0.1, 0.15); }
@@ -85,7 +91,7 @@ const near = (a: number, b: number, k: number) => a + (b - a) * k;
 /** one step of time. rise, risel: how the ground slopes, forward and to his left. moved: metres covered since the last frame, in his own size */
 export function settle(m: Man, d: Doing, dt: number, moved: number, rise: number, risel: number, dead: number) {
   aim(m, d); to[RISE] = rise; to[RISEL] = risel; const p = m.p, k = d.alive ? 1 - Math.exp(-9 * dt) : 1 - Math.exp(-(3 + dead * 26) * dt); for (let i = 0; i < N; i++) p[i] += (to[i] - p[i]) * k; // the dead fall faster and faster
-  m.kick = Math.max(0, m.kick - dt * 6); m.go = near(m.go, d.alive ? Math.min(1, Math.max(0, (d.speed - 0.2) / 0.5)) : 0, 1 - Math.exp(-14 * dt)); if (moved > 0) m.phase = (m.phase + moved / stride(d.speed, p[CRAWLS], bent(p))) % 1;
+  m.talk = near(m.talk, talks ? 1 : 0, 1 - Math.exp(-6 * dt)); m.kick = Math.max(0, m.kick - dt * 6); m.go = near(m.go, d.alive ? Math.min(1, Math.max(0, (d.speed - 0.2) / 0.5)) : 0, 1 - Math.exp(-14 * dt)); if (moved > 0) m.phase = (m.phase + moved / stride(d.speed, p[CRAWLS], bent(p))) % 1;
 }
 /** at once, without waiting for it to settle */
 export function put(m: Man, d: Doing) { aim(m, d); m.p.set(to); }
@@ -131,7 +137,7 @@ export function joints(m: Man, time: number) {
   const X0 = ct * cr, X1 = sr, X2 = -st * cr, Y0 = -sr * ct, Y1 = cr, Y2 = st * sr, bx = X0, by = X1 * c - X2 * s, bz = X1 * s + X2 * c, ux = Y0, uy = Y1 * c - Y2 * s, uz = Y1 * s + Y2 * c; dir[0] = bx; dir[1] = by; dir[2] = bz; dir[3] = ux; dir[4] = uy; dir[5] = uz; dir[6] = by * uz - bz * uy; dir[7] = bz * ux - bx * uz; dir[8] = bx * uy - by * ux;
   at[36] = hx; at[37] = hy; at[38] = hz; at[39] = hx + ux * B.neck; at[40] = hy + uy * B.neck; at[41] = hz + uz * B.neck; const cx = hx + ux * B.shoulderY, cy = hy + uy * B.shoulderY, cz = hz + uz * B.shoulderY;
   at[18] = cx + bx * B.shoulderX; at[19] = cy + by * B.shoulderX; at[20] = cz + bz * B.shoulderX; at[27] = cx - bx * B.shoulderX; at[28] = cy - by * B.shoulderX; at[29] = cz - bz * B.shoulderX;
-  { const nod = p[NOD] - slope, a = Math.cos(nod), b = Math.sin(nod); dir[9] = 1; dir[10] = dir[11] = 0; dir[12] = 0; dir[13] = a; dir[14] = b; dir[15] = 0; dir[16] = -b; dir[17] = a; }
+  { const nod = p[NOD] - slope + m.talk * (0.07 * Math.sin(time * 5.2) + 0.05 * Math.sin(time * 2.3 + 1)), a = Math.cos(nod), b = Math.sin(nod); dir[9] = 1; dir[10] = dir[11] = 0; dir[12] = 0; dir[13] = a; dir[14] = b; dir[15] = 0; dir[16] = -b; dir[17] = a; }
   // legs: each foot along the way he goes, whichever way he faces
   const on = near(planted(v), 0.6, crawls), half = stride(v, p[CRAWLS], bent(p)) * on / 2, ex = v > 0.01 ? m.vl / v : 0, ez = v > 0.01 ? m.vf / v : 1;
   for (let i = 0; i < 2; i++) {
@@ -150,7 +156,7 @@ export function joints(m: Man, time: number) {
   // arms: hands to the weapon, or wherever they are free to go
   for (let i = 0; i < 2; i++) {
     const a = i ? 27 : 18, g = i ? m.gripR : m.gripL, side = i ? -1 : 1, loose = p[i ? FREER : FREEL], H = i ? HANDR : HANDL; let x = gx + dir[18] * g[0] + dir[21] * g[1] + dir[24] * g[2], y = gy + dir[19] * g[0] + dir[22] * g[1] + dir[25] * g[2], z = gz + dir[20] * g[0] + dir[23] * g[1] + dir[26] * g[2];
-    if (loose > 0.001) { const sw = Math.sin(ph) * -side * walks * p[SWING]; let fx = p[H], fy = p[H + 1], fz = p[H + 2]; fx -= side * walks * 0.05 * run; fy += (bob + Math.abs(sw) * 0.05 + walks * run * 0.18) * p[SWING]; fz += sw * near(0.24, 0.3, run) + s * 0.4 * p[SWING]; fy += (fx * risel + fz * rise) * (1 - p[SWING]); x = near(x, fx, loose); y = near(y, fy, loose); z = near(z, fz, loose); }
+    if (loose > 0.001) { const sw = Math.sin(ph) * -side * walks * p[SWING]; let fx = p[H], fy = p[H + 1], fz = p[H + 2]; fx -= side * walks * 0.05 * run; fy += (bob + Math.abs(sw) * 0.05 + walks * run * 0.18) * p[SWING]; fz += sw * near(0.24, 0.3, run) + s * 0.4 * p[SWING]; if (!i && m.talk > 0.001) { const t = m.talk; fx += t * (0.1 * Math.sin(time * 2.9) + 0.03 * Math.sin(time * 6.1)); fy += t * (0.09 * Math.sin(time * 4.3 + 0.8) + 0.04 * Math.sin(time * 1.7)); fz += t * 0.06 * Math.sin(time * 3.7 + 2); } fy += (fx * risel + fz * rise) * (1 - p[SWING]); x = near(x, fx, loose); y = near(y, fy, loose); z = near(z, fz, loose); }
     if (crawls > 0.001 && !i) { const q = Math.sin(ph); x = near(x, 0.27, crawls); z = near(z, cz + 0.33 + 0.17 * q, crawls); y = near(y, 0.06 + Math.max(0, Math.cos(ph)) * 0.05 + z * rise + x * risel, crawls); } // the left arm pulls while the right leg pushes
     reach(a, x, y, z, B.arm, B.fore, side * (0.45 + flat * 0.5), -1, -0.25 + flat * 0.3); const low = 0.05 + at[a + 5] * rise + at[a + 3] * risel; if (at[a + 4] < low) at[a + 4] = low;
   }

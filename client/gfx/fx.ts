@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FIRE, lerp, STRIKE, SUPPLY, TAU, TEAMS, wrapA, type Team } from '../../shared/defs.ts';
 import { alongPath, pathOf, type Path, type Shot } from '../../shared/flight.ts';
 import type { Vec3, World } from '../../shared/world.ts';
+import { LIGHT, SIGNAL as FAR } from './fog.ts';
 import { FLYING, painted } from './parts.ts';
 import { canvasTexture } from './scenery.ts';
 
@@ -19,10 +20,10 @@ interface Fire { x: number; z: number; life: number; k: number; t: number }
 /** Many soft pictures turned to the camera, in one draw. Filled again every frame: start(), add() each one, done(). */
 class Puffs {
   private at: THREE.InstancedBufferAttribute; private size: THREE.InstancedBufferAttribute; private tint: THREE.InstancedBufferAttribute; private geo = new THREE.InstancedBufferGeometry(); private max: number; private n = 0; private eye = new THREE.Vector3(); private far: Float32Array; private order: number[] = []; private raw: Float32Array;
-  constructor(scene: THREE.Scene, max: number, map: THREE.Texture, o: THREE.MeshBasicMaterialParameters = {}, renderOrder = 0) {
+  constructor(scene: THREE.Scene, max: number, map: THREE.Texture, o: THREE.MeshBasicMaterialParameters = {}, renderOrder = 0, defines: Record<string, string> = {}) {
     this.max = max; this.raw = new Float32Array(max * 9); this.far = new Float32Array(max); const attr = (k: number) => new THREE.InstancedBufferAttribute(new Float32Array(max * k), k).setUsage(THREE.DynamicDrawUsage), q = new THREE.PlaneGeometry(1, 1), g = this.geo;
     this.at = attr(3); this.size = attr(2); this.tint = attr(4); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv); g.setAttribute('puffAt', this.at); g.setAttribute('puffSize', this.size); g.setAttribute('puffTint', this.tint); g.instanceCount = 0;
-    const mat = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, ...o });
+    const mat = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, ...o }); mat.defines = defines;
     mat.onBeforeCompile = sh => { // always turned to the camera
       sh.vertexShader = 'attribute vec3 puffAt; attribute vec2 puffSize; attribute vec4 puffTint; varying vec4 vTint;\n' + sh.vertexShader.replace('#include <project_vertex>', 'vTint = puffTint; vec4 mvPosition = modelViewMatrix * vec4( puffAt, 1.0 ); mvPosition.xy += position.xy * puffSize; gl_Position = projectionMatrix * mvPosition;');
       sh.fragmentShader = 'varying vec4 vTint;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor *= vTint;');
@@ -67,7 +68,7 @@ export class Fx {
   private glow: Puffs; private haze: Puffs; private smoke: Puffs; private signal: Puffs; private mixed = false; private fieldView = false;
   private bits: THREE.InstancedMesh; private bit = new THREE.Object3D(); private craters: THREE.InstancedMesh; private ci = 0;
   constructor(scene: THREE.Scene, world: World) {
-    this.scene = scene; this.world = world; this.smoke = new Puffs(scene, SMOKE, this.smokeTex); this.haze = new Puffs(scene, DUSTS, this.puffTex); this.glow = new Puffs(scene, FLASHES + 100, this.flashTex, { blending: THREE.AdditiveBlending }); this.signal = new Puffs(scene, 320, this.smokeTex, {}, 2);
+    this.scene = scene; this.world = world; this.smoke = new Puffs(scene, SMOKE, this.smokeTex); this.haze = new Puffs(scene, DUSTS, this.puffTex); this.glow = new Puffs(scene, FLASHES + 100, this.flashTex, { blending: THREE.AdditiveBlending }, 0, LIGHT); this.signal = new Puffs(scene, 320, this.smokeTex, {}, 2, FAR);
     this.bits = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 0.1, 0.12), new THREE.MeshLambertMaterial(), DEBRIS); this.bits.setColorAt(0, WHITE); this.bits.count = 0;
     { // a crater: a dark hole and a pale rim, as one shape
       const part = (g: THREE.BufferGeometry, color: number, a: number) => { const c = new THREE.Color(color), n = g.attributes.position.count; g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => [c.r, c.g, c.b, a]).flat(), 4)); return g.rotateX(-Math.PI / 2); };
@@ -75,7 +76,7 @@ export class Fx {
     }
     const paint = painted(), F = FLYING; this.flocks = { mortar: new Flock(scene, F.shell, paint, 60), grenade: new Flock(scene, F.grenade, paint, 30), smoke: new Flock(scene, F.smoke, paint, 30), bomb: new Flock(scene, F.bomb, paint, 60), satchel: new Flock(scene, F.satchel, paint, 40), plane: new Flock(scene, F.plane, paint, 6, true) };
     for (const m of [this.bits, this.craters]) { m.frustumCulled = false; scene.add(m); }
-    this.streakMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.07, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), STREAKS); this.streakMesh.frustumCulled = false; this.streakMesh.count = 0; this.streakMesh.setColorAt(0, new THREE.Color(1, 1, 1)); scene.add(this.streakMesh);
+    this.streakMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.07, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }), STREAKS); this.streakMesh.frustumCulled = false; this.streakMesh.count = 0; this.streakMesh.setColorAt(0, new THREE.Color(1, 1, 1)); (this.streakMesh.material as THREE.Material).defines = LIGHT; scene.add(this.streakMesh);
     this.box = new THREE.Mesh(new THREE.PlaneGeometry(STRIKE.wid, STRIKE.len, 4, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0.35, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false })); this.box.frustumCulled = false; this.box.visible = false; this.box.renderOrder = 2; scene.add(this.box);
     this.arrow = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3)), new THREE.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0.85, depthWrite: false, depthTest: false, side: THREE.DoubleSide, toneMapped: false })); this.arrow.frustumCulled = false; this.arrow.visible = false; this.arrow.renderOrder = 3; scene.add(this.arrow);
     const lines = (g: THREE.BufferGeometry, n: number) => { g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setDrawRange(0, 0); };

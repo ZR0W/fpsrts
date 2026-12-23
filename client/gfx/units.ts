@@ -81,7 +81,7 @@ export class Units {
   /** fills in `doing` */
   private what(v: View, e: Ent) {
     const d = doing, q = e.sq ? this.squads.get(e.sq) : undefined, vf = v.man.vf, vl = v.man.vl; v.kind = e.officer ? 'officer' : HEAVY[e.w] ?? q?.kind ?? 'rifle'; if (e.prone && v.man.p[0] > 0.5) this.room(v, e);
-    if (e.pin && !v.pin) v.hot = 0; v.pin = e.pin; /* he ducks at once; only one who fires on while pinned lies at his weapon */ d.w = e.w; d.speed = Math.sqrt(vf * vf + vl * vl); d.alive = e.alive; d.up = e.up; d.low = e.prone; d.pin = e.pin; d.crouch = e.crouch; d.kneel = !!q && q.up >= this.frame - 1 && !e.player; d.firing = v.hot > 0; d.cramped = v.cramped; d.front = e.id % 10 < 6; d.variant = (e.id * 0.618) % 1;
+    if (e.pin && !v.pin) v.hot = 0; v.pin = e.pin; /* he ducks at once; only one who fires on while pinned lies at his weapon */ d.w = e.w; d.speed = Math.sqrt(vf * vf + vl * vl); d.alive = e.alive; d.up = e.up; d.low = e.prone; d.pin = e.pin; d.crouch = e.crouch; d.kneel = !!q && q.up >= this.frame - 1 && !e.player; d.firing = v.hot > 0; d.cramped = v.cramped; d.front = e.id % 10 < 6; d.variant = (e.id * 0.618) % 1; d.talk = e.talk;
   }
 
   // ---------- drawing ----------

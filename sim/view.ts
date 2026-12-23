@@ -1,6 +1,7 @@
 // What one player is allowed to know. Anything left out here never leaves the server, so a modified client can't show it:
 // a commander gets their own side plus enemies in sight; an officer only gets what isn't hidden behind buildings.
-import { CROUCH, PINNED, SQUAD, REPAIR, TYPES, WEAP } from '../shared/defs.ts';
+import { CROUCH, PINNED, SQUAD, REPAIR, TYPES, VIEW, WEAP } from '../shared/defs.ts';
+import { seesTo } from '../shared/control.ts';
 import type { PingKind } from '../shared/defs.ts';
 import type { Ent, GameEvent, SelfInfo, SlowInfo, SnapHead, Snapshot, SquadInfo } from '../shared/protocol.ts';
 import { heightOf, lowBody } from './stance.ts';
@@ -8,7 +9,7 @@ import { soldiersOf } from './lead.ts';
 import { satchelsFor } from './satchel.ts';
 import { aliveMen, type Game, type Player, type Soldier, type Squad } from './game.ts';
 
-const FIELD_RANGE = 210, LINGER = 0.5; // metres an officer can see; seconds a man stays known after stepping out of sight
+const LINGER = 0.5; // seconds a man stays known after stepping out of sight
 
 export function viewFor(g: Game, p: Player, slow: boolean): Snapshot {
   const view: SnapHead['view'] = p.role === 'spectator' ? 'spec' : p.commanding ? 'cmd' : 'field';
@@ -25,7 +26,7 @@ function canSee(g: Game, p: Player, s: Soldier, view: SnapHead['view']) {
   if (view === 'cmd') return s.team === p.team || g.vis[p.team].has(s);
   if (s === p.ent || (s.sq && s.sq === p.ent?.sq)) return true;
   const { x, z } = p.eye, dx = s.x - x, dz = s.z - z, d = Math.hypot(dx, dz);
-  if (d > FIELD_RANGE) return false;
+  if (d > (p.dead ? VIEW.eye : seesTo(p.c))) return false; // lost in the fog, friend or foe
   // look from the eye and from a step to either side, so nobody pops into view as you round a corner
   const ox = d ? dz / d * 1.5 : 0, oz = d ? -dx / d * 1.5 : 0;
   // A man who is down behind a low wall, by choice or under fire, is left out once less than 5 cm of him shows. The officer's own ducking doesn't count: he could be up again before the next snapshot
@@ -39,7 +40,7 @@ function pack(g: Game, s: Soldier): Ent {
   return {
     id: s.id, sq: s.sq?.id ?? 0, x: s.x, z: s.z, yaw: s.yaw, tyaw: s.vehicle ? s.tyaw : s.w === 'hmg' ? (s.ctl ? s.ctl.c.setDir : s.sq?.arc ?? s.yaw) : 0, hp: s.hp / s.maxhp, color: s.ctl ? s.ctl.color : s.color, w: s.w, team: s.team,
     alive: s.alive, moving: s.moving, officer: s.officer, up: !!setup && (s.ctl ? s.ctl.c.set >= 1 : !!s.sq && s.sq.setupT >= setup), player: !!s.ctl,
-    supp: !!s.sq && s.sq.supp > PINNED.at && s.sq.order.k !== 'retreat', pin: g.stuck(s.sq), crouch: low === 1, prone: low === 2,
+    supp: !!s.sq && s.sq.supp > PINNED.at && s.sq.order.k !== 'retreat', pin: g.stuck(s.sq), crouch: low === 1, prone: low === 2, talk: !!s.ctl && s.alive && (s.ctl.typing || g.t < s.ctl.talkT),
   };
 }
 function hears(g: Game, p: Player, e: GameEvent, view: SnapHead['view'], known: Set<number>) {

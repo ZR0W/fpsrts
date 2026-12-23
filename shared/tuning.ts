@@ -1,7 +1,7 @@
 // Which balance values the host can change while playing (a cheat), what each one means, and its limits. The values
 // themselves are in config/. Every number there must be listed here or skipped on purpose: starting the game checks it.
 import { clamp, DAMAGE_KINDS, type DamageKind } from './defs.ts';
-import { COMBAT, COVER, CROUCH, ECONOMY, FIRE, GRENADE, GROUND, HMG, HQ_GUN, LEAD, MORTAR, PINNED, PRONE, RECEIVED, REPAIR, SATCHEL, SIGHT, SLOPE, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, WADE, WALLS, WIRE } from './config/rules.ts';
+import { COMBAT, COVER, CROUCH, ECONOMY, FIRE, GRENADE, GROUND, HMG, HQ_GUN, LEAD, MORTAR, PINNED, PRONE, RECEIVED, REPAIR, SATCHEL, SIGHT, SLOPE, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, VIEW, WADE, WALLS, WIRE } from './config/rules.ts';
 import { BRIDGE, DUMP, MORTAR_PIT, TOWER } from './config/setpieces.ts';
 import { OFFICER, PLAYER, TYPES } from './config/units.ts';
 import { WEAP } from './config/weapons.ts';
@@ -53,6 +53,7 @@ const RULES: Record<string, [title: string, values: object, specs: Record<string
   lead: ['Leading a squad', LEAD, { aim: ['Riflemen: accuracy while suppressed (×)', 0, 2], setup: ['HMG: seconds to set up or pack in', 0.1, 20], arc: ['HMG: arc to either side (rad)', 0.05, 3.14], hidden: ['Sniper: how often the computer hits him (×)', 0, 3], load: ['Bazooka: reload speed (×)', 0.1, 5] }],
   wade: ['In water', WADE, { hit: ['Damage received from bullets (×)', 0, 5], body: ['Width to a player’s bullets (m)', 0.1, 3] }],
   sight: ['Sight', SIGHT, { man: ['Men and vehicles see (m)', 5, 300], sniper: ['Snipers see (m)', 5, 300] }],
+  view: ['How far officers see', VIEW, { fog: ['Fog begins at (m)', 0, 300], eye: ['Fog hides everything beyond (m)', 10, 500], scoped: ['… through a scope or binoculars, which ping as far (m)', 10, 500] }],
   squad: ['Squads', SQUAD, { retreat: ['Retreating speed (×)', 0.5, 5], reinforceCost: ['Reinforcing: manpower a man', 0, 500, true], reinforceTime: ['Reinforcing: seconds a man', 0.1, 60], heal: ['Healing at HQ (health/s)', 0, 1000] }],
   repair: ['Vehicle repair', REPAIR, { after: ['Starts after quiet seconds', 0, 120], rate: ['Health a second', 0, 1000] }],
   hqGun: ['HQ guns', HQ_GUN, { ...HURTS, radius: WEAPON.radius, edge: WEAPON.edge, acc: ['Chance to hit', 0, 1], gap: ['Seconds between shots', 0.05, 30], reach: ['Reach beyond the HQ zone (m)', 0, 100] }],

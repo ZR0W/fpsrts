@@ -394,7 +394,7 @@ export class Scenery {
     for (let i = 0; i < 22; i++) { const a = i / 22 * TAU + r(0, 0.2), d = r(95, 140); B.add(new THREE.SphereGeometry(1, 10, 6), hill, [Math.cos(a) * (this.world.hx + d), -4, Math.sin(a) * (this.world.hz + d)], [0, 0, 0], [r(40, 70), r(14, 30), r(30, 50)]); } B.build(this.scene);
     const [c, g] = canvas(256, 128); for (let i = 0; i < 14; i++) { const x = r(50, 206), y = r(45, 85), q = r(22, 48), gr = g.createRadialGradient(x, y, 0, x, y, q); gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 256, 128); }
     const map = canvasTexture(c);
-    for (let i = 0; i < 16; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: 0xd2c8b6, transparent: true, opacity: r(0.35, 0.6), depthWrite: false, fog: false })); s.position.set(r(-320, 320), r(80, 130), r(-280, 280)); s.scale.set(r(60, 110), r(25, 40), 1); this.scene.add(s); this.clouds.push(s); }
+    for (let i = 0; i < 16; i++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: 0xd2c8b6, transparent: true, opacity: r(0.35, 0.6), depthWrite: false })); s.position.set(r(-320, 320), r(80, 130), r(-280, 280)); s.scale.set(r(60, 110), r(25, 40), 1); this.scene.add(s); this.clouds.push(s); }
   }
 
   /** `men`: from above, the roof comes off a house with somebody inside */

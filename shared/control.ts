@@ -1,6 +1,6 @@
 // One player's body: walking, aiming, reloading, setting up, driving. The server runs this for real; the client runs the
 // very same code ahead of time so your own movement feels instant, then replays it on top of each server correction.
-import { CROUCH, GRENADE, PRONE, SATCHEL, SMOKE, isThrown, SUPPLY, PINNED, STUCK, clamp, lerp, PLAYER, turn, vehicleOf, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
+import { CROUCH, GRENADE, PRONE, SATCHEL, SMOKE, isThrown, SUPPLY, VIEW, PINNED, STUCK, clamp, lerp, PLAYER, turn, vehicleOf, WEAP, WEAPON_KEYS, wrapA, type WeaponKey } from './defs.ts';
 import { gunArc, loadRate, setupTime, type Led } from './lead.ts';
 import { eyesOf, onFeet, shifting, stepStance, type Stance } from './stance.ts';
 import type { Vec3, World } from './world.ts';
@@ -114,6 +114,10 @@ export function throwAim(c: Ctl, world: World) {
   }
   const x = clamp(o.x, -world.hx, world.hx), z = clamp(o.z, -world.hz, world.hz), up = o.y - Math.max(world.stand(x, z), world.surface(x, z)); return { x, z, T: Math.max(0.2, T), wall: up > 0.3 ? up : 0 };
 }
+/** is he looking through a scope or binoculars? */
+const scoped = (c: Ctl) => !c.drive && !!WEAP[c.wpn].scope && c.ads > 0;
+/** Metres at which the fog hides everything from an officer. The server uses it to decide whom he is told of. `now`: while he raises or lowers the scope, the fog moves smoothly, always within that */
+export const seesTo = (c: Ctl, now = false) => !scoped(c) ? VIEW.eye : now ? lerp(VIEW.eye, VIEW.scoped, c.ads) : VIEW.scoped;
 export const spreadOf = (c: Ctl, supp: boolean) => WEAP[c.wpn].spread * (c.ads > 0.5 ? WEAP[c.wpn].adsSpread ?? 0.3 : 1) * (c.moving ? PLAYER.moveSpread : 1) * (supp ? PLAYER.suppSpread : 1);
 export function mortarAim(c: Ctl) {
   const w = WEAP.mortar, r = lerp(w.min!, w.range, clamp((c.pitch + 0.5) / 1.1, 0, 1));
