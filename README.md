@@ -50,6 +50,10 @@ On generated maps the Allies get a supply truck to make up for them.
 
 **Mortars** (officer and crews): the first shell a crew drops on a place can be 12 m off, and each one after it lands closer, until the sixth is within 2 m. A target that shifts by a few meters stays under fire; one that runs, or a crew that has to move, means starting again. So keep walking, or keep your crews where they are. An officer who takes over the mortar hits exactly what he aims at.
 
+**How far an officer sees:** fog begins about 20 m away and hides everything from 110 m on: ground, houses, friends and enemies alike. Binoculars and the sniper's scope reach 170 m, and binoculars ping no further. Shots and explosions are still heard from inside the fog, and signal smoke shows through it for longer than anything else. The commander's view has no such fog.
+
+**Talking** (Enter): in a match only your own side and spectators read what you write. An officer who is writing gestures with one hand while he stands or crouches, and everyone who sees him sees that, enemies too. Once sent, the words float over his head for 6 seconds, in the field and in the commander's view, for the same people who may read them.
+
 **Aiming arc** (officer): with a grenade, a smoke canister or the mortar in hand, an arc shows how it will fly, and an arrowhead where it comes down. Behind a wall or a hill it shows faintly. A throw that hits a wall drops to its foot.
 
 **Crouching** (officer, C): press once to get down, again or sprint to get up. You walk at half speed, and right behind a low wall or a row of sandbags nobody on the far side can hit you: not a player, and the computer neither sees nor shoots you. Grenades, rockets and tank shells that burst on the far side do not reach you either, until the wall is gone. Shots from behind, from the side, from high ground and from a tower still do, and so do mortars and airstrikes. In the open you receive 45% of a bullet's damage instead of 60%. Your eyes are below the top of the wall too, so stand up to shoot over it. A set-up HMG, mortar or bazooka keeps its own height, and nobody can duck in water.

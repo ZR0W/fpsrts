@@ -1,7 +1,7 @@
 // The match itself. Runs only on the server: no graphics, no networking, no clock and no Math.random,
 // so a match can be replayed from its seed and tested at any speed.
 import {
-  ECONOMY, CAP_R, clamp, COLORS, confirms, dd2, DIFFICULTY, FIRE, FOLLOW_R, HMG, JOIN_RANGE, kitOf, lerp, MAX_QUEUE, PINNED, mulberry, OFFICER, other, PING_TIME, SPOT_RANGE,
+  ECONOMY, CAP_R, clamp, COLORS, confirms, dd2, DIFFICULTY, FIRE, FOLLOW_R, HMG, JOIN_RANGE, kitOf, lerp, MAX_QUEUE, PINNED, mulberry, OFFICER, other, PING_TIME, VIEW,
   SQUAD, REPAIR, sightOf, SMOKE, STRIKE, STUCK, SUPPLY, TAU, turn, TYPES, unitName, COVER, vehicleOf, WADE, WEAP, whyNoFire, wrapA, AI_STYLES, type AiStyle, type StyleChoice,
   type Difficulty, type PingKind, type Rng, type SquadType, type Team, type WeaponKey, COMBAT, HQ_GUN, type Damage, type WeaponDef,
   hurt, parts, share, DUMP, MORTAR, MORTAR_PIT, PIECES, TOWER,
@@ -48,12 +48,15 @@ export interface Squad {
   /** the set piece it mans: nobody commands it, and it never moves */ fixed: Piece | null;
   /** its own hit, damage and pace modifiers, buffs included: see buffs.ts */ mods: Mods;
 }
+/** seconds an officer goes on gesturing after he has sent a message, so that a quick one shows too */
+export const TALK_TIME = 1.5;
 export interface Player {
   id: number; name: string; team: Team; role: 'commander' | 'officer' | 'spectator'; color: number; connected: boolean;
   /** true while this player sees the command view (always for commanders; toggled with Tab in the sandbox) */ commanding: boolean;
   officer: Soldier | null; ent: Soldier | null; c: Ctl; dead: boolean; respawn: number; epoch: number;
   cmds: Cmd[]; tokens: number; lastSeq: number; viewTime: number; kills: number; deaths: number;
   eye: Vec2; seen: Map<number, number>;
+  /** has the chat open, or sent something a moment ago: game time until which he still makes the gesture. See talk() */ typing: boolean; talkT: number;
 }
 export interface Shell { x: number; z: number; t: number; T: number; team: Team; src: Soldier; w: 'mortar' | 'grenade' | 'smoke' }
 /** a smoke canister burning on the ground */
@@ -133,7 +136,7 @@ export class Game {
   private addPlayer(n: NewPlayer) {
     const p: Player = {
       ...n, connected: true, commanding: n.role === 'commander' || (this.cfg.sandbox && n.role !== 'spectator'), officer: null, ent: null,
-      c: newCtl(0, 0, 0), dead: false, respawn: 0, epoch: 0, cmds: [], tokens: 0, lastSeq: 0, viewTime: 0, kills: 0, deaths: 0, eye: { x: 0, z: 0 }, seen: new Map(),
+      c: newCtl(0, 0, 0), dead: false, respawn: 0, epoch: 0, cmds: [], tokens: 0, lastSeq: 0, viewTime: 0, kills: 0, deaths: 0, eye: { x: 0, z: 0 }, seen: new Map(), typing: false, talkT: 0,
     };
     this.players.set(p.id, p);
     if (n.role === 'officer' || (this.cfg.sandbox && n.role === 'commander')) {
@@ -175,13 +178,15 @@ export class Game {
   squadState(sq: Squad): 'hold' | 'follow' | 'fight' { const men = sq.men.filter(m => m.alive && !m.ctl); return men.some(m => m.follow) ? 'follow' : men.some(m => m.tgt?.alive) ? 'fight' : 'hold'; }
   setConnected(p: Player, on: boolean) {
     if (p.connected === on) return;
-    p.connected = on; p.cmds = []; p.tokens = 0; p.lastSeq = 0; p.epoch++;
+    p.typing = false; p.connected = on; p.cmds = []; p.tokens = 0; p.lastSeq = 0; p.epoch++;
     const s = p.ent; if (!s || p.dead || p.commanding) return;
     if (!on) { if (s.sq) this.releaseSquad(p); else this.handBack(p, s); return; }
     if (s.ctl) { p.officer!.inactive = false; this.placeOfficer(p); return; } // somebody else took that body meanwhile
     this.takeBody(p, s);
     if (s.sq && !s.sq.leader) this.takeLead(p, s.sq);
   }
+  /** An officer in the field opens the chat, closes it, or has `said` something. Everyone who sees him sees him talk, but only viewFor() says to whom, and nobody is sent the words from here */
+  talk(p: Player, on: boolean, said = false) { const here = p.role !== 'spectator' && !p.commanding && !p.dead && p.connected; p.typing = on && here; if (said && here) p.talkT = this.t + TALK_TIME; }
   removePlayer(id: number) {
     const p = this.players.get(id); if (!p) return;
     this.setConnected(p, false); this.players.delete(id); loseSatchel(this, p); for (const [k, s] of this.teams[p.team].spots) if (s.id === id) this.teams[p.team].spots.delete(k);
@@ -204,7 +209,7 @@ export class Game {
   }
   /** an officer with binoculars up points something out to the commander */
   spot(p: Player, x: number, z: number, c: PingKind = 'red') {
-    if (p.role === 'spectator' || p.commanding || p.dead || !p.ent || p.c.wpn !== 'binoc' || this.over !== null || Math.abs(x) > this.world.hx || Math.abs(z) > this.world.hz || Math.hypot(x - p.ent.x, z - p.ent.z) > SPOT_RANGE + 5) return;
+    if (p.role === 'spectator' || p.commanding || p.dead || !p.ent || p.c.wpn !== 'binoc' || this.over !== null || Math.abs(x) > this.world.hx || Math.abs(z) > this.world.hz || Math.hypot(x - p.ent.x, z - p.ent.z) > VIEW.scoped + 5) return;
     const what = this.nameSpot(p, x, z); this.teams[p.team].spots.set(p.id + c, { id: p.id, x, z, c, what, until: this.t + PING_TIME }); this.events.push({ e: 'mark', x, z, name: p.name, c, team: p.team, spot: true, what });
     this.say(this.hasCommander(p.team) || this.cfg.sandbox ? 'Pinged for your commander' : 'Pinged: the computer may call an airstrike there', { player: p.id });
   }
@@ -239,7 +244,7 @@ export class Game {
     if (p.commanding) { p.commanding = false; this.takeBody(p, p.officer); return; }
     if (!this.world.inHQ(p.ent!.x, p.ent!.z, p.team)) { this.say('Return to the HQ zone to take command', { player: p.id }); return; }
     if (p.ent!.sq) this.leaveSquad(p);
-    this.handBack(p, p.officer); p.commanding = true; p.epoch++;
+    this.handBack(p, p.officer); p.commanding = true; p.typing = false; p.talkT = 0; p.epoch++;
   }
 
   // ---------- creating things ----------
@@ -344,7 +349,7 @@ export class Game {
     if (s.w === 'truck') { const t = other(s.team); this.teams[t].mp = Math.min(ECONOMY.most, this.teams[t].mp + SUPPLY.loot); this.say(`Enemy supply truck destroyed: +${SUPPLY.loot} manpower`, { team: t }); this.say('Our supply truck has been destroyed', { team: s.team }); }
     const owner = [...this.players.values()].find(p => p.ent === s);
     if (owner) {
-      owner.dead = true; owner.respawn = OFFICER.respawn; owner.deaths++; owner.epoch++; onFeet(owner.c); loseSatchel(this, owner);
+      owner.dead = true; owner.typing = false; owner.talkT = 0; owner.respawn = OFFICER.respawn; owner.deaths++; owner.epoch++; onFeet(owner.c); loseSatchel(this, owner);
       this.releaseSquad(owner); s.ctl = null; owner.ent = owner.officer;
     }
     const sq = s.sq; if (!sq) return;

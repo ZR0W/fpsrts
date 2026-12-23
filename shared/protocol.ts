@@ -24,6 +24,8 @@ export type ClientMsg =
   | { t: 'cfg'; map?: MapKey; /** of a generated map */ seed?: number; options?: MapOptions; difficulty?: Difficulty; style?: StyleChoice; tickets?: number; locked?: boolean; cheats?: boolean }
   | { t: 'start'; sandbox: boolean } | { t: 'end' } | { t: 'lobby' } | { t: 'pause'; on: boolean } | { t: 'kick'; id: number }
   | { t: 'chat'; text: string } | { t: 'loaded' } | { t: 'ping'; n: number } | { t: 'leave' }
+  /** has opened or closed the chat while in the field */
+  | { t: 'typing'; on: boolean }
   | { t: 'in'; rt: number; c: Cmd[] }
   | { t: 'order'; ids: number[]; k: 'move' | 'amove' | 'stop' | 'retreat'; x: number; z: number; target: number; /** the id of an officer on his own to attack, instead of a squad */ man?: number; q: boolean; /** which way to face on arrival */ face?: number | null }
   | { t: 'build'; type: SquadType } | { t: 'cancel'; i: number } | { t: 'reinf'; ids: number[] } | { t: 'mark'; x: number; z: number; c: PingKind } | { t: 'strike'; x: number; z: number; dir: number }
@@ -61,6 +63,7 @@ export function parseClient(raw: string): ClientMsg | null {
       case 'pause': return { t: 'pause', on: bool(m.on) };
       case 'kick': return { t: 'kick', id: int(m.id, 0, 65535) };
       case 'chat': { const text = str(m.text, 160); return text ? { t: 'chat', text } : null; }
+      case 'typing': return { t: 'typing', on: bool(m.on) };
       case 'end': case 'lobby': case 'loaded': case 'view': case 'leave': return { t: m.t };
       case 'ping': return { t: 'ping', n: num(m.n, 0, 1e12) };
       case 'in': {
@@ -100,7 +103,7 @@ export type ServerMsg =
   | RoomState
   | { t: 'welcome'; token: string; you: number }
   | { t: 'denied'; why: string; form: boolean }
-  | { t: 'chat'; from: string; color: number; text: string; team: boolean }
+  | { t: 'chat'; /** which player */ id: number; from: string; color: number; text: string; team: boolean }
   | { t: 'note'; text: string }
   /** every balance value that differs from the config files, now */
   | { t: 'tuning'; set: Tuning }
@@ -150,14 +153,14 @@ export interface Target { x: number; z: number; by: 'smoke' | 'ping' | 'squad'; 
 export interface SnapHead { T: number; view: 'cmd' | 'field' | 'spec'; team: Team; me: SelfInfo | null; slow?: SlowInfo; ev: GameEvent[] }
 export interface Ent {
   id: number; sq: number; x: number; z: number; yaw: number; /** where a turret points, or the middle of a set-up HMG's arc */ tyaw: number; hp: number; color: number; w: WeaponKey; team: Team;
-  alive: boolean; moving: boolean; officer: boolean; up: boolean; player: boolean; /** suppressed, or even pinned: anyone who sees him sees it */ supp: boolean; pin: boolean; /** a player on foot, ducking, or on his way down to the ground or up */ crouch: boolean; /** flat on the ground: a player who chose to, or men under fire */ prone: boolean;
+  alive: boolean; moving: boolean; officer: boolean; up: boolean; player: boolean; /** suppressed, or even pinned: anyone who sees him sees it */ supp: boolean; pin: boolean; /** a player on foot, ducking, or on his way down to the ground or up */ crouch: boolean; /** flat on the ground: a player who chose to, or men under fire */ prone: boolean; /** a player who is writing to his team, or has just done so: he gestures as if he spoke */ talk: boolean;
 }
 export interface Snapshot { head: SnapHead; ents: Ent[] }
 
 /** bytes for one soldier or vehicle */
 export const ENT = 16;
 const ANG = 10000, POS = 150; // 16-bit positions: steps of 7 mm, up to 218 m from the centre
-const F = { ALIVE: 1, MOVING: 2, OFFICER: 4, UP: 8, PLAYER: 16, TEAM: 32, SUPP: 64, PIN: 128 }, CROUCH = 128, PRONE = 64; // the last two share a byte with the weapon
+const F = { ALIVE: 1, MOVING: 2, OFFICER: 4, UP: 8, PLAYER: 16, TEAM: 32, SUPP: 64, PIN: 128 }, CROUCH = 128, PRONE = 64, TALK = 32, WEAPON = 31; // the last ones share a byte with the weapon
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 
 export function encodeSnapshot(s: Snapshot): Uint8Array<ArrayBuffer> {
@@ -166,7 +169,7 @@ export function encodeSnapshot(s: Snapshot): Uint8Array<ArrayBuffer> {
   for (const e of s.ents) {
     d.setUint16(o, e.id); d.setUint16(o + 2, e.sq); d.setInt16(o + 4, Math.round(e.x * POS)); d.setInt16(o + 6, Math.round(e.z * POS));
     d.setInt16(o + 8, Math.round(wrapA(e.yaw) * ANG)); d.setInt16(o + 10, Math.round(wrapA(e.tyaw) * ANG));
-    d.setUint8(o + 12, e.hp > 0 ? Math.max(1, Math.round(clamp(e.hp, 0, 1) * 255)) : 0); d.setUint8(o + 13, e.color); d.setUint8(o + 14, WEAPON_KEYS.indexOf(e.w) | (e.crouch ? CROUCH : 0) | (e.prone ? PRONE : 0));
+    d.setUint8(o + 12, e.hp > 0 ? Math.max(1, Math.round(clamp(e.hp, 0, 1) * 255)) : 0); d.setUint8(o + 13, e.color); d.setUint8(o + 14, WEAPON_KEYS.indexOf(e.w) | (e.crouch ? CROUCH : 0) | (e.prone ? PRONE : 0) | (e.talk ? TALK : 0));
     d.setUint8(o + 15, (e.alive ? F.ALIVE : 0) | (e.moving ? F.MOVING : 0) | (e.officer ? F.OFFICER : 0) | (e.up ? F.UP : 0) | (e.player ? F.PLAYER : 0) | (e.team ? F.TEAM : 0) | (e.supp ? F.SUPP : 0) | (e.pin ? F.PIN : 0)); o += ENT;
   }
   return out;
@@ -177,8 +180,8 @@ export function decodeSnapshot(buf: ArrayBuffer): Snapshot {
     const f = d.getUint8(o + 15);
     ents.push({
       id: d.getUint16(o), sq: d.getUint16(o + 2), x: d.getInt16(o + 4) / POS, z: d.getInt16(o + 6) / POS, yaw: d.getInt16(o + 8) / ANG, tyaw: d.getInt16(o + 10) / ANG,
-      hp: d.getUint8(o + 12) / 255, color: d.getUint8(o + 13), w: WEAPON_KEYS[d.getUint8(o + 14) & ~(CROUCH | PRONE)], team: f & F.TEAM ? 1 : 0,
-      alive: !!(f & F.ALIVE), moving: !!(f & F.MOVING), officer: !!(f & F.OFFICER), up: !!(f & F.UP), player: !!(f & F.PLAYER), supp: !!(f & F.SUPP), pin: !!(f & F.PIN), crouch: !!(d.getUint8(o + 14) & CROUCH), prone: !!(d.getUint8(o + 14) & PRONE),
+      hp: d.getUint8(o + 12) / 255, color: d.getUint8(o + 13), w: WEAPON_KEYS[d.getUint8(o + 14) & WEAPON], team: f & F.TEAM ? 1 : 0,
+      alive: !!(f & F.ALIVE), moving: !!(f & F.MOVING), officer: !!(f & F.OFFICER), up: !!(f & F.UP), player: !!(f & F.PLAYER), supp: !!(f & F.SUPP), pin: !!(f & F.PIN), crouch: !!(d.getUint8(o + 14) & CROUCH), prone: !!(d.getUint8(o + 14) & PRONE), talk: !!(d.getUint8(o + 14) & TALK),
     });
   }
   return { head, ents };

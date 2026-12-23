@@ -30,7 +30,7 @@ The same picture as a [PNG](unit-ranges.png).
 |  | Support SMG (escort) | 13 m |  | 36 m | 7 m | 30% from 22 m | 30 m |  |
 
 - **Opens fire at** is for the computer’s men. A player can shoot at any distance, but a bullet **vanishes after** the metres in that column, whoever fired it: past that it hurts and suppresses nobody. Rockets and tank shells fly up to 150 m. The officer’s number counts only while no player is moving him.
-- **Sees** is how far a man uncovers the map for his commander. Hills, walls and tall grass shorten it. A player on the ground sees whatever isn’t hidden, up to 210 m.
+- **Sees** is how far a man uncovers the map for his commander. Hills, walls and tall grass shorten it. A player on the ground sees whatever isn’t hidden, up to 110 m, or 170 m through a scope or binoculars: the fog hides the rest.
 - An officer has 220 health; his grenades do 80 damage in the middle of the blast.
 - The men on a **lookout tower** have the ranges of any sniper team. Standing 6 m up they also see and shoot over walls, and the computer’s shots from up there hit 0.7 times as often.
 

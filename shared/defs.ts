@@ -53,7 +53,7 @@ export const PIECES: Record<PieceKind, string> = { mortar: 'Mortar emplacement',
 /** the two pings */
 export const PINGS = { red: '#ff4b3e', green: '#5fe36b' };
 export type PingKind = keyof typeof PINGS;
-export const FOLLOW_R = 14, JOIN_RANGE = 4.5, CAP_R = 9, MAX_QUEUE = 5, PING_TIME = 45, /** how far binoculars can see and ping */ SPOT_RANGE = 260;
+export const FOLLOW_R = 14, JOIN_RANGE = 4.5, CAP_R = 9, MAX_QUEUE = 5, PING_TIME = 45;
 export const CHEAT_MP = 500;
 
 export type Difficulty = 'easy' | 'normal' | 'hard';

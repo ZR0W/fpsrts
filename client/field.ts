@@ -1,6 +1,6 @@
 // The officer's first-person view. Your own movement runs here immediately, using the same code as the server; each
 // snapshot then replaces it with the server's version plus whatever you've done since, so the two can't drift apart.
-import { CAP_R, clamp, COLORS, compass, CROUCH, GRENADE, isThrown, kitOf, PIECES, PINGS, PRONE, lerp, OFFICER, SATCHEL, SMOKE, SPOT_RANGE, TAU, TYPES, unitName, vehicleOf, WEAP, wrapA, type PingKind, type WeaponKey } from '../shared/defs.ts';
+import { CAP_R, clamp, COLORS, compass, CROUCH, GRENADE, isThrown, kitOf, PIECES, PINGS, PRONE, lerp, OFFICER, SATCHEL, SMOKE, TAU, VIEW, TYPES, unitName, vehicleOf, WEAP, wrapA, type PingKind, type WeaponKey } from '../shared/defs.ts';
 import { afterShot, aimDir, BTN, CMD_DT, drivePace, eyeHeight, mortarAim, spreadOf, stepControl, type Cmd, type Ctl } from '../shared/control.ts';
 import { buffNote } from '../shared/lead.ts';
 import { lowOf, shifting } from '../shared/stance.ts';
@@ -118,7 +118,7 @@ export class Field {
   }
   /** what the binoculars are pointed at, and how far away it is */
   private lookingAt(c: Ctl): { text: string; x: number; z: number } | null {
-    const W = this.m.world, o = { x: this.x, y: W.ground(this.x, this.z) + eyeHeight(c), z: this.z }, d = aimDir({ ...c, yaw: this.yaw, pitch: this.pitch, tur: 0 }), h = W.rayHit(o, d, SPOT_RANGE), b = h.ob; let t = h.t, name = t < SPOT_RANGE ? 'Ground' : '';
+    const W = this.m.world, o = { x: this.x, y: W.ground(this.x, this.z) + eyeHeight(c), z: this.z }, d = aimDir({ ...c, yaw: this.yaw, pitch: this.pitch, tur: 0 }), h = W.rayHit(o, d, VIEW.scoped), b = h.ob; let t = h.t, name = t < VIEW.scoped ? 'Ground' : '';
     if (b) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, hq = [0, 1].find(i => W.inHQ(x, z, i)); name = b.body === 'bridge' ? 'Bridge' : b.piece >= 0 ? PIECES[W.pieces[b.piece].kind] : b.hedge ? 'Tank trap' : b.house >= 0 ? (b.low ? 'Window' : 'House') : b.low ? 'Low wall' : hq === undefined ? 'House' : hq === this.m.team ? 'Your HQ' : 'Enemy HQ'; }
     if (h.post) name = { tree: 'Tree', rock: 'Rock', pole: 'Pole', leg: 'Wooden tower', flag: 'Flag', crate: 'Crate', barrel: 'Barrel', wreck: 'Wreck' }[h.post.kind];
     for (const p of W.map.points) { const k = rayPost(o, d, p.x, p.z, 0.5, p.vp ? 8 : 6, W.ground(p.x, p.z)); if (k >= 0 && k < t) { t = k; name = 'Flag'; } }

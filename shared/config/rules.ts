@@ -59,6 +59,9 @@ export const WIRE = { men: 0.25, wheels: 0.3, tracks: 0.85 };
 export const WADE = { hit: 1.5, body: 0.6 };
 /** metres at which a man, or a sniper, uncovers the map for his side */
 export const SIGHT = { man: 36, sniper: 55 };
+/** What an officer sees with his own eyes, in metres. The fog begins at `fog` and hides everything from `eye` on; through a scope or binoculars from `scoped` on, and it begins later in proportion.
+ *  The server sends him nobody beyond that, and binoculars ping no further. The commander's view has nothing to do with it */
+export const VIEW = { fog: 20, eye: 110, scoped: 170 };
 /** `retreat`: how much faster than usual a retreating squad runs, however hard it is being shot at */
 export const SQUAD = { retreat: 1.5, reinforceCost: 30, /** seconds at HQ for each man */ reinforceTime: 4, /** health a second at HQ */ heal: 8 };
 /** vehicles mend themselves at `rate` health a second, `after` seconds without fighting */

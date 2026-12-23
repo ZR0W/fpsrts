@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
 import { eyeHeight, newCtl } from '../shared/control.ts';
-import { GRENADE, MORTAR, OFFICER, sightOf, SQUAD_KEYS, TOWER, TYPES, WEAP, type SquadDef, type WeaponKey } from '../shared/defs.ts';
+import { GRENADE, MORTAR, OFFICER, sightOf, SQUAD_KEYS, TOWER, TYPES, VIEW, WEAP, type SquadDef, type WeaponKey } from '../shared/defs.ts';
 import { DECK } from '../shared/world.ts';
 
 export const DOCS = join(import.meta.dirname, '../docs'), SVG = 'unit-ranges.svg', PNG = 'unit-ranges.png', MD = 'unit-ranges.md', RUN = 'npm run ranges';
@@ -113,7 +113,7 @@ The same picture as a [PNG](${PNG}).
 ${rows.join('\n')}
 
 - **Opens fire at** is for the computer’s men. A player can shoot at any distance, but a bullet **vanishes after** the metres in that column, whoever fired it: past that it hurts and suppresses nobody. Rockets and tank shells fly up to 150 m. The officer’s number counts only while no player is moving him.
-- **Sees** is how far a man uncovers the map for his commander. Hills, walls and tall grass shorten it. A player on the ground sees whatever isn’t hidden, up to 210 m.
+- **Sees** is how far a man uncovers the map for his commander. Hills, walls and tall grass shorten it. A player on the ground sees whatever isn’t hidden, up to ${m(VIEW.eye)}, or ${m(VIEW.scoped)} through a scope or binoculars: the fog hides the rest.
 - An officer has ${n1(OFFICER.hp)} health; his grenades do ${n1(G.dmg.explosion)} damage in the middle of the blast.
 - The men on a **lookout tower** have the ranges of any sniper team. Standing ${n1(TOWER.height)} m up they also see and shoot over walls, and the computer’s shots from up there hit ${n1(TOWER.aim)} times as often.
 
