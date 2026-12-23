@@ -62,7 +62,7 @@ A map is one `MapDef` (see `shared/map.ts`) and one line in `MAPS` in `shared/ma
 1. **Plan:** the size (300 to 428 m a side), the number of points (5 to 15, whatever the size), 1, 3 or 5 stars, and the kind of country.
 2. **Bases:** the Allies always further west, but the front can lie at a slant.
 3. **Water** (`shared/gen/water.ts`): none, a river on any course, one with streams running into it, or lakes. It also lists every place where a road could cross.
-4. **Towns** (`town.ts`): only their streets, so far. A big town is 35 to 44 buildings.
+4. **Towns** (`town.ts`): only their streets, so far. A big town wants 50 to 66 buildings and mostly finds room for 40 to 50.
 5. **Hills**, gathered in some parts of the map.
 6. **Points:** the towns first, then hamlets, works, farms, hilltops and crossings. They can lie evenly, in a knot or along the front. The stars are picked from them in a row, along the front, all together or apart.
 7. **Roads** (`roads.ts`): each takes the cheapest way over the land, and existing road is cheap, so they join up. A river that is crossed gets a ford as well as a bridge if there is room, because bridges can be blown up for good.

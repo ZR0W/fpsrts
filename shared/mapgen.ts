@@ -17,7 +17,7 @@ import { PIECE_R, World } from './world.ts';
 /** seeds the host can type */
 export const SEED_MAX = 999999;
 /** What a generated map may cost to draw and to simulate, kept well below Berta's Log: 95 houses, 2210 obstacles, 25600 m² of woods and 11800 m² of tall grass. tests/bench.ts measures it */
-export const LIMITS = { houses: 64, obstacles: 1500, woods: 11000, grass: 7000 };
+export const LIMITS = { houses: 90, obstacles: 2200, woods: 11000, grass: 7000 };
 /** metres from side to side, how many capture points (whatever the size), and how many of them have a star */
 const SIDES = { small: [300, 332], medium: [340, 384], large: [392, 428] }, COUNT = { sparse: [5, 7], normal: [8, 11], dense: [12, 15] }, STARS = { one: 1, three: 3, five: 5 };
 /** what a capture point stands on */
@@ -53,7 +53,7 @@ export function generate(seed: number, options: MapOptions = ANY_MAP): MapDef {
   // ---------- towns and villages: only their streets for now ----------
   const S = dice(seed, 'towns'), towns: Town[] = [], street = (x: number, z: number) => shore(x, z) > 7 && rim(x, z) > 20 && toHQ(x, z) > 44 && towns.every(t => apart(t.box, [x, z, 0, 0]) > 16);
   const settle = (want: number, room: number, lo: number, hi: number) => { for (let k = 0; k < 60; k++) { const [x, z] = spot(...somewhere(S, want > 16 && k < 40 ? 84 : 48)), u = depth(x, z); if (u < lo || u > hi || toHQ(x, z) < (want > 16 ? 92 : 70) || shore(x, z) < room || towns.some(t => apart(t.box, [x, z, 0, 0]) < 42)) continue; const t = plan(S, x, z, want, street); if (want > 16 && t.streets.length < 5 && k < 50) continue; towns.push(t); return; } };
-  if (homes === 'town') { settle(S.n(35, 44), 16, 0.25, 0.75); if (S.chance(0.5)) settle(S.n(6, 9), 14, 0.15, 0.85); }
+  if (homes === 'town') { settle(S.n(50, 66), 16, 0.25, 0.75); if (S.chance(0.5)) settle(S.n(6, 9), 14, 0.15, 0.85); }
   if (homes === 'villages') for (let i = 0, n = S.n(2, 4); i < n; i++) settle(S.n(7, 14), 14, 0.15, 0.85);
   if (homes === 'farms' && S.chance(0.6)) settle(S.n(5, 8), 14, 0.2, 0.8);
   const toTown = (x: number, z: number) => { let m = 999; for (const t of towns) m = Math.min(m, apart(t.box, [x, z, 0, 0])); return m; };
