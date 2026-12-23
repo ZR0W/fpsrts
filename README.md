@@ -88,12 +88,12 @@ If someone drops out, their place is held for two minutes and refreshing the pag
 - It checks the address and the website each connection came from, so a web page open in a player's browser can't reach it.
 - Anyone on the same network can join until the host sets Room to Locked; the host can also remove players. Only the host's own connection can use the host controls, but the host is simply whoever joined first. Floods and malformed messages are cut off.
 - The server decides everything. A player's PC is sent only what that player may know, so hidden enemies can't be revealed by a modified page.
-- The game loads nothing from the internet. The server stores one thing: performance logs in `logs/`, on this PC only. They hold player numbers, roles, frame rates and graphics chip names, but no names, addresses or chat.
+- The game loads nothing from the internet. The server stores one thing: performance logs in `logs/`, on this PC only. They hold player numbers, roles, who joined, dropped out or became host and when, who plays on the server's PC, frame rates and graphics chip names, but no names, addresses or chat.
 - Traffic is plain HTTP, not encrypted: someone already on your Wi-Fi with the right tools could read it. Don't use a real password as a name or chat message. Don't set up port forwarding for it.
 
 ## Is something slow?
 
-The server writes a performance log for every session. After playing, run `npm run perf`. The report shows what the server spent its time on, the traffic to each player, what was loaded, and how smoothly each player's browser ran. It ends with plain findings: whether the server, the network or a player's PC is the limit, what to change, and whether leaving the browser would help.
+The server writes a performance log for every session. After playing, run `npm run perf`. The report shows what the server spent its time on, the traffic to each player, who joined, left, reconnected or became host and when, what was loaded, and how smoothly each player's browser ran. It ends with plain findings: whether the server, the network or a player's PC is the limit, what to change, and whether leaving the browser would help.
 
 The newest 20 logs are kept. `npm run perf -- logs/<file>` reads an older one; start the server with `--no-perf` to write none.
 

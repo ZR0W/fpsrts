@@ -55,7 +55,7 @@ The server runs the game 30 times a second and sends each player their own view 
 
 `shared/probe.ts` is a stopwatch that the server and the page share. `sim/` never reads a clock: the server hands its probe to the game, and `step()` calls `lap('name')` after each part. To measure something new, add a `lap` or `add` call; new server parts show up in the report by themselves, and new page parts also need a name in `PERF_PARTS`.
 
-`server/perf.ts` writes one line of JSON every 5 seconds to `logs/`, plus a line for each tick over 20 ms with what it was made of. Pages send their own numbers in `perf` and `loadinfo` messages, checked like any other message. `server/report.ts` turns the lines into tables and findings; its limits for "fine" and "at its limit" are at each `findings.push`.
+`server/perf.ts` writes one line of JSON every 5 seconds to `logs/`, plus a line for each tick over 20 ms with what it was made of, and a `room` line whenever something happens in the lobby or the match changes phase (`RoomEvent`): never put a name, an address or anything a player typed in one. Pages send their own numbers in `perf` and `loadinfo` messages, checked like any other message. `server/report.ts` turns the lines into tables and findings; its limits for "fine" and "at its limit" are at each `findings.push`.
 
 `npm run bench -- <name>` draws the same five scenes in one window, with up to 24 squads, and saves pictures of every unit. Add `--against <older name>` to compare with an earlier run, or `--screen` to keep to the screen's refresh rate, as players see it. Close other programs first.
 

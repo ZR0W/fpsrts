@@ -14,37 +14,37 @@ import { viewFor } from '../sim/view.ts';
 import type { PerfLog } from './perf.ts';
 
 export const TICK = 1 / 30;
-export interface RoomOptions { holdMs?: number; standInMs?: number; loadMs?: number; countdownMs?: number; log?: (s: string) => void; perf?: PerfLog }
+export interface RoomOptions { holdMs?: number; standInMs?: number; loadMs?: number; countdownMs?: number; /** how long a connection may stay without asking for a place */ idleMs?: number; /** this PC's own address, to tell in the log who plays on it */ self?: string; log?: (s: string) => void; perf?: PerfLog }
 interface Member {
   id: number; token: string; name: string; team: Team; role: Role; color: number; ready: boolean; host: boolean; inMatch: boolean; loaded: boolean;
   conn: Conn | null; goneAt: number;
 }
-interface Conn { ws: WebSocket; ip: string; member: Member | null; budget: number; budgetAt: number; dropped: number; alive: boolean; openedAt: number; marks: number; rallies: number; talks: number; pingAt: number; rtt: number; /** sent its load times already */ told: boolean }
+interface Conn { ws: WebSocket; ip: string; member: Member | null; budget: number; budgetAt: number; dropped: number; alive: boolean; openedAt: number; marks: number; rallies: number; talks: number; pingAt: number; rtt: number; /** sent its load times already */ told: boolean; /** has asked for a place, so it is a page of ours, perhaps waiting on the join form */ greeted: boolean }
 
 const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 
 export class Room {
-  private opt: Required<Pick<RoomOptions, 'holdMs' | 'standInMs' | 'loadMs' | 'countdownMs' | 'log'>>;
+  private opt: Required<Pick<RoomOptions, 'holdMs' | 'standInMs' | 'loadMs' | 'countdownMs' | 'idleMs' | 'self' | 'log'>>;
   private members: Member[] = []; private conns = new Set<Conn>();
   private nextId = 1; private map: MapKey = 'crossroads'; private seed = 0; private options = ANY_MAP;
   phase: Phase = 'lobby'; game: Game | null = null;
   private locked = false; private difficulty: Difficulty = 'normal'; private style: StyleChoice = 'random'; private tickets = 300; private sandbox = false; private cheats = false; private tuning: Tuning = {}; private tuned = '{}'; private userPaused = false;
-  private phaseAt = 0; private results: RoomState['results'] = null;
+  private phaseAt = 0; private loadFrom = 0; private results: RoomState['results'] = null;
   private perf: PerfLog | undefined; private last = 0; private acc = 0; private snapAcc = 0; private snapN = 0; private timers: NodeJS.Timeout[] = [];
 
   constructor(o: RoomOptions = {}) {
     this.perf = o.perf;
-    this.opt = { holdMs: o.holdMs ?? 120_000, standInMs: o.standInMs ?? 20_000, loadMs: o.loadMs ?? 30_000, countdownMs: o.countdownMs ?? 3000, log: o.log ?? (() => {}) };
+    this.opt = { holdMs: o.holdMs ?? 120_000, standInMs: o.standInMs ?? 20_000, loadMs: o.loadMs ?? 30_000, countdownMs: o.countdownMs ?? 3000, idleMs: o.idleMs ?? 60_000, self: o.self ?? '', log: o.log ?? (() => {}) };
   }
-  start() { this.last = performance.now(); this.timers.push(setInterval(() => this.tick(), 8), setInterval(() => this.heartbeat(), 2500)); }
+  start() { this.last = performance.now(); this.timers.push(setInterval(() => this.tick(), 8), setInterval(() => this.heartbeat(), 2500)); this.perf?.room('opened', this.settings()); }
   stop() { this.timers.forEach(clearInterval); this.timers = []; applyTuning({}); }
 
   // ---------- connections ----------
   connect(ws: WebSocket, ip: string) {
-    const c: Conn = { ws, ip, member: null, budget: 240, budgetAt: performance.now(), dropped: 0, alive: true, openedAt: performance.now(), marks: 0, rallies: 0, talks: 0, pingAt: 0, rtt: 0, told: false };
+    const c: Conn = { ws, ip, member: null, budget: 240, budgetAt: performance.now(), dropped: 0, alive: true, openedAt: performance.now(), marks: 0, rallies: 0, talks: 0, pingAt: 0, rtt: 0, told: false, greeted: false };
     this.conns.add(c);
     ws.on('pong', () => { c.alive = true; if (c.pingAt) c.rtt = Math.max(c.rtt, performance.now() - c.pingAt); c.pingAt = 0; });
-    ws.on('close', () => this.disconnected(c));
+    ws.on('close', code => this.disconnected(c, code));
     ws.on('message', (data, binary) => {
       c.alive = true; if (!this.conns.has(c)) return;
       // 120 messages a second with room for bursts; a normal client sends about 35
@@ -52,61 +52,63 @@ export class Room {
       if (c.budget < 0) { if (++c.dropped > 200) ws.close(CLOSE.BAD, 'Too many messages'); return; }
       const m = binary ? null : parseClient(String(data));
       if (!m) { if (++c.dropped > 20) ws.close(CLOSE.BAD, 'Bad messages'); return; }
-      try { if (m.t === 'hello') this.hello(c, m); else if (c.member?.conn === c) this.handle(c, c.member, m); }
+      try { if (m.t === 'hello') this.hello(c, m); else if (c.member?.conn === c) this.handle(c, c.member, m); else if (m.t === 'ping') this.pong(c, m.n); } // the join form pings too: unanswered, it would think the server is gone
       catch (e) { this.opt.log(`error handling "${m.t}": ${(e as Error).stack}`); }
       this.perf?.message(m.t, performance.now() - now);
     });
   }
   private send(c: Conn | null, m: ServerMsg) { if (c && c.ws.readyState === 1) c.ws.send(JSON.stringify(m)); }
+  private pong(c: Conn, n: number) { this.send(c, { t: 'pong', n }); }
   private heartbeat() { // a connection that misses a whole round is dead, even if the network never said so
     const now = performance.now();
     for (const c of this.conns) {
-      if (!c.alive || (!c.member && now - c.openedAt > 60_000)) { c.ws.terminate(); continue; }
+      if (!c.alive || (!c.greeted && now - c.openedAt > this.opt.idleMs)) { c.ws.terminate(); continue; }
       c.alive = false; c.marks = c.rallies = c.talks = 0; if (c.ws.readyState === 1) { c.pingAt = performance.now(); c.ws.ping(); }
     }
   }
 
   private hello(c: Conn, m: Extract<ClientMsg, { t: 'hello' }>) {
-    if (c.member) return;
-    const deny = (why: string, form = true) => this.send(c, { t: 'denied', why, form });
-    if (m.v !== PROTOCOL) return deny('The game was updated. Refresh this page.', false);
+    if (c.member) return; c.greeted = true; const samePC = c.ip === this.opt.self;
+    /** `short` is for the log */
+    const deny = (short: string, why: string, form = true) => { this.perf?.room(short ? 'refused' : 'page', short ? { why: short, samePC } : { samePC }); this.send(c, { t: 'denied', why, form }); };
+    if (m.v !== PROTOCOL) return deny('old page', 'The game was updated. Refresh this page.', false);
     const back = m.token ? this.members.find(p => same(p.token, m.token)) : undefined;
     if (back) {
-      if (back.conn && !m.takeover) return deny('');
-      const old = back.conn; this.attach(c, back);
+      if (back.conn && !m.takeover) return deny('place in use', '');
+      const old = back.conn, away = old ? 0 : Math.round((performance.now() - back.goneAt) / 100) / 10; this.perf?.room('returned', { id: back.id, away, tookOver: !!old, host: back.host, samePC }); this.attach(c, back);
       if (old) { old.member = null; old.ws.close(CLOSE.REPLACED, 'Opened in another tab'); }
       this.opt.log(`${back.name} reconnected`); return;
     }
-    if (!m.name) return deny(''); // a returning tab whose place is gone: show the form
-    if (this.locked) return deny('The host has locked the room.');
-    if (this.members.length >= MAX_PLAYERS) return deny(`The room is full (${MAX_PLAYERS} players).`);
+    if (!m.name) return deny(m.token ? 'place gone' : '', ''); // a returning tab whose place is gone: show the form
+    if (this.locked) return deny('locked', 'The host has locked the room.');
+    if (this.members.length >= MAX_PLAYERS) return deny('full', `The room is full (${MAX_PLAYERS} players).`);
     const p: Member = {
       id: this.nextId++, token: randomBytes(16).toString('hex'), name: this.freeName(m.name), team: 0, role: this.freeCommander(0) ? 'commander' : 'officer',
       color: COLORS.findIndex((_, i) => !this.members.some(x => x.color === i)), ready: false, host: !this.members.length, inMatch: false, loaded: false, conn: null, goneAt: 0,
     };
-    this.members.push(p); this.attach(c, p); this.opt.log(`${p.name} joined from ${c.ip}${p.host ? ' (host)' : ''}`);
+    this.members.push(p); this.perf?.room('joined', { id: p.id, role: p.role, side: p.team + 1, host: p.host, samePC, players: this.members.length }); this.attach(c, p); this.opt.log(`${p.name} joined from ${c.ip}${p.host ? ' (host)' : ''}`);
   }
   private attach(c: Conn, p: Member) {
     c.member = p; p.conn = c; p.goneAt = 0; p.loaded = false;
     const g = this.player(p); if (g) { g.seen.clear(); this.game!.setConnected(g, true); if (p.role === 'commander' && this.game!.teams[p.team].ai) this.game!.teams[p.team].ai = false; }
     this.send(c, { t: 'welcome', token: p.token, you: p.id }); this.send(c, { t: 'tuning', set: this.inForce() }); this.broadcast();
   }
-  private disconnected(c: Conn) {
+  private disconnected(c: Conn, code: number) {
     this.conns.delete(c); const p = c.member; if (!p || p.conn !== c) return;
-    p.conn = null; p.goneAt = performance.now(); this.opt.log(`${p.name} lost connection`);
+    p.conn = null; p.goneAt = performance.now(); this.opt.log(`${p.name} lost connection`); this.perf?.room('dropped', { id: p.id, code, host: p.host, phase: this.phase });
     const g = this.player(p); if (g && this.game) this.game.setConnected(g, false);
     this.broadcast();
   }
   private remove(p: Member, why: string) {
     this.members = this.members.filter(x => x !== p); this.game?.removePlayer(p.id);
     if (p.conn) { const c = p.conn; p.conn = null; c.member = null; c.ws.close(CLOSE.KICKED, why); }
-    this.opt.log(`${p.name} left (${why})`);
+    this.opt.log(`${p.name} left (${why})`); this.perf?.room('left', { id: p.id, why, host: p.host, players: this.members.length });
     if (!this.members.length) this.locked = false; // or nobody could ever get in again
-    else if (p.host) this.makeHost(this.members.find(x => x.conn) ?? this.members[0]); // they are in the order they joined
+    else if (p.host) this.makeHost(this.members.find(x => x.conn) ?? this.members[0], p); // they are in the order they joined
     this.broadcast();
   }
   /** there is always exactly one host: the first to join, until they hand it over or their place is gone */
-  private makeHost(p: Member) { for (const x of this.members) x.host = x === p; this.opt.log(`${p.name} is now the host`); for (const x of this.members) this.note(x, x === p ? 'You are now the host' : `${p.name} is now the host`); this.broadcast(); }
+  private makeHost(p: Member, from: Member) { this.perf?.room('host', { id: p.id, from: from.id }); for (const x of this.members) x.host = x === p; this.opt.log(`${p.name} is now the host`); for (const x of this.members) this.note(x, x === p ? 'You are now the host' : `${p.name} is now the host`); this.broadcast(); }
   private player(p: Member): Player | undefined { return p.inMatch ? this.game?.players.get(p.id) : undefined; }
 
   // ---------- lobby ----------
@@ -121,7 +123,9 @@ export class Room {
     };
   }
   private broadcast() { for (const p of this.members) this.send(p.conn, this.state(p)); }
-  private setPhase(ph: Phase) { this.phase = ph; this.phaseAt = performance.now(); this.broadcast(); }
+  private setPhase(ph: Phase, info: Record<string, number> = {}) { this.phase = ph; this.phaseAt = performance.now(); this.perf?.room('phase', { phase: ph, ...info, ...(ph === 'loading' && this.settings()) }); this.broadcast(); }
+  /** for the log */
+  private settings() { return { map: this.map, ...(this.map === 'generated' && { seed: this.seed, options: optionsKey(this.options) }), difficulty: this.difficulty, style: this.style, tickets: this.tickets, sandbox: this.sandbox, cheats: this.cheats, locked: this.locked }; }
   /** the host's changes to the balance values only count while cheats are allowed, but are remembered */
   private inForce(): Tuning { return this.cheats || this.sandbox ? this.tuning : {}; }
   private retune() {
@@ -143,12 +147,12 @@ export class Room {
 
   private handle(c: Conn, p: Member, m: ClientMsg) {
     switch (m.t) {
-      case 'ping': this.send(c, { t: 'pong', n: m.n }); return;
+      case 'ping': this.pong(c, m.n); return;
       case 'chat': this.chat(p, m.text); return;
       case 'typing': { const g = this.player(p); if (g && (!m.on || ++c.talks <= 10)) this.game!.talk(g, m.on); return; } // also while paused, or he would go on for ever
       case 'leave': this.remove(p, 'Left the room'); return;
       case 'set': this.setMember(p, m); return;
-      case 'loaded': p.loaded = true; return;
+      case 'loaded': if (p.inMatch && !p.loaded) this.perf?.room('loaded', { id: p.id, ms: Math.round(performance.now() - Math.max(this.loadFrom, c.openedAt)), phase: this.phase }); p.loaded = true; return;
       case 'perf': if (this.phase === 'playing' && p.inMatch) this.perf?.client(p.id, p.role, m); return;
       case 'loadinfo': if (!c.told) { c.told = true; this.perf?.load(p.id, m); } return;
       case 'cfg': case 'start': case 'kick': case 'host': case 'pause': case 'end': case 'lobby': case 'tune': if (p.host) this.hostCommand(p, m); else this.note(p, 'Only the host can do that'); return;
@@ -179,7 +183,7 @@ export class Room {
       if (this.phase === 'lobby') { this.map = m.map ?? this.map; const other = m.options && optionsKey(m.options) !== optionsKey(this.options); this.options = m.options ?? this.options; if (m.seed || other || (this.map === 'generated' && !this.seed)) this.sow(p, m.seed ?? (this.seed || undefined), other); this.difficulty = m.difficulty ?? this.difficulty; this.style = m.style ?? this.style; this.tickets = m.tickets ?? this.tickets; this.cheats = m.cheats ?? this.cheats; this.retune(); }
       this.broadcast();
     } else if (m.t === 'kick') { const k = this.members.find(x => x.id === m.id); if (k && k !== p) this.remove(k, 'Removed by the host'); }
-    else if (m.t === 'host') { const x = this.members.find(x => x.id === m.id); if (!x || x === p) return; if (!x.conn) return this.note(p, `${x.name} is not connected`); this.makeHost(x); }
+    else if (m.t === 'host') { const x = this.members.find(x => x.id === m.id); if (!x || x === p) return; if (!x.conn) return this.note(p, `${x.name} is not connected`); this.makeHost(x, p); }
     else if (m.t === 'pause') { if (this.phase === 'playing') { this.userPaused = m.on; this.broadcast(); } }
     else if (m.t === 'end') { if (this.phase === 'playing' && this.game) this.finish(null); else if (this.phase === 'loading' || this.phase === 'countdown') this.toLobby(); }
     else if (m.t === 'lobby') { if (this.phase === 'results') this.toLobby(); }
@@ -190,9 +194,9 @@ export class Room {
       if (!here.some(x => x.role !== 'spectator')) return this.note(p, 'At least one player must be a commander or an officer');
       for (const x of this.members) { x.inMatch = !!x.conn; x.loaded = false; }
       this.sandbox = m.sandbox; this.retune(); this.userPaused = false; this.results = null; this.acc = this.snapAcc = 0; this.snapN = 0;
-      this.game = new Game(new World(mapOf(this.map, this.seed, this.options)), { seed: randomInt(2 ** 31), difficulty: this.difficulty, style: this.style, tickets: this.tickets, sandbox: m.sandbox, cheats: this.cheats }, here.map(x => ({ id: x.id, name: x.name, team: x.team, role: x.role, color: x.color })));
+      const t0 = performance.now(); this.game = new Game(new World(mapOf(this.map, this.seed, this.options)), { seed: randomInt(2 ** 31), difficulty: this.difficulty, style: this.style, tickets: this.tickets, sandbox: m.sandbox, cheats: this.cheats }, here.map(x => ({ id: x.id, name: x.name, team: x.team, role: x.role, color: x.color })));
       if (this.perf) { this.game.probe = this.game.world.probe = this.perf.probe; this.perf.matchStart(this.who()); }
-      this.opt.log(`${m.sandbox ? 'sandbox' : 'match'} starting with ${here.length} player(s)`); this.setPhase('loading');
+      this.opt.log(`${m.sandbox ? 'sandbox' : 'match'} starting with ${here.length} player(s)`); this.loadFrom = performance.now(); this.setPhase('loading', { players: here.length, ms: Math.round(this.loadFrom - t0) });
     }
   }
   /** settles on a seed that makes a good map: the one asked for, or the next one that does */

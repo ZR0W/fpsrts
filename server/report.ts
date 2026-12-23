@@ -1,5 +1,5 @@
 // Reads a performance log and says what it means: is the server, the network, or a player's PC the limit, and what would help.
-import type { Line } from './perf.ts';
+import type { Line, RoomLine } from './perf.ts';
 
 type Of<K> = Extract<Line, { k: K }>;
 /** the rules' parts, in the order they run */
@@ -17,6 +17,23 @@ const f = (v: number, d = 1) => v.toFixed(d), kb = (b: number) => (b < 1e6 ? `${
 /** joins the windows: totals add up; percentiles are averaged, weighted by how much each window holds */
 function join(list: (number[] | undefined)[]) { let n = 0, total = 0, p50 = 0, p95 = 0, p99 = 0, top = 0; for (const s of list) if (s) { n += s[0]; total += s[1]; p50 += s[2] * s[0]; p95 += s[3] * s[0]; p99 += s[4] * s[0]; top = Math.max(top, s[5]); } const d = n || 1; return { n, total, avg: total / d, p50: p50 / d, p95: p95 / d, p99: p99 / d, max: top }; }
 function table(head: string[], rows: string[][]) { const w = head.map((h, i) => Math.max(h.length, ...rows.map(r => r[i].length))); return [head, ...rows].map(r => `  ${r.map((c, i) => (i ? c.padStart(w[i]) : c.padEnd(w[i]))).join('  ')}`.trimEnd()); }
+
+/** one thing that happened in the room, in words */
+function told(l: RoomLine): string {
+  const who = `player ${l.id}`, host = l.host ? ', host' : '', pc = l.samePC ? ', on the server\'s PC' : '', secs = (ms: unknown) => `${f(Number(ms) / 1000)} s`;
+  switch (l.what) {
+    case 'opened': return `the room opened, map ${l.map}`;
+    case 'page': return `a page opened the join form${pc}`;
+    case 'joined': return `${who} joined${host}${pc}`;
+    case 'refused': return `a page was refused: ${l.why}${pc}`;
+    case 'dropped': return `${who} lost connection${host} (code ${l.code}, ${l.phase})`;
+    case 'returned': return `${who} came back${host}${pc}, ${l.tookOver ? 'from another tab or a connection that had not closed yet' : `after ${l.away} s`}`;
+    case 'left': return `${who} left${host}: ${l.why}`;
+    case 'host': return `${who} is the host now, after player ${l.from}`;
+    case 'phase': return l.phase === 'loading' ? `loading: map ${l.map}${l.seed ? ` seed ${l.seed}` : ''}, ${l.players} players; the server needed ${secs(l.ms)}` : `${l.phase}`;
+    case 'loaded': return `${who} had loaded after ${secs(l.ms)}`;
+  }
+}
 
 export function parseLog(text: string): Line[] { return text.split('\n').flatMap(s => { try { return s ? [JSON.parse(s) as Line] : []; } catch { return []; /* the last line may be cut off */ } }); }
 
@@ -53,6 +70,9 @@ export function report(lines: Line[]): string {
     say(...table(['Sent to', 'data', 'snapshots/s', 'each', 'units', 'worst round trip', 'skipped', 'most waiting'], rows), `  Together ${f(sum * 8 / 1e6, 2)} Mbit/s. "units" is the share spent on soldiers and vehicles; the rest is events and panels.`);
     findings.push(bad ? 'NETWORK: at least one connection had delays over 150 ms or had to skip snapshots. Move that player closer to the router or onto a cable; sending less helps only a little.' : sum * 8 / 1e6 > 15 ? 'NETWORK: heavy for Wi-Fi. Send only what changed since the last snapshot.' : 'NETWORK: fine, no change needed.');
   }
+
+  // ---------- the room ----------
+  const events = of('room'), shown = events.slice(-60); if (events.length) { title('Lobby'); if (shown.length < events.length) say(`  The last ${shown.length} of ${events.length} events; the file has the rest.`); say(...shown.map(l => `  ${f(l.t, 0).padStart(6)} s  ${told(l)}`)); }
 
   // ---------- what was loaded ----------
   title('Loading'); if (start) say(`  Server start: ${start.files.n} files, ${kb(start.files.bytes)}, read in ${f(start.files.ms, 0)} ms. Largest: ${start.files.largest.slice(0, 4).map(([p, b]) => `${p.split('/').pop()} ${kb(b)}`).join(', ')}.`);

@@ -10,7 +10,7 @@ import { BTN } from '../shared/control.ts';
 import { CLOSE, decodeSnapshot, PROTOCOL, type RoomState, type ServerMsg, type Snapshot } from '../shared/protocol.ts';
 import { inSubnet, isPrivate, lanAddresses } from '../server/lan.ts';
 import { PerfLog } from '../server/perf.ts';
-import { parseLog } from '../server/report.ts';
+import { parseLog, report } from '../server/report.ts';
 import { Room, type RoomOptions } from '../server/room.ts';
 import { startWeb } from '../server/web.ts';
 import { ANY_MAP } from '../shared/gen/options.ts';
@@ -175,4 +175,24 @@ test('unit stats: only the host, only with cheats, told to everyone, and back to
   tune(a, 'weapons.rifle.dmg.bullet', null); await c.until(() => set(c) && !('weapons.rifle.dmg.bullet' in set(c)!), 'one value put back'); assert.equal(dmg(), was); tune(a, '', null); await c.until(() => c.room!.tuned === 0, 'all put back'); assert.equal(m.maxhp, 100);
   tune(a, 'weapons.rifle.dmg.bullet', 60); await c.until(() => c.room!.tuned === 1, 'a change'); a.send({ t: 'end' }); await a.until(() => a.room!.phase === 'results', 'results'); a.send({ t: 'lobby' }); await a.until(() => a.room!.phase === 'lobby', 'lobby'); assert.equal(dmg(), 60);
   a.send({ t: 'cfg', cheats: false }); await c.until(() => c.room!.tuned === 0 && !Object.keys(set(c)!).length, 'no cheats, no changes'); assert.equal(dmg(), was); await h.close();
+});
+
+// ---------- before there is a seat, and what the log says about the lobby ----------
+test('a page waiting on the join form keeps its connection; one that never says hello is cut off', async () => {
+  const h = await host({ idleMs: 100 }), form = new Bot(h, { name: '' }), silent = new Bot(h, null); await form.denied(); form.send({ t: 'ping', n: 7 });
+  await form.until(() => form.log.some(m => m.t === 'pong' && m.n === 7), 'an answer without a seat', 2000); await silent.until(() => silent.closed, 'the silent one cut off'); await new Promise(ok => setTimeout(ok, 2700));
+  assert.equal(form.closed, 0); form.send({ t: 'hello', v: PROTOCOL, name: 'Ann', token: '', takeover: false }); await form.until(() => form.room, 'joining on the same connection'); assert.ok(form.me.host); await h.close();
+});
+test('the log tells the story of the lobby, without names or addresses', async () => {
+  const perf = new PerfLog({ dir: join(dist, 'lobbylogs') }), h = await host({ perf, self: '127.0.0.1', holdMs: 400 }), [a, b] = await join2(h);
+  const lost = new Bot(h, { token: 'f'.repeat(32), name: '' }); await lost.denied(); const token = a.token; a.ws.terminate(); await b.until(() => !b.room!.players[0].connected, 'drop');
+  const back = new Bot(h, { token, name: '' }); await back.until(() => back.room, 'return'); assert.ok(back.me.host); back.send({ t: 'host', id: b.me.id }); await b.until(() => b.me.host, 'hand-over');
+  await startMatch(b, back); b.ws.terminate(); await back.until(() => back.me.host, 'timing out'); await h.close(); await perf.close();
+  const raw = readFileSync(perf.file, 'utf8'), log = parseLog(raw).filter(l => l.k === 'room'), of = (what: string) => log.filter(l => l.what === what);
+  assert.deepEqual(log.slice(0, 3).map(l => [l.what, l.id]), [['opened', undefined], ['joined', 1], ['joined', 2]]); assert.equal(log[0].map, 'crossroads');
+  assert.deepEqual(of('joined').map(l => [l.host, l.samePC]), [[true, true], [false, true]]); assert.equal(of('refused')[0].why, 'place gone');
+  assert.deepEqual(of('dropped').map(l => [l.id, l.code]), [[1, 1006], [2, 1006]]); assert.equal(of('returned')[0].id, 1); assert.equal(typeof of('returned')[0].away, 'number');
+  assert.deepEqual(of('host').map(l => [l.id, l.from]), [[2, 1], [1, 2]]); assert.deepEqual(of('left').map(l => [l.id, l.why]), [[2, 'Timed out']]);
+  assert.deepEqual(of('phase').map(l => l.phase).slice(0, 3), ['loading', 'countdown', 'playing']); assert.deepEqual(of('loaded').map(l => l.id).sort(), [1, 2]); assert.ok(of('loaded').every(l => typeof l.ms === 'number'));
+  assert.ok(!/Ann|Ben|127\.0\.0\.1/.test(raw)); assert.ok(!raw.includes(token)); assert.match(report(parseLog(raw)), /player 1 joined, host, on the server's PC[\s\S]*player 2 is the host now, after player 1/);
 });

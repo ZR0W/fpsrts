@@ -45,3 +45,4 @@ test('the report names the limit: server part, network, graphics chip, page code
   says(log({ soldiers: 1 }, { gap: 40, js: 6, gpu: 35 }), /graphics chip is the limit.*outside the browser would have the same limit/); says(log({ soldiers: 1 }, { gap: 40, js: 35, gpu: 5, render: 30 }), /own code is the limit.*render/, /Not yet/); says(log({ soldiers: 1 }, { gap: 40, js: 3, gpu: 4 }), /Neither our code/);
   says([], /Play a match/); says(log({ soldiers: 1 }, null), /SERVER: fine/);
 });
+test('nobody can fill the log by joining and leaving all day', async () => { const p = new PerfLog({ dir }); for (let i = 0; i < 500; i++) p.room('refused', { why: 'locked' }); await p.close(); assert.equal(parseLog(readFileSync(p.file, 'utf8')).length, 40); });
