@@ -11,6 +11,7 @@ import { Facing } from './facing.ts';
 import { Fx } from './fx.ts';
 import { RallyFlag } from './rally.ts';
 import { canvasTexture, Scenery } from './scenery.ts';
+import { Sky } from './sky.ts';
 import { Units } from './units.ts';
 
 /** the camera angle for a magnification, measured against the normal view */
@@ -18,7 +19,7 @@ export const zoomFov = (zoom: number) => Math.atan(Math.tan(85 * Math.PI / 360) 
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer; readonly gpu: GpuTimer; readonly scene = new THREE.Scene(); readonly rts = new THREE.PerspectiveCamera(45, 1, 1, 1500); readonly fps = new THREE.PerspectiveCamera(85, 1, 0.05, 800);
-  readonly scenery: Scenery; readonly units: Units; readonly fx: Fx; readonly facing: Facing; readonly rally: RallyFlag; readonly cam = { x: 0, z: 0, h: 95, y: 0 };
+  readonly scenery: Scenery; readonly units: Units; readonly fx: Fx; readonly sky: Sky; readonly facing: Facing; readonly rally: RallyFlag; readonly cam = { x: 0, z: 0, h: 95, y: 0 };
   private sun = new THREE.DirectionalLight(0xfff0dc, 2.5); private fogF = new THREE.Fog(0xbdb5a6, 45, 250); private fogR = new THREE.Fog(0xbdb5a6, 260, 900);
   private gun = new THREE.Group(); private guns = {} as Record<WeaponKey, THREE.Object3D>; private arc: AimArc; private ray = new THREE.Raycaster(); private v = new THREE.Vector3(); private bob = 0; private eye = 1.62; private recoil = 0; private world: World;
 
@@ -28,7 +29,7 @@ export class Stage {
     const bg = document.createElement('canvas'); bg.width = 2; bg.height = 256; const g = bg.getContext('2d')!, gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#7f8c96'); gr.addColorStop(0.5, '#b3ada0'); gr.addColorStop(1, '#c9bfa9'); g.fillStyle = gr; g.fillRect(0, 0, 2, 256); this.scene.background = canvasTexture(bg);
     this.scene.add(new THREE.HemisphereLight(0xdfe2e6, 0x77706a, 1.7), this.sun, this.sun.target, this.fps); this.fps.rotation.order = 'YXZ';
     const s = this.sun; s.position.set(-95, 80, 55); s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.bias = -0.0008; Object.assign(s.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 20, far: 300 });
-    this.scenery = new Scenery(this.scene, world); this.units = new Units(this.scene, world); this.fx = new Fx(this.scene, world); this.facing = new Facing(this.scene, world); this.rally = new RallyFlag(this.scene, world); this.buildGuns();
+    this.scenery = new Scenery(this.scene, world); this.units = new Units(this.scene, world); this.fx = new Fx(this.scene, world); this.sky = new Sky(this.scene, world); this.facing = new Facing(this.scene, world); this.rally = new RallyFlag(this.scene, world); this.buildGuns();
     this.arc = new AimArc(this.scene, world);
     addEventListener('resize', this.onResize); this.resize();
   }
