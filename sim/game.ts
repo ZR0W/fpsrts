@@ -18,7 +18,7 @@ import { commanderAI, depth, type Brain } from './ai.ts';
 import { behindWall, ducked, sightTo } from './crouch.ts';
 import { heightOf, lowBody, rayMan, received, type Pose } from './stance.ts';
 import { fought, medics, rest } from './medic.ts';
-import { playerHit, shakenAim, soldiersOf, steady, stepIn, stepOut } from './lead.ts';
+import { armFor, playerHit, shakenAim, soldiersOf, steady, stepIn, stepOut } from './lead.ts';
 import { detonate, loseSatchel, type Satchel } from './satchel.ts';
 import { rallyPlace } from './rally.ts';
 
@@ -128,13 +128,13 @@ export class Game {
     };
     this.players.set(p.id, p);
     if (n.role === 'officer' || (this.cfg.sandbox && n.role === 'commander')) {
-      const o = this.mkSoldier(n.team, null, 'smg', OFFICER.hp, 0, 0);
+      const o = this.mkSoldier(n.team, null, 'revolver', OFFICER.hp, 0, 0);
       o.officer = true; o.color = n.color % COLORS.length; p.officer = o; this.placeOfficer(p);
     }
   }
   private placeOfficer(p: Player) {
     const o = p.officer!, hq = this.world.map.hq[p.team];
-    Object.assign(o, { alive: true, hp: o.maxhp, inactive: false, moving: false, deadT: 0, w: 'smg', ammo: WEAP.smg.mag, mags: null, rel: 0, cd: 0, x: this.hqX(p.team, 2), z: hq.z + 4 + (p.id % 6) * 1.2, yaw: this.facing(p.team) });
+    Object.assign(o, { alive: true, hp: o.maxhp, inactive: false, moving: false, deadT: 0, w: 'revolver', ammo: WEAP.revolver.mag, mags: null, rel: 0, cd: 0, x: this.hqX(p.team, 2), z: hq.z + 4 + (p.id % 6) * 1.2, yaw: this.facing(p.team) });
     p.dead = false; this.takeBody(p, o, false, true); if (!p.connected || p.commanding) o.ctl = null;
   }
   /** Point a player's controls at a soldier. He takes over what the man was doing: rounds left, a reload under way, a gun that is set up. handBack() is the other half */
@@ -220,7 +220,7 @@ export class Game {
     const yaw = wrapA(p.c.yaw + p.c.look), name = TYPES[s.sq.type].name;
     this.releaseSquad(p);
     const r = vehicleOf(s.w)!.r + 0.9; o.x = s.x + Math.cos(s.yaw) * r; o.z = s.z - Math.sin(s.yaw) * r;
-    this.world.pushOut(o, 0.35); o.inactive = false; o.yaw = yaw; if (o.w !== 'smg') { o.w = 'smg'; o.ammo = o.mags?.smg ?? WEAP.smg.mag; o.rel = 0; }
+    this.world.pushOut(o, 0.35); o.inactive = false; o.yaw = yaw; if (o.w !== 'revolver') { o.w = 'revolver'; o.ammo = o.mags?.revolver ?? WEAP.revolver.mag; o.rel = 0; }
     this.takeBody(p, o); this.say(`Left the ${name}`, { player: p.id });
   }
   /** sandbox only: the prototype's Tab switch, including the walk back to HQ */
@@ -242,7 +242,7 @@ export class Game {
   spawnSquad(team: Team, type: SquadType, x: number, z: number, men = TYPES[type].men): Squad {
     const T = TYPES[type];
     const sq: Squad = { id: this.nextId++, team, type, men: [], cx: x, cz: z, px: x, pz: z, face: this.facing(team), order: idle(), queue: [], path: [], repath: 0, setupT: 0, supp: 0, leader: null, mortarCd: 3, mtgt: null, ranged: null, moving: false, alive: true, post: -1, waitT: 0, arc: null, turnT: 0, hold: null, away: false, calmT: 0, refill: false, fillT: 0, fixed: null };
-    for (let i = 0; i < men; i++) sq.men.push(this.mkSoldier(team, sq, i === 0 && T.heavy ? T.heavy : T.weapon, T.hp, x + this.rnd(-2, 2), z + this.rnd(-2, 2)));
+    for (let i = 0; i < men; i++) sq.men.push(this.mkSoldier(team, sq, i === 0 && T.heavy ? T.heavy : armFor(sq), T.hp, x + this.rnd(-2, 2), z + this.rnd(-2, 2)));
     this.squads.push(sq); return sq;
   }
 
@@ -553,7 +553,7 @@ export class Game {
     tm.mp -= SQUAD.reinforceCost; sq.fillT = 0; this.addMan(sq, this.hqX(sq.team, 6), this.world.map.hq[sq.team].z); if (soldiersOf(sq).length >= TYPES[sq.type].men) { sq.refill = false; this.say(`${TYPES[sq.type].name} back to full strength`, { team: sq.team }); }
   }
   private addMan(sq: Squad, x: number, z: number) {
-    const T = TYPES[sq.type], since = Math.max(...sq.men.map(fought)); /* the dead are forgotten here, but not that they fell just now */ sq.men = aliveMen(sq); sq.men.push(this.mkSoldier(sq.team, sq, T.heavy && !sq.men.some(m => m.w === T.heavy) ? T.heavy : T.weapon, T.hp, x, z)); sq.men.at(-1)!.acted = since;
+    const T = TYPES[sq.type], since = Math.max(...sq.men.map(fought)); /* the dead are forgotten here, but not that they fell just now */ sq.men = aliveMen(sq); sq.men.push(this.mkSoldier(sq.team, sq, T.heavy && !sq.men.some(m => m.w === T.heavy) ? T.heavy : armFor(sq), T.hp, x, z)); sq.men.at(-1)!.acted = since;
   }
   /** the next step towards a place: straight there if nothing is in the way, otherwise round it */
   private wayTo(m: Soldier, x: number, z: number, r: number, dt: number): Vec2 {
@@ -602,7 +602,7 @@ export class Game {
   }
   private updateSoldierAI(s: Soldier, dt: number) {
     if (!s.alive || s.inactive || s.w === 'truck' || (s.ctl && s.w !== 'jeepmg')) return; // a jeep's gunner keeps shooting while a player drives
-    if (s.w === 'binoc' || s.w === 'grenade' || s.w === 'smoke' || s.w === 'satchel') { s.w = 'smg'; s.ammo = s.mags?.smg ?? WEAP.smg.mag; } // the player holding them has dropped out
+    if (s.w === 'binoc' || s.w === 'grenade' || s.w === 'smoke' || s.w === 'satchel') { s.w = 'revolver'; s.ammo = s.mags?.revolver ?? WEAP.revolver.mag; } // the player holding them has dropped out
     if (this.stuck(s.sq) && !steady(s.sq)) return; // pinned: heads down, hands on their helmets. Nor do they reload or get ready to shoot, or the whole squad would fire the moment it lifts
     const w = WEAP[s.w], fast = s.fast ? SUPPLY.rate : 1; s.cd -= dt * fast;
     if (s.rel > 0) { s.rel -= dt * fast * (w.miss !== undefined && this.pinned(s) ? PINNED.reload : 1); if (s.rel <= 0) s.ammo = w.mag; return; }

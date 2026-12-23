@@ -25,8 +25,8 @@ const known = (g: Game, id: number) => decodeSnapshot(encodeSnapshot(viewFor(g, 
 const still = (g: Game, team: 0 | 1, type: SquadType, x: number, z: number) => { const q = g.spawnSquad(team, type, x, z); for (const m of q.men) Object.assign(m, { x, z, rel: 1e9 }); return q; };
 
 test('key 5, for an officer on his own only', () => {
-  assert.equal(kitOf(null, 'smg')[4], 'satchel'); for (const t of ['rifle', 'hmg', 'jeep', 'tank'] as const) assert.ok(!kitOf(t, TYPES[t].weapon).includes('satchel'));
-  const { g, me } = field(); press(g, me, BTN.SLOT5); assert.equal(me.c.wpn, 'satchel'); assert.equal(me.ent!.w, 'satchel'); press(g, me, BTN.TRIG | BTN.FIRE | BTN.ADS, 0.3); assert.equal(me.c.ads, 0); assert.ok(!g.events.some(e => e.e === 'shot' || e.e === 'proj')); press(g, me, BTN.SWITCH); assert.equal(me.c.wpn, 'smg');
+  assert.equal(kitOf(null, 'revolver')[4], 'satchel'); for (const t of ['rifle', 'hmg', 'jeep', 'tank'] as const) assert.ok(!kitOf(t, TYPES[t].weapon).includes('satchel'));
+  const { g, me } = field(); press(g, me, BTN.SLOT5); assert.equal(me.c.wpn, 'satchel'); assert.equal(me.ent!.w, 'satchel'); press(g, me, BTN.TRIG | BTN.FIRE | BTN.ADS, 0.3); assert.equal(me.c.ads, 0); assert.ok(!g.events.some(e => e.e === 'shot' || e.e === 'proj')); press(g, me, BTN.SWITCH); assert.equal(me.c.wpn, 'revolver');
 });
 test('hold to plant: letting go, moving or changing weapon starts it over', () => {
   const w = new World(EMPTY), c = newCtl(0, 0, 0, 'satchel'), step = (b: number, secs = 0): FireResult => { let r: FireResult = null; for (let i = 0; i < Math.max(1, Math.round(secs * 60)); i++) r = stepControl(c, { s: 1, b, y: i / 50, p: 0 }, w, { supp: false, kit: kitOf(null, c.wpn) }) ?? r; return r; }, most = SATCHEL.plant - 0.1;
@@ -69,7 +69,7 @@ test('it is lost when he dies, on his own or in a squad, and the next one takes 
   }
 });
 test('it outlasts joining and leaving a squad, and a lost connection, but not its owner', () => {
-  const { g, me } = field(); plant(g, me, 10, 0); still(g, 0, 'rifle', 11, 0); press(g, me, BTN.USE); press(g, me, BTN.USE); assert.equal(me.ent, me.officer); assert.ok(me.c.laid); press(g, me, BTN.SLOT5); g.setConnected(me, false); go(g, 1); assert.equal(me.ent!.w, 'smg', 'the computer uses his gun'); assert.equal(g.satchels.length, 1); g.setConnected(me, true); assert.ok(me.c.laid); put(me, -30, 0); press(g, me, BTN.SLOT5); press(g, me, 0, 0.4); press(g, me, BTN.SETUP); assert.equal(g.satchels.length, 0);
+  const { g, me } = field(); plant(g, me, 10, 0); still(g, 0, 'rifle', 11, 0); press(g, me, BTN.USE); press(g, me, BTN.USE); assert.equal(me.ent, me.officer); assert.ok(me.c.laid); press(g, me, BTN.SLOT5); g.setConnected(me, false); go(g, 1); assert.equal(me.ent!.w, 'revolver', 'the computer uses his gun'); assert.equal(g.satchels.length, 1); g.setConnected(me, true); assert.ok(me.c.laid); put(me, -30, 0); press(g, me, BTN.SLOT5); press(g, me, 0, 0.4); press(g, me, BTN.SETUP); assert.equal(g.satchels.length, 0);
   still(g, 0, 'rifle', -29, 0); const was = me.c.satch; press(g, me, BTN.USE); assert.ok(was - me.c.satch < 0.1); press(g, me, 0, 2); assert.ok(Math.abs(was - me.c.satch - 2) < 0.2, 'counts down there too');
   const o = field(); plant(o.g, o.me, 10, 0); o.g.setConnected(o.me, false); o.g.kill(o.me.officer!); assert.equal(o.g.satchels.length, 0, 'killed while he was away'); const r = field(); plant(r.g, r.me, 10, 0); r.g.removePlayer(1); assert.equal(r.g.satchels.length, 0); assert.ok(WEAP.satchel.radius);
 });

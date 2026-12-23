@@ -9,7 +9,7 @@ export type Sound = WeaponKey | 'boom' | 'plane' | 'grass' | 'dirt' | 'wood' | '
 /** `near`: the distance in metres at which it has dropped to half */
 interface Kind { vol: number; near: number; files?: [string, number]; rate?: number; tone?: number }
 const KINDS: Partial<Record<Sound, Kind>> = {
-  rifle: { vol: 0.6, near: 20 }, smg: { vol: 0.36, near: 14 }, hmg: { vol: 0.5, near: 20 }, jeepmg: { vol: 0.42, near: 18 }, sniper: { vol: 0.75, near: 26 }, mortar: { vol: 0.6, near: 16 }, bazooka: { vol: 0.7, near: 20 }, cannon: { vol: 1, near: 32 }, grenade: { vol: 0.3, near: 5 }, smoke: { vol: 0.3, near: 5 },
+  rifle: { vol: 0.6, near: 20 }, srifle: { vol: 0.6, near: 20 }, ssmg: { vol: 0.36, near: 14 }, revolver: { vol: 0.62, near: 16 }, hmg: { vol: 0.5, near: 20 }, jeepmg: { vol: 0.42, near: 18 }, sniper: { vol: 0.75, near: 26 }, mortar: { vol: 0.6, near: 16 }, bazooka: { vol: 0.7, near: 20 }, cannon: { vol: 1, near: 32 }, grenade: { vol: 0.3, near: 5 }, smoke: { vol: 0.3, near: 5 },
   boom: { vol: 1, near: 30 }, plane: { vol: 0.8, near: 60 },
   grass: { vol: 0.3, near: 3, files: ['footstep_grass', 4] }, dirt: { vol: 0.2, near: 3, files: ['footstep_concrete', 4], rate: 0.8, tone: 2200 }, wood: { vol: 0.3, near: 3, files: ['footstep_wood', 4] },
   soft: { vol: 0.3, near: 5, files: ['impactSoft_heavy', 3] }, metal: { vol: 0.35, near: 8, files: ['impactMetal_medium', 3] }, stone: { vol: 0.35, near: 7, files: ['impactMining', 3] }, plank: { vol: 0.6, near: 12, files: ['impactPlank_medium', 2], rate: 0.8 },
@@ -18,9 +18,11 @@ const KINDS: Partial<Record<Sound, Kind>> = {
 // ---------- made from nothing ----------
 /** crack: the sharp start. body: filtered noise [level, pitch, seconds]. thump: a falling low note [level, pitch, seconds]. tail: the echo [level, seconds] */
 interface Shot { len: number; crack: [number, number]; body: [number, number, number]; thump: [number, number, number]; tail: [number, number] }
+const RIFLE: Shot = { len: 0.9, crack: [1, 0.012], body: [1, 1000, 0.06], thump: [0.9, 120, 0.08], tail: [0.22, 0.28] };
 const SHOTS: Partial<Record<Sound, Shot>> = {
-  rifle: { len: 0.9, crack: [1, 0.012], body: [1, 1000, 0.06], thump: [0.9, 120, 0.08], tail: [0.22, 0.28] },
-  smg: { len: 0.3, crack: [0.5, 0.005], body: [1, 1900, 0.028], thump: [0.5, 170, 0.035], tail: [0.08, 0.08] },
+  rifle: RIFLE, srifle: RIFLE,
+  revolver: { len: 0.6, crack: [1.2, 0.007], body: [1, 1450, 0.04], thump: [1.3, 92, 0.085], tail: [0.16, 0.16] },
+  ssmg: { len: 0.3, crack: [0.5, 0.005], body: [1, 1900, 0.028], thump: [0.5, 170, 0.035], tail: [0.08, 0.08] },
   hmg: { len: 0.45, crack: [0.7, 0.01], body: [1, 800, 0.05], thump: [1.1, 100, 0.06], tail: [0.14, 0.13] },
   jeepmg: { len: 0.4, crack: [0.7, 0.008], body: [1, 1200, 0.04], thump: [0.8, 135, 0.05], tail: [0.12, 0.1] },
   sniper: { len: 1.5, crack: [1.3, 0.018], body: [1, 900, 0.09], thump: [1, 95, 0.11], tail: [0.32, 0.5] },

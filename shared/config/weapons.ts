@@ -27,10 +27,6 @@ export const WEAP: Record<WeaponKey, WeaponDef> = {
     name: 'Rifle', dmg: { bullet: 40, explosion: 0, piercing: 0 }, range: 38, acc: 0.79, accFar: 0.55, fallFrom: 60.8, fallTo: 60.8, fallMin: 0.6, radius: 2.5, edge: 0.2,
     rof: 0.8, mag: 5, reload: 2.2, supp: 0.04, suppFar: 0.5, gone: 55, spread: 0.003, adsSpread: 0.3, kick: 0.05, auto: false,
   },
-  smg: {
-    name: 'Submachine gun', dmg: { bullet: 14, explosion: 0, piercing: 0 }, range: 20, acc: 0.72, accFar: 0.55, fallFrom: 32, fallTo: 32, fallMin: 0.6, radius: 2.5, edge: 0.2,
-    rof: 10, mag: 30, reload: 2, supp: 0.03, suppFar: 0.5, gone: 35, spread: 0.03, adsSpread: 0.3, kick: 0.012, auto: true,
-  },
   hmg: {
     name: 'Heavy MG', dmg: { bullet: 16, explosion: 0, piercing: 0 }, range: 48, acc: 0.54, accFar: 0.55, fallFrom: 76.8, fallTo: 76.8, fallMin: 0.6, radius: 2.5, edge: 0.2,
     rof: 9, mag: 100, reload: 4.5, supp: 0.3, suppFar: 0.5, gone: 60, setup: 2.2, spread: 0.012, adsSpread: 0.3, kick: 0.006, auto: true,
@@ -69,4 +65,16 @@ export const WEAP: Record<WeaponKey, WeaponDef> = {
   },
   binoc: { name: 'Binoculars', dmg: { bullet: 0, explosion: 0, piercing: 0 }, range: 0, acc: 0, rof: 1, mag: 0, reload: 0, supp: 0, spread: 0, kick: 0, auto: false, scope: [3, 10] },
   truck: { name: 'Supply truck', dmg: { bullet: 0, explosion: 0, piercing: 0 }, range: 0, acc: 0, rof: 1, mag: 0, reload: 0, supp: 0, spread: 0, kick: 0, auto: false }, // unarmed
+  revolver: { // an officer's own: hits hard up close and hardly at all further off. `range` and `acc` count only while no player is moving him
+    name: 'Revolver', dmg: { bullet: 60, explosion: 0, piercing: 0 }, range: 18, acc: 0.6, accFar: 0.5, fallFrom: 10, fallTo: 30, fallMin: 0.25, radius: 2.5, edge: 0.2,
+    rof: 1.4, mag: 6, reload: 2.6, supp: 0.08, suppFar: 0.5, gone: 45, spread: 0.016, adsSpread: 0.3, kick: 0.045, auto: false,
+  },
+  srifle: { // the other men of a crew carry this one or the next, turn and turn about: about half as good as the riflemen's
+    name: 'Support rifle', dmg: { bullet: 20, explosion: 0, piercing: 0 }, range: 22, acc: 0.4, accFar: 0.55, fallFrom: 12, fallTo: 35, fallMin: 0.3, radius: 2.5, edge: 0.2,
+    rof: 0.8, mag: 5, reload: 2.2, supp: 0.032, suppFar: 0.5, gone: 45, spread: 0.006, adsSpread: 0.3, kick: 0.05, auto: false,
+  },
+  ssmg: { // slow for a submachine gun, or it would beat the rifle
+    name: 'Support SMG', dmg: { bullet: 7, explosion: 0, piercing: 0 }, range: 13, acc: 0.33, accFar: 0.55, fallFrom: 7, fallTo: 22, fallMin: 0.3, radius: 2.5, edge: 0.2,
+    rof: 3, mag: 20, reload: 3, supp: 0.015, suppFar: 0.5, gone: 30, spread: 0.04, adsSpread: 0.3, kick: 0.012, auto: true,
+  },
 };

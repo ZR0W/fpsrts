@@ -82,7 +82,7 @@ test('whether the computer hits is up to the shooter alone', () => {
   const w = WEAP.rifle, full = w.acc * (1 - (1 - w.accFar!) * 20 / w.range), is = (a: number, b: number, why: string) => near(a, b, why, 0.03);
   is(rate(() => {}), full, 'standing'); is(rate((_, t) => { t.moving = true; }), full, 'moving'); is(rate((_, t) => { t.sq!.supp = 2; }), full, 'suppressed target'); is(rate((_, t) => { t.sq!.order.k = 'retreat'; }), full, 'retreating');
   is(rate(s => { s.sq!.supp = 2; }), full * PINNED.aim, 'suppressed shooter'); is(rate(() => {}, 'rifle', 20, 'jeep'), full * COMBAT.atVehicle, 'vehicle'); is(rate(() => {}, 'sniper', 3, 'jeep'), COMBAT.most, 'never better than the cap'); is(rate(() => {}, 'sniper', 1), 0.95, 'sniper');
-  is(rate((_, t, g) => { t.ctl = g.players.get(2)!; t.ctl.c.wpn = 'rifle'; }), full * PLAYER.hit, 'a player'); assert.deepEqual([WEAP.rifle.acc, WEAP.smg.acc, WEAP.hmg.acc, WEAP.jeepmg.acc, WEAP.sniper.acc], [0.79, 0.72, 0.54, 0.5, 0.95]); near(PINNED.aim, 1 / 6, '', 0.01);
+  is(rate((_, t, g) => { t.ctl = g.players.get(2)!; t.ctl.c.wpn = 'rifle'; }), full * PLAYER.hit, 'a player'); assert.deepEqual([WEAP.rifle.acc, WEAP.revolver.acc, WEAP.hmg.acc, WEAP.jeepmg.acc, WEAP.sniper.acc], [0.79, 0.6, 0.54, 0.5, 0.95]); near(PINNED.aim, 1 / 6, '', 0.01);
 });
 test('men under fire lie down, for everybody who sees them; retreating, wading and driving ones do not', () => {
   const g = field(), p = g.players.get(1)!, m = one(g, 1, 'rifle', -50, -40), j = one(g, 1, 'jeep', -50, -44); const told = () => decodeSnapshot(encodeSnapshot(viewFor(g, p, true)).buffer).ents.find(e => e.id === m.id)!;

@@ -27,8 +27,8 @@ function march(w: World, type: SquadType, x: number, z: number, secs = 5, order:
   go(1.5); const a = q.px, c = q.cx; go(secs); return { men: (q.px - a) / secs, middle: (q.cx - c) / secs, far };
 }
 /** metres a second of a player going east */
-function stroll(w: World, x: number, z: number, wpn: WeaponKey = 'smg', secs = 2, warm = 0) {
-  const c = newCtl(x, z, Math.PI / 2, wpn), kit: WeaponKey[] = [wpn]; if (wpn !== 'smg') c.drive = true; const b = BTN.FWD | (c.drive ? BTN.DRIVE : 0), y = c.drive && wpn === 'jeepmg' ? 0 : Math.PI / 2; let s = 1;
+function stroll(w: World, x: number, z: number, wpn: WeaponKey = 'revolver', secs = 2, warm = 0) {
+  const c = newCtl(x, z, Math.PI / 2, wpn), kit: WeaponKey[] = [wpn]; if (wpn !== 'revolver') c.drive = true; const b = BTN.FWD | (c.drive ? BTN.DRIVE : 0), y = c.drive && wpn === 'jeepmg' ? 0 : Math.PI / 2; let s = 1;
   for (let i = 0; i < warm * 60; i++) stepControl(c, { s: s++, b, y, p: 0 }, w, { supp: false, kit }); c.x = x; const from = c.x; for (let i = 0; i < secs * 60; i++) stepControl(c, { s: s++, b, y, p: 0 }, w, { supp: false, kit }); return (c.x - from) / secs;
 }
 const near = (a: number, b: number, off: number, what: string) => assert.ok(Math.abs(a - b) <= off, `${what}: ${a.toFixed(3)}, expected ${b.toFixed(3)}`);
@@ -40,7 +40,7 @@ test('every squad is much slower up a hill, and faster down it', () => {
   }
 });
 test('so is a player, on foot and driving', () => {
-  for (const wpn of ['smg', 'jeepmg', 'cannon'] as const) { const warm = wpn === 'smg' ? 0 : 3, secs = wpn === 'jeepmg' ? 1.5 : 3, flat = stroll(FLAT, -40, 20, wpn, secs, warm), up = stroll(HILL, -45, 0, wpn, secs, warm), down = stroll(HILL, 20, 0, wpn, secs, warm); assert.ok(up < flat * 0.75, `${wpn} up: ${up} against ${flat}`); assert.ok(down > flat * 1.1, `${wpn} down: ${down} against ${flat}`); }
+  for (const wpn of ['revolver', 'jeepmg', 'cannon'] as const) { const warm = wpn === 'revolver' ? 0 : 3, secs = wpn === 'jeepmg' ? 1.5 : 3, flat = stroll(FLAT, -40, 20, wpn, secs, warm), up = stroll(HILL, -45, 0, wpn, secs, warm), down = stroll(HILL, 20, 0, wpn, secs, warm); assert.ok(up < flat * 0.75, `${wpn} up: ${up} against ${flat}`); assert.ok(down > flat * 1.1, `${wpn} down: ${down} against ${flat}`); }
 });
 test('men who follow a player feel the hill too', () => {
   const pace = (w: World, x: number, z: number) => { // the leader is far ahead: they run after him
@@ -96,8 +96,8 @@ test('on every kind of map, routes can be walked and are never much slower than 
     } assert.ok(now < old, `${M.name}: ${now} s, straight ${old} s`); }
 });
 test('server and pages work out the same movement on every ground, also after the host changes it', () => {
-  for (const M of [CROSSROADS, BERTAS_LOG]) for (const wpn of ['smg', 'jeepmg', 'cannon'] as const) {
-    const A = new World(M), B = new World(M), at = [...M.grass, ...M.sand ?? [], ...M.roads.map(l => l[1])], a = newCtl(at[0][0], at[0][1], 0.3, wpn), b = newCtl(at[0][0], at[0][1], 0.3, wpn), floors = new Set<string | null>(); if (wpn !== 'smg') a.drive = b.drive = true; let n = 9; const r = () => (n = (n * 16807) % 2147483647) / 2147483647; let keys: number = BTN.FWD, y = 0.3;
+  for (const M of [CROSSROADS, BERTAS_LOG]) for (const wpn of ['revolver', 'jeepmg', 'cannon'] as const) {
+    const A = new World(M), B = new World(M), at = [...M.grass, ...M.sand ?? [], ...M.roads.map(l => l[1])], a = newCtl(at[0][0], at[0][1], 0.3, wpn), b = newCtl(at[0][0], at[0][1], 0.3, wpn), floors = new Set<string | null>(); if (wpn !== 'revolver') a.drive = b.drive = true; let n = 9; const r = () => (n = (n * 16807) % 2147483647) / 2147483647; let keys: number = BTN.FWD, y = 0.3;
     for (let i = 0; i < 6000; i++) { if (i === 3000) applyTuning({ 'ground.men.grass': 0.4, 'ground.vehicle.road': 1.8, 'slope.up': 3 }); if (i % 180 === 0) { const [x, z] = at[Math.floor(r() * at.length)]; a.x = b.x = x; a.z = b.z = z; } if (i % 90 === 0) { keys = BTN.FWD | (r() < 0.4 ? BTN.LEFT : 0) | (r() < 0.3 ? BTN.SPRINT : 0) | (a.drive ? BTN.DRIVE : 0); y = r() * 6 - 3; } const cmd = { s: i, b: keys, y, p: 0 }; for (const [c, w] of [[a, A], [b, B]] as const) stepControl(c, cmd, w, { supp: false, kit: [wpn] }); floors.add(A.floorAt(a.x, a.z)); }
     assert.deepEqual(a, b); assert.ok(floors.size > 2, `${[...floors]}`); applyTuning({});
   }

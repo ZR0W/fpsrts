@@ -81,6 +81,8 @@ const rifle = (sniper: boolean) => {
   return s.build();
 };
 const smg = () => new Shape().box(0.05, 0.075, 0.34, STEEL, [0, 0.045, 0.1]).bar(0.02, 0.02, 0.24, STEEL, [0, 0.05, 0.38], undefined, 5).box(0.045, 0.1, 0.24, WOOD, [0, -0.01, -0.19], [0.18, 0, 0], [0.8, 1]).box(0.04, 0.1, 0.05, WOOD, [0, -0.03, 0]).box(0.035, 0.19, 0.055, BLACK, [0, -0.08, 0.15], [-0.08, 0, 0]).box(0.045, 0.05, 0.14, WOOD, [0, 0.005, 0.28]).build();
+/** a little larger than life, or it would be lost in his hands */
+const revolver = () => new Shape().box(0.034, 0.13, 0.05, WOOD, [0, -0.05, -0.012], [0.32, 0, 0], [0.85, 0.8]).box(0.032, 0.066, 0.12, STEEL, [0, 0.036, 0.055]).bar(0.034, 0.034, 0.07, 0x44474b, [0, 0.036, 0.065], undefined, 7).bar(0.016, 0.014, 0.2, STEEL, [0, 0.05, 0.205], undefined, 6).box(0.012, 0.014, 0.16, STEEL, [0, 0.03, 0.18]).box(0.008, 0.022, 0.018, STEEL, [0, 0.073, 0.29]).box(0.012, 0.03, 0.014, STEEL, [0, 0.078, -0.008], [-0.5, 0, 0]).box(0.01, 0.008, 0.055, STEEL, [0, -0.028, 0.045]).build();
 /** 0 is between the two handles at the back */
 const hmg = () => new Shape().box(0.12, 0.16, 0.46, 0x33363a, [0, 0, 0.29]).box(0.13, 0.04, 0.3, STEEL, [0, 0.1, 0.32]).bar(0.055, 0.055, 0.5, 0x3f443c, [0, 0.01, 0.76], undefined, 7).bar(0.022, 0.022, 0.18, STEEL, [0, 0.01, 1.08], undefined, 5).bar(0.045, 0.045, 0.05, BLACK, [0, 0.01, 1.16], undefined, 6).box(0.17, 0.025, 0.03, STEEL, [0, 0.03, 0.01]).box(0.03, 0.1, 0.03, WOOD, [-0.075, 0, 0]).box(0.03, 0.1, 0.03, WOOD, [0.075, 0, 0]).build();
 /** stands on the ground at 0; the gun's cradle is 1.05 up. The belt and its box hang on the left */
@@ -154,12 +156,12 @@ function jeep() {
 }
 
 const g = { limb: limb(), fore: fore(), band: band(), rifleman: torso('rifle'), hmgman: torso('hmg'), mortarman: torso('mortar'), sniperman: torso('sniper'), bazookaman: torso('bazooka'), officer: torso('officer'), round: head('round'), flared: head('flared'), cap: head('cap'), hood: head('hood'),
-  rifle: rifle(false), sniper: rifle(true), smg: smg(), hmg: hmg(), tripod: tripod(), launcher: launcher(), tube: tube(), mortar: mortar(), glasses: glasses(), grenade: FLYING.grenade, smoke: FLYING.smoke, satchel: FLYING.satchel, tankHull: tankHull(), tankTurret: tankTurret(), truck: truck(), jeep: jeep(),
+  rifle: rifle(false), sniper: rifle(true), smg: smg(), revolver: revolver(), hmg: hmg(), tripod: tripod(), launcher: launcher(), tube: tube(), mortar: mortar(), glasses: glasses(), grenade: FLYING.grenade, smoke: FLYING.smoke, satchel: FLYING.satchel, tankHull: tankHull(), tankTurret: tankTurret(), truck: truck(), jeep: jeep(),
   steering: new Shape().put(new THREE.TorusGeometry(0.17, 0.022, 5, 12), BLACK).box(0.32, 0.03, 0.02, BLACK, [0, 0, 0]).box(0.03, 0.16, 0.02, BLACK, [0, -0.08, 0]).build(), pane: new THREE.BoxGeometry(1, 1, 1), ring: new THREE.RingGeometry(0.5, 0.65, 18).rotateX(-Math.PI / 2) };
 export type PartName = keyof typeof g;
 export const PARTS: Record<PartName, THREE.BufferGeometry> = g;
 /** too thin or small for their shadow to be seen: the shadow map has a texel every 0.1 m */
-export const NO_SHADOW: ReadonlySet<PartName> = new Set<PartName>(['fore', 'band', 'rifle', 'sniper', 'smg', 'tripod', 'glasses', 'grenade', 'smoke', 'satchel', 'steering', 'pane', 'ring']);
+export const NO_SHADOW: ReadonlySet<PartName> = new Set<PartName>(['fore', 'band', 'rifle', 'sniper', 'smg', 'revolver', 'tripod', 'glasses', 'grenade', 'smoke', 'satchel', 'steering', 'pane', 'ring']);
 
 /** for the shapes above. A copy whose color is negative is burnt out: everything on it takes that color */
 export function painted() {
