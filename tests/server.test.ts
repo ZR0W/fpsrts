@@ -13,6 +13,7 @@ import { PerfLog } from '../server/perf.ts';
 import { parseLog } from '../server/report.ts';
 import { Room, type RoomOptions } from '../server/room.ts';
 import { startWeb } from '../server/web.ts';
+import { ANY_MAP } from '../shared/gen/options.ts';
 import { flaw, generate, goodSeed } from '../shared/mapgen.ts';
 import { statNow } from '../shared/tuning.ts';
 
@@ -85,10 +86,11 @@ test('lobby: one commander a side, unique names and colors, host-only controls',
   a.send({ t: 'cfg', locked: true }); await a.until(() => a.room!.locked, 'locked'); const c = new Bot(h, {}); assert.match((await c.denied()).why, /locked/);
   a.send({ t: 'kick', id: b.me.id }); await b.until(() => b.closed, 'kick'); assert.equal(b.closed, CLOSE.KICKED); await h.close();
 });
-test('the host picks a generated map by its seed; everyone is told which one it became', async () => {
-  const h = await host(), [a, b] = await join2(h), bad = [1, 2, 3, 4, 5, 6, 7, 8, 9].find(s => flaw(generate(s)))!, good = goodSeed(bad); assert.equal(a.room!.seed, 0); a.send({ t: 'cfg', map: 'generated' }); await b.until(() => b.room!.map === 'generated' && b.room!.seed > 0, 'a seed of its own');
+test('the host picks a generated map by its seed and options; everyone is told which one it became', async () => {
+  const h = await host(), [a, b] = await join2(h), options = { ...ANY_MAP, homes: 'town', water: 'streams', size: 'small' } as const, bad = Array.from({ length: 60 }, (_, i) => i + 1).find(s => flaw(generate(s, options)))!, good = goodSeed(bad, options); assert.equal(a.room!.seed, 0); a.send({ t: 'cfg', map: 'generated' }); await b.until(() => b.room!.map === 'generated' && b.room!.seed > 0, 'a seed of its own');
+  assert.deepEqual(b.room!.options, ANY_MAP); b.send({ t: 'cfg', options }); a.send({ t: 'cfg', options: { size: 'huge' } } as never); a.send({ t: 'cfg', options }); await b.until(() => b.room!.options.homes === 'town', 'the options'); assert.deepEqual(b.room!.options, options);
   a.send({ t: 'cfg', seed: bad }); await b.until(() => b.room!.seed === good, 'the next good seed'); await a.until(() => a.log.some(m => m.t === 'note' && m.text.includes(`Seed ${bad} makes no good map`)), 'the reason'); b.send({ t: 'cfg', seed: 5 }); a.send({ t: 'cfg', seed: 0 }); a.send({ t: 'cfg', seed: 1.5 }); a.send({ t: 'cfg', tickets: 150 }); await b.until(() => b.room!.tickets === 150, 'the next setting'); assert.equal(b.room!.seed, good, 'a guest and nonsense change nothing');
-  await startMatch(a, b); assert.equal(h.room.game!.world.map.name, `Generated ${good}`); await h.close();
+  await startMatch(a, b); const M = h.room.game!.world.map; assert.equal(M.name, `Generated ${good}`); assert.equal(JSON.stringify(M), JSON.stringify(generate(good, options))); await h.close();
 });
 test('the room holds eight', async () => { const h = await host(); const bots = Array.from({ length: 8 }, () => new Bot(h, {})); for (const b of bots) await b.until(() => b.room, 'room'); assert.equal(new Set(bots.map(b => b.me.color)).size, 8); const n = new Bot(h, {}); assert.match((await n.denied()).why, /full/); await h.close(); });
 test('a match: the officer walks, the commander gives orders, and neither can do the other\'s job', async () => {

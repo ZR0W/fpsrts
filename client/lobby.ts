@@ -1,5 +1,6 @@
 // The start room: sides, roles, names, colors, ready, match settings. Redrawn from the server's state whenever it changes.
 import { AI_STYLES, COLORS, DIFFICULTY, STYLE_CHOICES, type StyleChoice, TEAMS, TICKET_OPTIONS, type Difficulty, type Team } from '../shared/defs.ts';
+import { ANY_MAP, MAP_OPTIONS, OPTION_KEYS, optionsKey, type MapOptions } from '../shared/gen/options.ts';
 import { SEED_MAX } from '../shared/mapgen.ts';
 import { MAP_ABOUT, MAP_KEYS, MAP_NAME, type MapKey } from '../shared/maps.ts';
 import type { LobbyPlayer, Role, RoomState } from '../shared/protocol.ts';
@@ -24,7 +25,7 @@ export class Lobby {
     $('roles').replaceChildren(...ROLES.map(([k, n, why]) => { const taken = k === 'commander' && r.players.some(p => p !== me && p.team === me.team && p.role === 'commander'); return el('button', { class: `role${me.role === k ? ' on' : ''}`, disabled: busy || taken, on: { click: () => this.net.send({ t: 'set', role: k }) } }, el('b', {}, n), el('small', {}, taken ? 'Taken on your side' : why)); }));
     $('colors').replaceChildren(...COLORS.map((c, i) => { const by = r.players.find(p => p.color === i); return el('button', { class: `swatch${me.color === i ? ' on' : ''}`, title: by && by !== me ? `Used by ${by.name}` : 'Choose this color', disabled: busy || (!!by && by !== me), css: { background: c }, on: { click: () => this.net.send({ t: 'set', color: i }) } }); }));
     const typed = document.activeElement === this.seed; $('settings').replaceChildren(
-      this.select('Map', MAP_KEYS.map(k => [k, `${MAP_NAME[k]}: ${MAP_ABOUT[k]}`]), r.map, host && !busy, v => this.net.send({ t: 'cfg', map: v as MapKey })), ...(r.map === 'generated' ? [this.seedRow(r, host && !busy)] : []),
+      this.select('Map', MAP_KEYS.map(k => [k, `${MAP_NAME[k]}: ${MAP_ABOUT[k]}`]), r.map, host && !busy, v => this.net.send({ t: 'cfg', map: v as MapKey })), ...(r.map === 'generated' ? [this.seedRow(r, host && !busy), this.wishes(r, host && !busy)] : []),
       this.select('Computer difficulty', (Object.keys(DIFFICULTY) as Difficulty[]).map(d => [d, DIFFICULTY[d].name]), r.difficulty, host && !busy, v => this.net.send({ t: 'cfg', difficulty: v as Difficulty })),
       this.select('Computer personality', STYLE_CHOICES.map(s => [s, s === 'random' ? 'Random (a surprise)' : `${AI_STYLES[s]}: ${ABOUT[s]}`]), r.style, host && !busy, v => this.net.send({ t: 'cfg', style: v as StyleChoice })),
       this.select('Match length', TICKET_OPTIONS.map((n, i) => [String(n), `${['Short', 'Normal', 'Long'][i]} (${n} tickets)`]), String(r.tickets), host && !busy, v => this.net.send({ t: 'cfg', tickets: Number(v) })),
@@ -41,6 +42,11 @@ export class Lobby {
   private seedRow(r: RoomState, on: boolean) {
     if (document.activeElement !== this.seed || r.seed !== this.seedNow) this.seed.value = String(r.seed); this.seedNow = r.seed; this.seed.disabled = !on;
     return el('label', { class: 'seed' }, el('span', {}, 'Map seed'), this.seed, on && el('button', { title: 'Another map', on: { click: e => { e.preventDefault(); this.sow(1 + Math.floor(Math.random() * SEED_MAX)); } } }, 'Re-roll'));
+  }
+  /** what the host wants of a generated map. The same seed with other wishes is another map */
+  private wishes(r: RoomState, on: boolean) {
+    return el('div', { class: 'wishes' }, ...OPTION_KEYS.map(k => this.select(MAP_OPTIONS[k].name, Object.entries(MAP_OPTIONS[k].values), r.options[k], on, v => this.net.send({ t: 'cfg', options: { ...r.options, [k]: v } as MapOptions }))),
+      on && optionsKey(r.options) !== optionsKey(ANY_MAP) && el('button', { on: { click: () => this.net.send({ t: 'cfg', options: ANY_MAP }) } }, 'Any map'));
   }
   private side(r: RoomState, me: LobbyPlayer, t: Team, busy: boolean) {
     const here = r.players.filter(p => p.team === t && p.role !== 'spectator'), cmd = here.some(p => p.role === 'commander');

@@ -9,10 +9,10 @@ import { applyTuning } from '../shared/tuning.ts';
 import { World } from '../shared/world.ts';
 import { Game, type Player, type Soldier } from '../sim/game.ts';
 import { viewFor } from '../sim/view.ts';
-import { SMALL } from './small-map.ts';
+import { ASIDE, SMALL } from './small-map.ts';
 
 afterEach(() => applyTuning({}));
-const DT = 1 / 30, EMPTY: MapDef = { ...SMALL, buildings: [], grass: [], hedges: [], roads: [] };
+const DT = 1 / 30, EMPTY: MapDef = { ...SMALL, points: ASIDE, buildings: [], grass: [], hedges: [], roads: [] };
 /** a low wall across the middle, from z = -10 to 10. Our man crouches just east of it: the west is the far side */
 const WALL: MapDef = { ...EMPTY, buildings: [[0, 0, 1.2, 20, 1.15]] }, BEHIND = 1;
 /** player 1: an officer of the Allies, player 2: one of the Axis, 3 and 4: the commanders */

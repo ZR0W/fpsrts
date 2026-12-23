@@ -82,7 +82,7 @@ export function afterShot(c: Ctl) { c.kick += WEAP[c.wpn].kick; if (c.ammo[c.wpn
 function startReload(c: Ctl) { if (c.rel > 0 || !WEAP[c.wpn].reload || c.ammo[c.wpn] >= WEAP[c.wpn].mag) return; c.rel = WEAP[c.wpn].reload; c.ads = 0; }
 
 /** metres a second over the ground, slopes and the going included; negative in reverse */
-export function drivePace(c: Ctl, world: World) { const dir = Math.sign(c.vel); return c.vel * world.climb(c.x, c.z, Math.sin(c.yaw) * dir, Math.cos(c.yaw) * dir, true); }
+export function drivePace(c: Ctl, world: World) { const dir = Math.sign(c.vel); return c.vel * world.climb(c.x, c.z, Math.sin(c.yaw) * dir, Math.cos(c.yaw) * dir, c.wpn === 'cannon' ? 'tracks' : true); }
 function stepDrive(c: Ctl, cmd: Cmd, world: World) {
   const dt = CMD_DT, on = (m: number) => (cmd.b & m) !== 0 && (cmd.b & BTN.DRIVE) !== 0, V = vehicleOf(c.wpn)!, tank = c.wpn === 'cannon';
   if (cmd.b & BTN.DRIVE) c.look = tank ? wrapA(cmd.y) : clamp(cmd.y, -2.7, 2.7);

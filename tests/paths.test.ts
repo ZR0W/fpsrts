@@ -6,11 +6,11 @@ import type { SquadType } from '../shared/defs.ts';
 import type { MapDef } from '../shared/map.ts';
 import { World } from '../shared/world.ts';
 import { Game } from '../sim/game.ts';
-import { SMALL } from './small-map.ts';
+import { ASIDE, SMALL } from './small-map.ts';
 
 const DT = 1 / 30;
 /** four tall walls around (0, 0), `r` metres from it, with no way in, and nothing else */
-const box = (r: number): MapDef => ({ ...SMALL, grass: [], hedges: [], buildings: [[0, -r, 2 * r + 2, 2, 6], [0, r, 2 * r + 2, 2, 6], [-r, 0, 2, 2 * r + 2, 6], [r, 0, 2, 2 * r + 2, 6]] });
+const box = (r: number): MapDef => ({ ...SMALL, points: ASIDE, grass: [], hedges: [], buildings: [[0, -r, 2 * r + 2, 2, 6], [0, r, 2 * r + 2, 2, 6], [-r, 0, 2, 2 * r + 2, 6], [r, 0, 2, 2 * r + 2, 6]] });
 const field = (r = 8) => {
   const g = new Game(new World(box(r)), { seed: 3, difficulty: 'normal', tickets: 500, sandbox: false }, [{ id: 1, name: 'P1', team: 0, role: 'commander', color: 1 }, { id: 2, name: 'P2', team: 1, role: 'commander', color: 2 }, { id: 3, name: 'P3', team: 0, role: 'officer', color: 3 }]);
   g.freezeAI = true; for (const s of [...g.soldiers]) if (s.sq) g.kill(s); g.step(DT); return g;
@@ -62,5 +62,5 @@ test("a jeep's search for a sniper team in the woods of Berta's Log does not go 
   const w = new World(BERTAS_LOG), { end, off, cells } = go(w, 100, 60, 195, 91, 1.3), near = go(w, 100, 60, end.x, end.z, 1.3); assert.ok(near.off < 0.1); assert.ok(off < 24.2, `${off} m off`); assert.ok(cells <= near.cells * 2 + 50, `${cells} cells, ${near.cells} to where it ends`);
 });
 test('a gap too narrow for the grid, but not for a man, is still walked through', () => {
-  const m = box(8), w = new World({ ...m, roads: [], grass: [[-20, 0, 6, 6]], /* there might be a quicker way than straight on */ buildings: [...m.buildings.filter((_, i) => i !== 2), [-8, -5.35, 2, 9, 6], [-8, 5.35, 2, 9, 6]] }), { path, cells } = go(w, -30, 0, 0, 0, 0.35); assert.deepEqual(path, [{ x: 0, z: 0 }]); assert.ok(cells < 100, `${cells} cells`);
+  const m = box(8), w = new World({ ...m, roads: [], grass: [[-20, 0, 6, 6]], /* there might be a quicker way than straight on */ buildings: [...m.buildings.filter((_, i) => i !== 2), [-8, -5.35, 2, 9, 10], [-8, 5.35, 2, 9, 10] /* so high that no crates stand by them, in the gap */] }), { path, cells } = go(w, -30, 0, 0, 0, 0.35); assert.deepEqual(path, [{ x: 0, z: 0 }]); assert.ok(cells < 100, `${cells} cells`);
 });

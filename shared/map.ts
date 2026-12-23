@@ -10,7 +10,7 @@ export interface MapDef {
   points: PointDef[];
   /** smooth hills [x, z, rx, rz, height]. The ground is levelled around HQs, points and houses. None: a flat map */
   hills?: number[][];
-  /** houses you can walk into and blow apart [x, z, width, depth, height]. Odd centres, so the doors line up with the path grid */
+  /** houses you can walk into and blow apart [x, z, width, depth, height, kind]. The kind is a place in BUILDING_KEYS (buildings.ts) and only changes how it looks; without one it is a plain house. Odd centres, so the doors line up with the path grid */
   houses: number[][];
   /** solid blocks [x, z, width, depth, height]; height < 2.5 is a low wall: blocks movement, not sight, gives cover, and can be destroyed */
   buildings: number[][];
@@ -33,8 +33,14 @@ export interface MapDef {
   sand?: number[][];
   /** scenery only: ploughed fields (polygons), green country instead of dust, telephone poles along the middle */
   fields?: number[][][]; green?: boolean; poles?: boolean;
+  /** belts of barbed wire [x0, z0, x1, z1]: very slow to cross, except for a tank (see WIRE) */
+  wire: number[][];
+  /** boulders [x, z, radius, height]: they stop everything. Up to 1.2 m high men see and shoot over them and have cover; from about 1.8 m they also hide whoever is behind. shared/rocks.ts scatters them over the hills of a generated map */
+  rocks?: number[][];
+  /** burning heaps, solid and knee-high, and wooden towers on four solid legs that nobody can climb [x, z] */
+  fires: number[][]; towers: number[][];
   /** scenery only */
-  wire: number[][]; fires: number[][]; craters: number[][]; towers: number[][];
+  craters: number[][];
 }
 
 /** the maps the host can choose from are listed in shared/maps.ts */
@@ -82,8 +88,15 @@ export const CROSSROADS: MapDef = {
     [[-168, 0], [-120, -46], [-95, -60], [-48, -100], [0, -88], [50, -70], [95, -60], [130, -40], [168, 0]], [[-168, 0], [-130, 40], [-95, 60], [-50, 70], [0, 88], [48, 100], [95, 60], [120, 46], [168, 0]],
     [[-168, 0], [-100, -4], [-62, -8], [-26, 0], [0, 0], [26, 0], [62, 8], [100, 4], [168, 0]], [[0, -88], [4, -50], [0, 0], [-4, 50], [0, 88]], [[-95, -60], [-95, 60]], [[95, 60], [95, -60]],
   ],
-  wire: both([[-34, -50, -22, -42], [-66, 40, -54, 46], [-8, -42, 8, -42], [-124, -58, -116, -50], [-104, 92, -92, 88], [-70, -118, -58, -120]], 2),
+  wire: both([[-34, -50, -22, -42], [-66, 40, -54, 46], [-12, -42, -1, -42], [8, -42, 16, -42], [-127, -63, -119, -55], [-104, 92, -92, 88], [-70, -118, -58, -120]], 2),
   fires: both([[-44, -44], [-26, 36], [-9, -36], [-74, -18], [-112, -56], [-86, 44], [-130, 60], [-24, -104]]),
   craters,
+  rocks: both([ // ledges on the flanks and tops of the hills
+    [-115.4, 104.7, 2.5, 3.2], [-112.4, 103, 1.5, 1.2], [-118.4, 107.6, 0.9, 1], [-109.6, 102.5, 2.4, 2.8], [-121.3, 108.2, 1.1, 1.2], [-106.3, -95.2, 1.9, 1.2], [-103.9, -95.7, 1, 1.2], [-109.5, -94.6, 1, 1.1], [-102.2, -96.5, 1.3, 1.2], [-112.4, -93.9, 2.4, 3.3], [-98.9, 105.5, 1.8, 1.2], [-97.2, 104, 0.8, 1],
+    [-28.8, -81.2, 2.5, 1.2], [-28.2, -78.1, 1.2, 1.2], [-132.2, 89.5, 1.6, 1.9], [-133.4, 91.1, 0.8, 1], [-60.8, -41.4, 2.2, 2.2], [-63.4, -40.5, 1, 1.1], [-57.9, -43.4, 1, 1.2], [-65.1, -40.1, 1.1, 1.1], [-56.9, -45.1, 0.9, 1], [-119.9, 15.7, 1.4, 1.9], [-122, 16.2, 1, 1.1], [-117.6, 14.4, 0.7, 0.9],
+    [-122.9, 17, 0.8, 0.9], [-80.1, -99.8, 2.1, 2.9], [-80.5, -103.2, 1.9, 1.2], [-79.6, -95.8, 0.7, 0.9], [-161.5, 97.8, 2, 2.2], [-161.3, 100.1, 0.7, 0.8], [-124.7, 73.4, 1.4, 1.9], [-126.8, 73, 1.1, 1.2], [-50.4, 19.8, 1.7, 1.2], [-21, -53.1, 2.2, 3.2], [-23, -54.8, 0.9, 1.1], [-18.2, -51.1, 1, 1],
+    [-144.2, 80.7, 1.3, 1.2], [-145.6, 81.8, 0.7, 0.9], [-142.6, 78.7, 1.1, 1.2], [-94.7, -109.6, 2.4, 2.9], [-96.9, -111.7, 1.2, 1.2], [-37.4, -36.8, 1.7, 1.2], [-35.2, -36.8, 0.9, 1], [-153.6, 66.8, 2, 2], [-156.6, 67, 1.2, 1.2], [-150.5, 65.1, 1, 1], [-157.4, -109.2, 1.4, 1.9], [-157.8, -106.9, 1.1, 1.2],
+    [-155.6, -111.2, 0.6, 0.8], [-158.3, -105.7, 1, 1.1], [-118.3, -117.1, 1.5, 1.2], [-120.5, -115.5, 1.1, 1.1], [-115.5, -116.7, 0.7, 0.9], [-119.2, -25.1, 1.8, 1.2], [-117.1, -27, 1.4, 1.2], [-122.7, -24.2, 1, 1],
+  ]),
   towers: both([[-160, -90], [-160, 90], [-70, -122], [-20, 122]]),
 };
