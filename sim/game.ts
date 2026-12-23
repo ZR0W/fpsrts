@@ -23,7 +23,9 @@ import { detonate, loseSatchel, type Satchel } from './satchel.ts';
 import { rallyPlace } from './rally.ts';
 
 export type OrderKind = 'move' | 'amove' | 'attack' | 'stop' | 'retreat';
-export interface Order { k: 'idle' | OrderKind; x: number; z: number; sq: Squad | null; /** which way to face on arrival */ face: number | null }
+export interface Order { k: 'idle' | OrderKind; x: number; z: number; sq: Squad | null; /** which way to face on arrival */ face: number | null;
+  /** attack: an officer on his own, instead of a squad */ man: Soldier | null;
+  /** Attack: an order given on an officer on his own only follows what its side can see. true: in sight; false: out of sight, and x, z is where he was last seen; null: an order on a squad, which is followed anywhere */ seen: boolean | null }
 export interface Soldier {
   id: number; team: Team; sq: Squad | null; w: WeaponKey; hp: number; maxhp: number; x: number; z: number; yaw: number; tyaw: number;
   cd: number; ammo: number; /** what a player left in his other weapons */ mags: Record<WeaponKey, number> | null; rel: number; rt: number; tgt: Soldier | null; alive: boolean; deadT: number; moving: boolean;
@@ -67,7 +69,7 @@ const falloff = (w: WeaponDef, d: number) => (w.fallMin === undefined || d <= w.
 interface Blast { dmg: Damage; radius?: number; edge?: number; reach?: number; speed?: number; /** goes off at ground level: walls shield those behind them */ low?: boolean; /** a dump going up: bigger, and it burns */ big?: boolean; /** hurts whoever set it off as well, though not his side */ own?: boolean }
 interface Projectile { id: number; p: Vec3; d: Vec3; left: number; team: Team; src: Soldier; w: WeaponKey }
 
-const idle = (): Order => ({ k: 'idle', x: 0, z: 0, sq: null, face: null });
+const idle = (): Order => ({ k: 'idle', x: 0, z: 0, sq: null, face: null, man: null, seen: null });
 export const aliveMen = (sq: Squad) => sq.men.filter(m => m.alive);
 const BOTH: Team[] = [0, 1];
 
@@ -282,13 +284,27 @@ export class Game {
   private lost(p: Piece) { const n = PIECES[p.kind]; this.pieces[p.i].seen[0] = true; this.say(`Enemy ${n.toLowerCase()} destroyed`, { team: 0 }); this.say(`${n} lost`, { team: 1 }); }
 
   // ---------- orders: a plain order replaces everything; a queued one waits its turn; stop and retreat always clear ----------
-  order(sq: Squad, k: OrderKind, x = 0, z = 0, target: Squad | null = null, queued = false, face: number | null = null) {
-    if (sq.leader || !sq.alive || sq.fixed) return;
-    const o: Order = { k, x: clamp(x, -this.world.hx + 2, this.world.hx - 2), z: clamp(z, -this.world.hz + 2, this.world.hz - 2), sq: target, face };
+  order(sq: Squad, k: OrderKind, x = 0, z = 0, target: Squad | Soldier | null = null, queued = false, face: number | null = null) {
+    if (sq.leader || !sq.alive || sq.fixed) return; const man = target && !('men' in target) ? target : null; if (man) ({ x, z } = man);
+    const o: Order = { k, x: clamp(x, -this.world.hx + 2, this.world.hx - 2), z: clamp(z, -this.world.hz + 2, this.world.hz - 2), sq: target && 'men' in target ? target : null, face, man, seen: man ? true : null };
     if (queued && k !== 'stop' && k !== 'retreat' && (sq.order.k !== 'idle' || sq.queue.length)) { if (sq.queue.length < 12) sq.queue.push(o); return; }
     sq.queue = []; this.startOrder(sq, o);
   }
   private nextOrder(sq: Squad) { const { face } = sq.order; sq.order = idle(); sq.path = []; const o = sq.queue.shift(); if (o) this.startOrder(sq, o); else if (face !== null) { sq.face = face; if (TYPES[sq.type].heavy === 'hmg') sq.hold = face; } }
+  /** Keeps an attack order on its target, with x, z where that is, and says whether there is still something to attack. An officer who joins a squad in sight becomes an order on that squad.
+   *  Out of sight nothing is found out: not that he died, nor that he joined one. They just go and look where he was last seen */
+  private track(t: Team, o: Order) {
+    if (o.seen === null) { if (o.sq) { o.x = o.sq.px; o.z = o.sq.pz; } return !!o.sq?.alive; }
+    const vis = this.vis[t], see = (s: Soldier) => s.alive && !s.inactive && vis.has(s);
+    if (o.man) {
+      const s = o.man, p = [...this.players.values()].find(p => p.officer === s); if (!s.alive || !p || p.dead) { if (!s.alive && vis.has(s)) return false; o.man = null; } // forget him: he comes back at HQ as the same soldier
+      else { const q = p.ent?.sq; /* a driver's own body is put away */ if (q?.men.some(see)) { o.sq = q; o.man = null; } }
+    }
+    if (o.sq && !o.sq.alive) { if (o.sq.men.some(m => vis.has(m))) return false; o.sq = null; }
+    if (o.man && see(o.man)) { o.seen = true; o.x = o.man.x; o.z = o.man.z; } else if (o.sq?.men.some(see)) { o.seen = true; o.x = o.sq.px; o.z = o.sq.pz; } else o.seen = false; return true;
+  }
+  /** is this enemy what the squad was told to attack? */
+  private wanted(sq: Squad | null, e: Soldier) { const o = sq?.order; return o?.k === 'attack' && (o.man ? e === o.man : !!o.sq && e.sq === o.sq); }
   private startOrder(sq: Squad, o: Order) {
     sq.hold = null; sq.away = false;
     if (o.k === 'stop' || o.k === 'idle') { sq.order = idle(); sq.path = []; return; }
@@ -353,22 +369,23 @@ export class Game {
   private inArc(s: Soldier, x: number, z: number) { const a = this.arcOf(s); return a === null || Math.abs(wrapA(Math.atan2(x - s.x, z - s.z) - a)) <= HMG.arc; }
   /** which way a standing man looks: at his target, else `rest`; a set-up gun stays in its arc */
   private look(m: Soldier, rest: number) { const a = this.arcOf(m), want = m.tgt?.alive ? Math.atan2(m.tgt.x - m.x, m.tgt.z - m.z) : a ?? rest; return a === null ? want : wrapA(a + clamp(wrapA(want - a), -HMG.arc, HMG.arc)); }
-  /** a set-up HMG crew that can only see enemies outside its arc packs up and turns to the nearest, or to the squad it was told to attack */
+  /** a set-up HMG crew that can only see enemies outside its arc packs up and turns to the nearest, or to whom it was told to attack */
   private turnGun(s: Soldier, range: number, since: number) {
-    const sq = s.sq!, want = sq.order.k === 'attack' ? sq.order.sq : null; if (s.tgt && (!want || s.tgt.sq === want)) { sq.turnT = 0; return; }
-    const t = this.findTarget(s, range, true); if (t) sq.calmT = 0; if (!t || (s.tgt && t.sq !== want)) sq.turnT = 0;
+    const sq = s.sq!, told = sq.order.k === 'attack' && !!(sq.order.man ?? sq.order.sq), other = (e: Soldier) => told && !this.wanted(sq, e); if (s.tgt && !other(s.tgt)) { sq.turnT = 0; return; }
+    const t = this.findTarget(s, range, true); if (t) sq.calmT = 0; if (!t || (s.tgt && other(t))) sq.turnT = 0;
     if (!t && sq.away && sq.hold !== null && (sq.calmT += since) >= HMG.calm) { sq.away = false; sq.calmT = 0; this.relay(sq, sq.hold); return; }
-    if (!t || (s.tgt && t.sq !== want) || (sq.turnT += since) < HMG.wait) return; sq.away = true; this.relay(sq, Math.atan2(t.x - s.x, t.z - s.z)); s.tgt = t;
+    if (!t || (s.tgt && other(t)) || (sq.turnT += since) < HMG.wait) return; sq.away = true; this.relay(sq, Math.atan2(t.x - s.x, t.z - s.z)); s.tgt = t;
   }
   private relay(sq: Squad, face: number) { sq.turnT = 0; sq.arc = null; sq.setupT = -HMG.pack; sq.face = face; }
   private findTarget(s: Soldier, range: number, anywhere = false) {
-    let best: Soldier | null = null, bd = range * range; const pref = s.sq?.order.k === 'attack' ? s.sq.order.sq : null, w = WEAP[s.w], hunts = s.w === 'bazooka' && w.dmg.piercing > 0;
+    let best: Soldier | null = null, bd = range * range; const man = s.sq?.order.k === 'attack' ? s.sq.order.man : null, w = WEAP[s.w], hunts = s.w === 'bazooka' && w.dmg.piercing > 0;
     for (const e of this.soldiers) {
       if (!e.alive || e.inactive || e.team === s.team) continue;
       let d = dd2(s.x, s.z, e.x, e.z); if (d > range * range || (!anywhere && !this.inArc(s, e.x, e.z))) continue;
-      if (e.vehicle && e.sq !== pref && share(w.dmg, TYPES[e.sq!.type].takes) < 0.1) continue; // don't waste bullets on a tank
+      const pref = this.wanted(s.sq, e); if (hunts && e === man && this.spots(s, e, range)) return e; // unless it was told to get this very man
+      if (e.vehicle && !pref && share(w.dmg, TYPES[e.sq!.type].takes) < 0.1) continue; // don't waste bullets on a tank
       const sooner = hunts && e.vehicle && !!best && !best.vehicle; if (hunts && !e.vehicle && best?.vehicle) continue; // a bazooka is for vehicles: men only while there is none to shoot at
-      if (pref && e.sq === pref) d *= 0.4; else if (s.w === 'hmg' && this.stuck(e.sq)) d *= 3; // on to those still coming
+      if (pref) d *= 0.4; else if (s.w === 'hmg' && this.stuck(e.sq)) d *= 3; // on to those still coming
       if ((d < bd || sooner) && this.spots(s, e, range)) { bd = d; best = e; }
     }
     return best;
@@ -487,15 +504,15 @@ export class Game {
     const T = TYPES[sq.type], o = sq.order, lead = sq.leader; const spd = T.speed * (!lead && o.k === 'retreat' ? SQUAD.retreat : sq.supp > PINNED.at ? PINNED.move : 1); let moving = false;
     if (lead?.ent) { sq.cx = lead.ent.x; sq.cz = lead.ent.z; sq.face = lead.c.yaw; const gun = men.find(m => m.w === T.heavy); moving = gun && !gun.ctl ? gun.moving : lead.ent.moving; }
     else {
-      let halt = false;
+      let halt = false; if (sq.queue.some(n => n.seen !== null)) sq.queue = sq.queue.filter(n => n.seen === null || this.track(sq.team, n));
       if (o.k === 'attack') {
-        const ts = o.sq;
-        if (!ts || !ts.alive) this.nextOrder(sq);
-        else {
+        if (!this.track(sq.team, o)) this.nextOrder(sq);
+        else if (o.seen === false) { if (sq.repath < Infinity) { sq.path = this.route(sq, o.x, o.z); sq.repath = Infinity; } if (!sq.path.length) this.nextOrder(sq); } // lost him: to where he was last seen, once
+        else { if (sq.repath === Infinity) { sq.path = []; sq.repath = 0; }
           const rng = (sq.type === 'mortar' ? 55 : WEAP[T.heavy ?? T.weapon].range) * 0.8;
-          if (Math.hypot(ts.px - sq.cx, ts.pz - sq.cz) > rng || (sq.type !== 'mortar' && !this.world.los(sq.cx, sq.cz, ts.px, ts.pz))) {
-            sq.repath -= dt; if (sq.repath <= 0 || !sq.path.length) { sq.path = this.route(sq, ts.px, ts.pz); sq.repath = 1.5; }
-          } else { halt = true; sq.face = Math.atan2(ts.px - sq.cx, ts.pz - sq.cz); }
+          if (Math.hypot(o.x - sq.cx, o.z - sq.cz) > rng || (sq.type !== 'mortar' && !this.world.los(sq.cx, sq.cz, o.x, o.z))) {
+            sq.repath -= dt; if (sq.repath <= 0 || !sq.path.length) { sq.path = this.route(sq, o.x, o.z); sq.repath = 1.5; }
+          } else { halt = true; sq.face = Math.atan2(o.x - sq.cx, o.z - sq.cz); }
         }
       }
       if (o.k === 'amove' && !this.world.wading(sq.cx, sq.cz)) /* nobody stops to fight in a river */ halt = sq.type === 'mortar' ? !!sq.mtgt : men.some(m => m.tgt?.alive);
@@ -507,7 +524,7 @@ export class Game {
         let ease = 1; if (d > 0.01 && sq.waitT < 6) for (const m of men) if (!m.ctl) ease = Math.min(ease, (9 - ((sq.cx - m.x) * dx + (sq.cz - m.z) * dz) / d) / 5); // and go easy once somebody trails by more than 4 m, in deep sand beside a road say, so that nobody has to stop
         const step = behind && sq.waitT < 6 ? 0 : spd * (d > 0.01 ? this.world.climb(sq.cx, sq.cz, dx / d, dz / d, sq.type === 'tank' ? 'tracks' : T.vehicle) : 1) * Math.max(0.25, ease) * dt;
         if (d > 0.01) sq.face = turn(sq.face, Math.atan2(dx, dz), 6 * dt);
-        if (d <= step) { sq.cx = wp.x; sq.cz = wp.z; sq.path.shift(); if (!sq.path.length && o.k !== 'attack') this.nextOrder(sq); }
+        if (d <= step) { sq.cx = wp.x; sq.cz = wp.z; sq.path.shift(); if (!sq.path.length && (o.k !== 'attack' || o.seen === false)) this.nextOrder(sq); }
         else { sq.cx += dx / d * step; sq.cz += dz / d * step; }
         moving = true;
       }
@@ -594,7 +611,7 @@ export class Game {
     if (sq.ranged && (!g || g.ctl || sq.setupT < w.setup! || (sq.mortarCd <= 0 && (sq.ranged.quiet += dt) > MORTAR.quiet))) sq.ranged = null; if (!g || g.ctl || sq.order.k === 'retreat') return;
     const inRange = (d: number) => d >= w.min! && d <= w.range; let bd = 1e9;
     for (const e of this.vis[sq.team]) { if (!e.alive || (e.vehicle && hurt(w.dmg, TYPES[e.sq!.type].takes) < w.dmg.explosion)) continue; /* shells do little to a tank */ const d = Math.hypot(e.x - g.x, e.z - g.z); if (inRange(d) && d - favor(sq.ranged, e) < bd) { bd = d - favor(sq.ranged, e); sq.mtgt = e; } }
-    const want = sq.order.k === 'attack' ? sq.order.sq?.men.find(m => m.alive && this.vis[sq.team].has(m)) : null;
+    const o = sq.order, want = o.k === 'attack' ? (o.man ? [o.man] : o.sq?.men)?.find(m => m.alive && !m.inactive && this.vis[sq.team].has(m)) : null;
     if (want && inRange(Math.hypot(want.x - g.x, want.z - g.z))) sq.mtgt = want;
     const t = sq.mtgt; if (!t || this.stuck(sq) || sq.setupT <= w.setup! || sq.mortarCd > 0) return;
     const a = this.rng() * TAU, r = this.rng() * scatterAt(sq.ranged, t) * (shaken ? PINNED.wild : 1); sq.ranged = ranged(sq.ranged, t);

@@ -6,7 +6,7 @@ import type { Ent, GameEvent, SelfInfo, SlowInfo, SnapHead, Snapshot, SquadInfo 
 import { heightOf, lowBody } from './stance.ts';
 import { soldiersOf } from './lead.ts';
 import { satchelsFor } from './satchel.ts';
-import { aliveMen, type Game, type Player, type Soldier, type Squad } from './game.ts';
+import { aliveMen, type Game, type Order, type Player, type Soldier, type Squad } from './game.ts';
 
 const FIELD_RANGE = 210, LINGER = 0.5; // metres an officer can see; seconds a man stays known after stepping out of sight
 
@@ -69,11 +69,12 @@ function self(g: Game, p: Player): SelfInfo {
 const r1 = (v: number) => Math.round(v * 10) / 10;
 function squadInfo(g: Game, q: Squad, known: Set<number>): SquadInfo {
   const T = TYPES[q.type], men = aliveMen(q), own = soldiersOf(q), o = q.order, path: number[] = [], at = (t: Squad | null) => t && t.alive && t.men.some(m => known.has(m.id)) ? [r1(t.px), r1(t.pz)] : [];
-  if (o.k === 'attack') path.push(...at(o.sq)); else for (const w of q.path) path.push(r1(w.x), r1(w.z));
+  // an order on an officer knows where he was last seen, and nothing since
+  const aim = (n: Order) => (n.seen === null ? at(n.sq) : [r1(n.x), r1(n.z)]); if (o.k === 'attack') path.push(...aim(o)); else for (const w of q.path) path.push(r1(w.x), r1(w.z));
   const v = T.vehicle ? men[0] : null;
   return {
     id: q.id, type: q.type, n: own.length, off: men.length - own.length, hp: own.reduce((a, m) => a + m.hp / m.maxhp, 0) / T.men, x: r1(q.px), z: r1(q.pz), o: o.k, path,
-    q: q.queue.flatMap(n => (n.k === 'attack' ? at(n.sq) : [r1(n.x), r1(n.z)])), nq: q.queue.length, supp: q.supp > PINNED.at && q.order.k !== 'retreat', pin: g.stuck(q), setup: !!T.heavy && q.setupT >= (WEAP[T.heavy].setup ?? 0), moving: q.moving,
+    q: q.queue.flatMap(n => (n.k === 'attack' ? aim(n) : [r1(n.x), r1(n.z)])), nq: q.queue.length, supp: q.supp > PINNED.at && q.order.k !== 'retreat', pin: g.stuck(q), setup: !!T.heavy && q.setupT >= (WEAP[T.heavy].setup ?? 0), moving: q.moving,
     cov: cov(g, !!v, q.px, q.pz, q.team), fill: q.refill && !!men.length ? Math.min(1, q.fillT / SQUAD.reinforceTime) : -1, fast: men.some(m => m.fast), heal: men.some(m => m.mended), rep: !!v && v.hp < v.maxhp && g.t - v.lastCombat > REPAIR.after, lead: q.leader?.id ?? -1, hq: g.world.inHQ(q.px, q.pz, q.team),
   };
 }
