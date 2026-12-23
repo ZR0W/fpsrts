@@ -9,10 +9,10 @@ import { applyTuning } from '../shared/tuning.ts';
 import { World } from '../shared/world.ts';
 import { Game, type Player } from '../sim/game.ts';
 import { viewFor } from '../sim/view.ts';
-import { SMALL } from './small-map.ts';
+import { ASIDE, SMALL } from './small-map.ts';
 
 afterEach(() => applyTuning({}));
-const DT = 1 / 30, EMPTY: MapDef = { ...SMALL, buildings: [], grass: [], hedges: [] };
+const DT = 1 / 30, EMPTY: MapDef = { ...SMALL, points: ASIDE, buildings: [], grass: [], hedges: [] };
 const field = (map = EMPTY) => {
   const g = new Game(new World(map), { seed: 3, difficulty: 'normal', tickets: 500, sandbox: false }, ([[1, 0, 'officer'], [2, 1, 'officer'], [3, 0, 'commander'], [4, 1, 'commander'], [5, 0, 'officer'], [6, 0, 'spectator']] as const).map(([id, team, role]) => ({ id, name: `P${id}`, team, role, color: id })));
   g.freezeAI = true; for (const s of [...g.soldiers]) if (s.sq && !s.sq.fixed) g.kill(s); g.events = []; return { g, me: g.players.get(1)!, foe: g.players.get(2)! };

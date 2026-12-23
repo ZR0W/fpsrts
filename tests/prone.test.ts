@@ -12,10 +12,10 @@ import { Game, type Player, type Soldier } from '../sim/game.ts';
 import { lowBody } from '../sim/stance.ts';
 import { viewFor } from '../sim/view.ts';
 import { at, D, dir, J, joints, man, settle, type Doing } from '../client/gfx/rig.ts';
-import { SMALL } from './small-map.ts';
+import { ASIDE, SMALL } from './small-map.ts';
 
 afterEach(() => applyTuning({}));
-const DT = 1 / 30, EMPTY: MapDef = { ...SMALL, buildings: [], grass: [], hedges: [], roads: [] }, WALL: MapDef = { ...EMPTY, buildings: [[0, 0, 1.2, 20, 1.15]] }, RIVER = { ...EMPTY, rivers: [{ line: [[0, -70], [0, 70]], half: 8 }], hills: [] } as MapDef;
+const DT = 1 / 30, EMPTY: MapDef = { ...SMALL, points: ASIDE, buildings: [], grass: [], hedges: [], roads: [] }, WALL: MapDef = { ...EMPTY, buildings: [[0, 0, 1.2, 20, 1.15]] }, RIVER = { ...EMPTY, rivers: [{ line: [[0, -70], [0, 70]], half: 8 }], hills: [] } as MapDef;
 const field = (map = EMPTY) => {
   const g = new Game(new World(map), { seed: 3, difficulty: 'normal', tickets: 500, sandbox: false }, ([[1, 0], [2, 1]] as const).map(([id, team]) => ({ id, name: `P${id}`, team, role: 'officer', color: id })));
   g.freezeAI = true; for (const s of [...g.soldiers]) if (s.sq) g.kill(s); g.events = []; return { g, me: g.players.get(1)!, foe: g.players.get(2)! };

@@ -3,6 +3,7 @@
 // woods and fields in between. The same seed gives the same map everywhere: only plain arithmetic, no sin, cos or pow.
 import { clamp, mulberry, type PieceKind } from './defs.ts';
 import type { MapDef, PointDef, SetPieceDef } from './map.ts';
+import { rocky } from './rocks.ts';
 import { PIECE_R, World } from './world.ts';
 
 /** seeds the host can type */
@@ -163,7 +164,7 @@ export function generate(seed: number): MapDef {
   for (let i = 0; i < 12; i++) { const x = r1(r(-120, 120)), z = r1(r(-120, 120)), up = rnd() < 0.7; wire.push(up ? [x, z, r1(x + r(-3, 3)), r1(z + r(7, 11))] : [x, z, r1(x + r(7, 11)), r1(z + r(-3, 3))]); } const strung = wire.filter(([a, b, c, d]) => [0, 0.25, 0.5, 0.75, 1].every(u => !busy(a + (c - a) * u, b + (d - b) * u, 1.5))).slice(0, 9);
   for (let i = 0; i < 8; i++) fires.push([r1(r(-150, 150)), r1(r(-120, 120))]); const burning = fires.filter(([x, z]) => !busy(x, z, 2)).slice(0, 8);
   const craters: number[][] = []; for (let i = 0; i < 110; i++) { const x = r1(r(-180, 180)), z = r1(r(-145, 145)), k = r1(r(1, 2.4)); if (shore(x, z) > 3 && toHQ(x, z) > 20) craters.push([x, z, k]); }
-  return { name: `Generated ${seed}`, w: W, h: H, green: true, supply: 0, /* the Allies get the truck, to make up for the strongpoints */ hq, points, hills, ...(rivers.length ? { rivers, bridges, fords, sand } : {}), woods, fields: clear, grass: tall, houses, buildings: [...buildings, ...church], hedges: traps, roads, wire: strung, fires: burning, craters, towers: [], setpieces };
+  return rocky({ name: `Generated ${seed}`, w: W, h: H, green: true, supply: 0, /* the Allies get the truck, to make up for the strongpoints */ hq, points, hills, ...(rivers.length ? { rivers, bridges, fords, sand } : {}), woods, fields: clear, grass: tall, houses, buildings: [...buildings, ...church], hedges: traps, roads, wire: strung, fires: burning, craters, towers: [], setpieces }, seed);
 }
 
 /** What is wrong with a generated map, or null. The world is built from it, so this is what men and tanks would really find there */

@@ -119,6 +119,7 @@ export class Field {
   private lookingAt(c: Ctl): { text: string; x: number; z: number } | null {
     const W = this.m.world, o = { x: this.x, y: W.ground(this.x, this.z) + eyeHeight(c), z: this.z }, d = aimDir({ ...c, yaw: this.yaw, pitch: this.pitch, tur: 0 }), h = W.rayHit(o, d, SPOT_RANGE), b = h.ob; let t = h.t, name = t < SPOT_RANGE ? 'Ground' : '';
     if (b) { const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2, hq = [0, 1].find(i => W.inHQ(x, z, i)); name = b.body === 'bridge' ? 'Bridge' : b.piece >= 0 ? PIECES[W.pieces[b.piece].kind] : b.hedge ? 'Tank trap' : b.house >= 0 ? (b.low ? 'Window' : 'House') : b.low ? 'Low wall' : hq === undefined ? 'House' : hq === this.m.team ? 'Your HQ' : 'Enemy HQ'; }
+    if (h.post) name = { tree: 'Tree', rock: 'Rock', pole: 'Pole', leg: 'Wooden tower', flag: 'Flag', crate: 'Crate', barrel: 'Barrel', wreck: 'Wreck' }[h.post.kind];
     for (const p of W.map.points) { const k = rayPost(o, d, p.x, p.z, 0.5, p.vp ? 8 : 6, W.ground(p.x, p.z)); if (k >= 0 && k < t) { t = k; name = 'Flag'; } }
     for (const e of this.m.ents) { // a little generous, so a distant man isn't hard to pick out
       if (!e.alive || e.id === this.me?.ent) continue; const V = vehicleOf(e.w), more = Math.hypot(e.x - o.x, e.z - o.z) * 0.004, k = rayPost(o, d, e.x, e.z, (V?.hitR ?? 0.4) + more, (V?.h ?? (e.prone ? PRONE.height : e.crouch ? CROUCH.height : 1.9)) + more, W.stand(e.x, e.z)); if (k >= 0 && k < t + 0.5) { t = k; name = `${e.team === this.m.team ? 'Friendly' : 'ENEMY'} ${unitName(e.w)}`; }
