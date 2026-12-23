@@ -7,10 +7,10 @@ import { parseClient } from '../shared/protocol.ts';
 import { applyTuning, FIELDS, readStat, type Tuning } from '../shared/tuning.ts';
 import { World, type Obstacle, type Vec3 } from '../shared/world.ts';
 import { Game, type NewPlayer, type Soldier } from '../sim/game.ts';
-import { SMALL } from './small-map.ts';
+import { ASIDE, SMALL } from './small-map.ts';
 
 afterEach(() => applyTuning({}));
-const DT = 1 / 30, EMPTY: MapDef = { ...SMALL, buildings: [], grass: [], hedges: [] }, near = (a: number, b: number, s = '') => assert.ok(Math.abs(a - b) < 1e-6, `${s} ${a}, not ${b}`);
+const DT = 1 / 30, EMPTY: MapDef = { ...SMALL, points: ASIDE, buildings: [], grass: [], hedges: [] }, near = (a: number, b: number, s = '') => assert.ok(Math.abs(a - b) < 1e-6, `${s} ${a}, not ${b}`);
 type Inside = { explode(at: object, team: number | null, src: Soldier | null, w: object, id?: number, direct?: Soldier | null, wall?: Obstacle | null): void; aiFire(a: Soldier, b: Soldier): void; findTarget(s: Soldier, range: number): Soldier | null; launch(s: Soldier, a: Vec3, b: Vec3, w: WeaponKey): void };
 const make = (map = EMPTY, players: NewPlayer[] = []) => { const g = new Game(new World(map), { seed: 5, difficulty: 'normal', tickets: 500, sandbox: false }, players); g.freezeAI = true; for (const s of [...g.soldiers]) if (s.sq && !s.sq.fixed) g.kill(s); g.soldiers = g.soldiers.filter(s => s.alive); g.events = []; return g; };
 const inside = (g: Game) => g as unknown as Inside;

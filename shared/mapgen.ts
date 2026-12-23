@@ -12,6 +12,7 @@ import { Roads } from './gen/roads.ts';
 import { build, plan, type Town } from './gen/town.ts';
 import { crossings, rivers, shoreOf, type Crossing, type Water } from './gen/water.ts';
 import type { MapDef, PointDef, SetPieceDef } from './map.ts';
+import { rocky } from './rocks.ts';
 import { PIECE_R, World } from './world.ts';
 
 /** seeds the host can type */
@@ -161,7 +162,7 @@ export function generate(seed: number, options: MapOptions = ANY_MAP): MapDef {
   const traps = hedges.map(([x, z]) => [r1(x), r1(z)]).filter(([x, z], i, all) => !busy(x, z, 2.8) && !all.slice(0, i).some(o => len(o[0] - x, o[1] - z) < 2.5)).slice(0, 48);
   for (let i = 0; i < 16; i++) { const [x, z] = battle().map(r1), l = G.r(7, 12); wire.push([x, z, r1(x - az * l + G.r(-2, 2)), r1(z + ax * l + G.r(-2, 2))]); } const strung = wire.filter(([a, b, c, d]) => [0, 0.25, 0.5, 0.75, 1].every(u => !busy(a + (c - a) * u, b + (d - b) * u, 1.5))).slice(0, 11);
   for (let i = 0; i < 9; i++) fires.push(battle().map(r1)); const burning = fires.filter(([x, z]) => !busy(x, z, 2)).slice(0, 8), craters: number[][] = []; for (let i = 0; i < 130; i++) { const [x, z] = battle().map(r1), k = r1(G.r(1, 2.4)); if (shore(x, z) > 3 && toHQ(x, z) > 20) craters.push([x, z, k]); }
-  return { name: `Generated ${seed}`, w: W, h: H, green: true, supply: 0, /* the Allies get the truck, to make up for the strongpoints */ hq, points, hills, ...(flows.length ? { rivers: flows.map(({ line, half }) => ({ line, half })), bridges, fords, sand } : {}), woods, fields: clear, grass: tall, houses, buildings: [...blocks, ...walls], hedges: traps, roads: lines, wire: strung, fires: burning, craters, towers: [], setpieces };
+  return rocky({ name: `Generated ${seed}`, w: W, h: H, green: true, supply: 0, /* the Allies get the truck, to make up for the strongpoints */ hq, points, hills, ...(flows.length ? { rivers: flows.map(({ line, half }) => ({ line, half })), bridges, fords, sand } : {}), woods, fields: clear, grass: tall, houses, buildings: [...blocks, ...walls], hedges: traps, roads: lines, wire: strung, fires: burning, craters, towers: [], setpieces }, seed);
 }
 
 /** What is wrong with a generated map, or null. The world is built from it, so this is what men and tanks would really find there. A lopsided map is fine */

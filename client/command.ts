@@ -17,6 +17,7 @@ export function drawMap(g: CanvasRenderingContext2D, world: World, ground: HTMLC
   g.lineCap = 'butt'; g.strokeStyle = '#6a4f33'; for (const { at: [a, b, c, d, half], ob } of world.bridges) { // one that is down: two stumps
     g.lineWidth = half * 2 * sx; const X = (k: number) => (a + (c - a) * k + world.hx) * sx, Z = (k: number) => (b + (d - b) * k + world.hz) * sz; for (const [p, q] of ob.broken ? [[0, 0.2], [0.8, 1]] : [[0, 1]]) { g.beginPath(); g.moveTo(X(p), Z(p)); g.lineTo(X(q), Z(q)); g.stroke(); }
   }
+  g.fillStyle = '#6f6c64'; for (const [x, z, r] of world.map.rocks ?? []) { g.beginPath(); g.arc((x + world.hx) * sx, (z + world.hz) * sz, Math.max(0.8, r * sx), 0, TAU); g.fill(); }
   if (fog) g.drawImage(fog, 0, 0, W, H);
   world.map.hq.forEach((h, t) => { g.strokeStyle = TEAMS[t].css; g.lineWidth = 2; g.beginPath(); g.arc((h.x + world.hx) * sx, (h.z + world.hz) * sz, h.r * sx, 0, TAU); g.stroke(); });
   return { X: (x: number) => (x + world.hx) * sx, Z: (z: number) => (z + world.hz) * sz, s: sx };
