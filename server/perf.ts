@@ -1,4 +1,4 @@
-// Writes down how the server and every player's browser are doing: one line of JSON every few seconds in logs/.
+// Writes down how the server and every player's browser are doing, and what happens in the room: lines of JSON in logs/.
 // `npm run perf` turns the newest file into a readable report. Lines hold player numbers and roles, never names or addresses.
 import { createWriteStream, mkdirSync, readdirSync, rmSync, type WriteStream } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
@@ -8,9 +8,13 @@ import { Probe, Stat, type Summary } from '../shared/probe.ts';
 import type { ClientMsg } from '../shared/protocol.ts';
 
 export interface PlayerNet { id: number; role: string; snaps: number; bytes: number; /** part of bytes: soldiers and vehicles */ ents: number; /** snapshots not sent because the connection was too far behind */ skipped: number; /** most bytes waiting to go out */ queued: number; /** network round trip, worst in this window */ rtt: number }
+/** something that happened in the room. Never put a name, an address or anything a player typed in one */
+export type RoomEvent = 'opened' | 'page' | 'joined' | 'refused' | 'dropped' | 'returned' | 'left' | 'host' | 'phase' | 'loaded';
+export type RoomLine = { k: 'room'; t: number; what: RoomEvent; id?: number } & Record<string, string | number | boolean | undefined>;
 export type Line =
   | { k: 'start'; at: string; node: string; cpu: string; cores: number; memGB: number; files: { n: number; bytes: number; ms: number; largest: [string, number][] } }
   | { k: 'match' | 'over'; t: number; players: string[] }
+  | RoomLine
   | { k: 'window'; t: number; secs: number; phase: string; parts: Record<string, Summary>; /** share of one processor core this program used; share of the whole PC in use */ cpu: number; pc: number; heapMB: number; rssMB: number; gc: Summary; /** game seconds dropped because the server could not keep up */ lost: number; counts: Record<string, number>; http: { n: number; bytes: number; ms: number }; msgs: Record<string, number>; net: PlayerNet[] }
   | { k: 'slow'; t: number; ms: number; late: number; parts: Record<string, number>; counts: Record<string, number> }
   | ({ k: 'client'; t: number; id: number; role: string } & Omit<Extract<ClientMsg, { t: 'perf' }>, 't'>)
@@ -18,14 +22,14 @@ export type Line =
 export interface PerfOptions { dir: string; windowMs?: number; keep?: number; maxBytes?: number; log?: (s: string) => void }
 
 /** a tick that works this long, or starts this late, gets a line of its own (a tick must fit in 33 ms) */
-const SLOW_WORK = 20, SLOW_LATE = 100;
+const SLOW_WORK = 20, SLOW_LATE = 100, ROOM_LINES = 40;
 const r1 = (v: number) => Math.round(v * 10) / 10, pcTimes = () => { let idle = 0, all = 0; for (const c of cpus()) { idle += c.times.idle; for (const v of Object.values(c.times)) all += v; } return { idle, all }; };
 
 export class PerfLog {
   readonly probe = new Probe(() => performance.now()); readonly file: string;
   private o: Required<PerfOptions>; private out: WriteStream | null; private done: Promise<void>; private size = 0; private t0 = performance.now(); private since = this.t0;
   private cpu = process.cpuUsage(); private pc = pcTimes(); private gc = new Stat(); private watch: PerformanceObserver;
-  private http = { n: 0, bytes: 0, ms: 0 }; private msgs: Record<string, number> = {}; private net = new Map<number, PlayerNet>(); private lost = 0; private slow = 0; private lastClient = new Map<number, number>(); private warned = 0;
+  private http = { n: 0, bytes: 0, ms: 0 }; private msgs: Record<string, number> = {}; private net = new Map<number, PlayerNet>(); private lost = 0; private slow = 0; private events = 0; private lastClient = new Map<number, number>(); private warned = 0;
   private match = { from: 0, work: 0, worst: 0 };
 
   constructor(o: PerfOptions) {
@@ -49,6 +53,8 @@ export class PerfLog {
     const now = performance.now(); if (now - (this.lastClient.get(id) ?? -1e9) < 2000) return; this.lastClient.set(id, now); const { t: _, ...rest } = m; this.write({ k: 'client', t: this.t, id, role, ...rest });
   }
   load(id: number, m: Extract<ClientMsg, { t: 'loadinfo' }>) { const { t: _, ...rest } = m; this.write({ k: 'load', t: this.t, id, ...rest }); }
+  /** the lobby's story. Only so many in each window, so nobody can fill the disk by joining and leaving */
+  room(what: RoomEvent, info: Record<string, string | number | boolean | undefined> = {}) { if (this.events++ < ROOM_LINES) this.write({ k: 'room', t: this.t, what, ...info }); }
   matchStart(players: string[]) { this.match = { from: performance.now(), work: 0, worst: 0 }; this.write({ k: 'match', t: this.t, players }); }
   matchOver(players: string[]) {
     const m = this.match, ms = performance.now() - m.from; this.write({ k: 'over', t: this.t, players }); if (m.work) this.o.log(`performance: the server was busy ${(m.work / ms * 100).toFixed(1)} % of the time, slowest tick ${m.worst.toFixed(0)} ms of 33. Full report: npm run perf`);
@@ -67,6 +73,6 @@ export class PerfLog {
       k: 'window', t: this.t, secs: r1(span / 1000), phase, parts: this.probe.take(), cpu: r1((cpu.user + cpu.system) / span / 10), pc: all > 0 ? r1(100 - (pc.idle - this.pc.idle) / all * 100) : 0, heapMB: r1(mem.heapUsed / 2 ** 20), rssMB: r1(mem.rss / 2 ** 20), gc: this.gc.sum(), lost: r1(this.lost), counts: counts(), http: this.http, msgs: this.msgs, net: [...this.net.values()],
     }); else this.probe.take();
     if (this.lost > 0.2 && now - this.warned > 30_000) { this.warned = now; this.o.log(`the server fell behind by ${this.lost.toFixed(1)} s. Details: npm run perf`); }
-    this.cpu = process.cpuUsage(); this.pc = pc; this.gc = new Stat(); this.http = { n: 0, bytes: 0, ms: 0 }; this.msgs = {}; this.net.clear(); this.lost = 0; this.slow = 0;
+    this.cpu = process.cpuUsage(); this.pc = pc; this.gc = new Stat(); this.http = { n: 0, bytes: 0, ms: 0 }; this.msgs = {}; this.net.clear(); this.lost = 0; this.slow = 0; this.events = 0;
   }
 }

@@ -40,6 +40,7 @@ const sc = <T>(p: Page, f: string) => p.evaluate(`(() => { const m = __sc.match;
 /** polls from outside: the page's own security policy forbids evaluating strings inside it */
 async function until(p: Page, f: string, ms = 40000) { for (const end = Date.now() + ms; ; await new Promise(r => setTimeout(r, 40))) { if (await p.evaluate(f).catch(() => false)) return; if (Date.now() > end) throw new Error(`timed out waiting for ${f}`); } }
 try {
+  const idle = await (await b.newContext()).newPage(); let sockets = 0; idle.on('websocket', () => sockets++); await idle.goto(url); await idle.waitForSelector('#join:not([hidden])'); // left on the join form throughout
   const A = await open('Ada'), B = await open('<b>Bo</b>');
   await A.waitForSelector('.pn:text("<b>Bo</b>")'); ok('host and guest join; a name cannot inject HTML');
   await B.click('.swatch:nth-child(4)'); await B.fill('#chatin', 'hello there'); await B.press('#chatin', 'Enter'); await A.waitForSelector('#chatlog :text("hello there")'); await A.selectOption('select:has(option[value=turtle])', 'turtle'); await B.waitForSelector('.cpu:text("Turtle")'); assert.ok(await B.isDisabled('select:has(option[value=turtle])')); ok('the host picks the computer personality and everyone sees it'); assert.ok(await B.isDisabled('.check input')); await A.click('.check input'); await until(B, '__sc.room.cheats'); ok('the host can allow cheats'); await shot(A, '1-lobby');
@@ -134,6 +135,7 @@ try {
     }
     const [x0, z0, x1, z1] = gw.map.wire.find(v => { const x = (v[0] + v[2]) / 2 - 5, z = (v[1] + v[3]) / 2; return gw.clearPath(x, z, x, z, 1) && gw.sight(x, z, x + 5, z) === 0; }) ?? gw.map.wire[0], x = (x0 + x1) / 2 - 5, z = (z0 + z1) / 2; seer.ent!.x = seer.c.x = x; seer.ent!.z = seer.c.z = z; await until(B, `Math.abs(__sc.match.field.x - ${x}) < 0.3`); await B.evaluate('Object.assign(__sc.match.field, { yaw: Math.PI / 2 - 0.5, pitch: -0.15 })'); await B.waitForTimeout(500); await shot(B, '41-wire'); await A.evaluate(`Object.assign(__sc.match.stage.cam, { x: ${x}, z: ${z + 4}, h: 40 })`); await A.waitForTimeout(700); await shot(A, '41-wire-from-above');
   }
+  assert.equal(sockets, 1); assert.ok(await idle.isVisible('#join')); ok('a page left on the join form stays connected');
   await perf.close(); const lines = parseLog(readFileSync(perf.file, 'utf8')), from = (v: string) => lines.find(l => l.k === 'client' && l.view === v); for (const v of ['cmd', 'field']) { const c = from(v); assert.ok(c?.k === 'client' && c.parts.js![0] > 5 && c.parts.render![1] > 0 && c.calls > 50, `${v} reports`); }
   const loaded = lines.find(l => l.k === 'load'); assert.ok(loaded?.k === 'load' && loaded.files > 10 && loaded.ms.scene > 0 && loaded.gpu.length > 3); assert.ok(!/Ada|Bo<|127\.0\.0\.1/.test(JSON.stringify(lines)), 'no names or addresses'); assert.match(report(lines), /LEAVE THE BROWSER/); ok('both pages report their frame times and the report reads them');
   assert.deepEqual(fails, []); ok('no errors, and nothing was loaded from outside the server');

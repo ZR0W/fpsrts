@@ -16,7 +16,7 @@ if (!lan) fail(arg.ip ? `${arg.ip} is not a home-network address of this PC. Ava
 
 const log = (s: string) => console.log(`  ${new Date().toLocaleTimeString()}  ${s}`);
 let perf: PerfLog | undefined; if (!arg['no-perf']) try { perf = new PerfLog({ dir: join(import.meta.dirname, '..', 'logs'), log }); } catch (e) { log(`no performance log: ${(e as Error).message}`); }
-const room = new Room({ log, perf });
+const room = new Room({ log, perf, self: lan!.ip });
 try {
   const t0 = performance.now(), web = await startWeb({ ip: lan!.ip, bits: lan!.bits, port, dist: join(import.meta.dirname, '..', 'dist'), onSocket: (ws, ip) => room.connect(ws, ip), onServed: (bytes, ms) => perf?.served(bytes, ms) }); perf?.start(web.files, performance.now() - t0);
 } catch (e) { const x = e as NodeJS.ErrnoException; fail(x.code === 'EADDRINUSE' ? `Port ${port} is already in use. Is the game already running? Otherwise try --port ${port + 1}` : x.message); }
