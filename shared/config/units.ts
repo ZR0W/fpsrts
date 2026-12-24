@@ -24,11 +24,11 @@ export const TYPES: Record<SquadType, SquadDef> = {
   sniper: { name: 'Sniper Team', short: 'SNI', cost: 320, build: 16, men: 2, hp: 75, speed: 3.2, takes: flesh(), nerve: nerve(), hit: 1, taken: 1, weapon: 'srifle', second: 'ssmg', heavy: 'sniper' },
   bazooka: { name: 'Bazooka Team', short: 'BAZ', cost: 300, build: 16, men: 3, hp: 90, speed: 3, takes: flesh(), nerve: nerve(), hit: 1, taken: 1, weapon: 'srifle', second: 'ssmg', heavy: 'bazooka' },
   jeep: {
-    name: 'Jeep', short: 'JEP', cost: 250, build: 14, men: 1, hp: 260, speed: 6.5, takes: { bullet: 0.35, explosion: 1, piercing: 1 }, nerve: nerve(), hit: 1, taken: 1, weapon: 'jeepmg',
+    name: 'Jeep', short: 'JEP', cost: 250, build: 14, men: 1, hp: 260, speed: 6.5, takes: { bullet: 0.7, explosion: 1, piercing: 1 }, nerve: nerve(), hit: 1, taken: 1, weapon: 'jeepmg',
     vehicle: true, drive: { max: 10, rev: 4, acc: 6, turn: 1.4, aiTurn: 2.4, r: 1.3, hitR: 1.4, h: 1.8 },
   },
   tank: {
-    name: 'Tank', short: 'TNK', cost: 800, build: 28, men: 1, hp: 1200, speed: 3.6, takes: { bullet: 0.03, explosion: 0.1, piercing: 1 }, nerve: nerve(), hit: 1, taken: 1, weapon: 'cannon',
+    name: 'Tank', short: 'TNK', cost: 1500, build: 28, men: 1, hp: 800, speed: 2, takes: { bullet: 0.03, explosion: 0.1, piercing: 5 }, nerve: nerve(), hit: 1, taken: 1, weapon: 'cannon',
     vehicle: true, drive: { max: 4.8, rev: 3, acc: 3, turn: 0.8, aiTurn: 1, r: 1.6, hitR: 1.9, h: 2.4 },
   },
   truck: { // runs by itself: see SUPPLY in rules.ts

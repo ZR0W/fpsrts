@@ -27,24 +27,24 @@ function under(...guns: Gun[]) {
 }
 const several = (type: SquadType, n: number, d: number): Gun[] => Array.from({ length: n }, (_, i) => [type, d, (i - (n - 1) / 2) * 0.17]), show = (o: object) => JSON.stringify(o);
 
-test('one rifle squad is barely noticed, about a tenth of an HMG', () => {
-  for (const d of [12, 20]) { const r = under(['rifle', d]), h = under(['hmg', d]); assert.equal(r.supp, 0); assert.ok(r.mean / h.mean > 0.06 && r.mean / h.mean < 0.15, `${d} m: ${r.mean} against ${h.mean}`); }
+test('one rifle squad suppresses now and then from close by, not from further off, and never pins', () => {
+  for (const d of [12, 20]) { const r = under(['rifle', d]), h = under(['hmg', d]); assert.ok(d < 20 ? r.supp > 0.1 && r.supp < 0.5 : r.supp === 0, `${d} m: ${show(r)}`); assert.equal(r.pin, 0); assert.ok(r.mean < h.mean * 0.3, `${d} m: ${r.mean} against ${h.mean}`); }
 });
-test('several rifle squads suppress, and ten are worth about an HMG at the same distance', () => {
-  assert.equal(under(...several('rifle', 2, 20)).supp, 0); const six = under(...several('rifle', 6, 20)); assert.ok(six.supp > 0.8, show(six));
+test('two rifle squads suppress, four pin, and ten are worth about an HMG at the same distance', () => {
+  const two = under(...several('rifle', 2, 20)), four = under(...several('rifle', 4, 20)); assert.ok(two.supp > 0.8 && two.pin < 0.05, show(two)); assert.ok(four.pin > 0.6, show(four));
   for (const d of [12, 20, 27]) { const r = under(...several('rifle', 10, d)), h = under(['hmg', d]); assert.ok(r.mean / h.mean > 0.75 && r.mean / h.mean < 1.3, `${d} m: ${r.mean} against ${h.mean}`); } assert.ok(under(...several('rifle', 10, 12)).pin > 0.4, 'rifles alone can pin');
 });
-test('one HMG far off suppresses and pins now and then; close up it pins most of the time', () => {
-  const far = under(['hmg', 34]), near = under(['hmg', 12]); assert.ok(far.supp > 0.6 && far.pin < 0.5, show(far)); assert.ok(near.pin > 0.5 && near.pin > far.pin + 0.2, show(near));
+test('one HMG pins most of the time, far off too, and shakes more from close up', () => {
+  const far = under(['hmg', 34]), near = under(['hmg', 12]); assert.ok(far.pin > 0.8, show(far)); assert.ok(near.pin > 0.8 && near.mean > far.mean, show(near));
 });
-test('fire adds up: a second HMG, a mortar or riflemen help an HMG pin', () => {
-  const one = under(['hmg', 34]); for (const [name, more] of [['HMG', [['hmg', 34, 0.3]]], ['mortar', [['mortar', 42, 0.3]]], ['rifles', several('rifle', 4, 24)]] as [string, Gun[]][]) { const both = under(['hmg', 34], ...more); assert.ok(both.pin > one.pin + 0.15, `with ${name}: ${show(both)}`); }
-  const m = under(['mortar', 40]), three = under(...several('mortar', 3, 40)); assert.ok(m.supp > 0.1 && m.pin < 0.05, show(m)); assert.ok(three.supp > m.supp && three.pin > 0.1, show(three));
+test('fire adds up: a second HMG, a mortar or riflemen shake more than an HMG alone, and three mortars pin more than one', () => {
+  const one = under(['hmg', 34]); for (const [name, more] of [['HMG', [['hmg', 34, 0.3]]], ['mortar', [['mortar', 42, 0.3]]], ['rifles', several('rifle', 4, 24)]] as [string, Gun[]][]) { const both = under(['hmg', 34], ...more); assert.ok(both.mean > one.mean + 0.15, `with ${name}: ${show(both)}`); }
+  const m = under(['mortar', 40]), three = under(...several('mortar', 3, 40)); assert.ok(m.supp > 0.8 && m.pin < 0.6, show(m)); assert.ok(three.pin > m.pin + 0.2, show(three));
 });
 test('steady fire settles by itself, and a squad does not jump up and down', () => {
-  const g = field(), q = g.spawnSquad(1, 'rifle', 0, 0), settle = (rate: number) => { for (let i = 0; i < 600; i++) { inside(g).suppress(q, rate * DT); g.step(DT); } return q.supp; };
-  for (const rate of [0.2, 0.6, 1.2]) assert.ok(Math.abs(settle(rate) - rate / PINNED.fade) < 0.05, `${q.supp}`); assert.ok(settle(50) <= STUCK.most, 'one end for all'); for (const d of [12, 34]) assert.ok(under(['hmg', d]).turns < 30);
-  let t = 0; while (suppressed(q)) { g.step(DT); t += DT; } assert.ok(t > 2 && t < 6, `over it in ${t} s`);
+  const g = field(), q = g.spawnSquad(1, 'rifle', 0, 0), settle = (rate: number) => { for (let i = 0; i < 1800; i++) { inside(g).suppress(q, rate * DT); g.step(DT); } return q.supp; };
+  for (const rate of [0.1, 0.3, 0.6]) assert.ok(Math.abs(settle(rate) - rate / PINNED.fade) < 0.05, `${q.supp}`); assert.ok(settle(50) <= STUCK.most, 'one end for all'); for (const d of [12, 34]) assert.ok(under(['hmg', d]).turns < 30);
+  let t = 0; while (suppressed(q)) { g.step(DT); t += DT; } assert.ok(t > 8 && t < 14, `over it in ${t} s`);
 });
 test('it fades as fast whatever the length of a tick', () => {
   const left = (dt: number) => { const g = field(), q = g.spawnSquad(1, 'rifle', 0, 0); q.supp = 4; for (let i = 0; i < Math.round(1 / dt); i++) g.step(dt); return q.supp; }; assert.ok(Math.abs(left(1 / 10) - left(1 / 60)) < 0.001); assert.ok(Math.abs(left(1 / 30) - 4 * Math.exp(-PINNED.fade)) < 0.001);
@@ -67,8 +67,9 @@ test('every number of it is in the stat editor', () => {
 });
 
 // ---------- how far bullets go ----------
-test('every bullet weapon loses damage gradually, starting within its range, and flies beyond it', () => {
-  for (const [k, w] of Object.entries(WEAP)) if (w.fallMin !== undefined) assert.ok(w.fallFrom! < w.range && w.range < w.fallTo! && w.fallTo! <= w.gone! && w.fallMin < 1, k);
+test('every bullet weapon but the sniper rifle loses damage gradually, starting within its range, and flies beyond it', () => {
+  for (const [k, w] of Object.entries(WEAP)) if (w.fallMin !== undefined && k !== 'sniper') assert.ok(w.fallFrom! < w.range && w.range < w.fallTo! && w.fallTo! <= w.gone! && w.fallMin < 1, k);
+  assert.ok(WEAP.sniper.range < WEAP.sniper.gone! && WEAP.sniper.gone! <= WEAP.sniper.fallFrom!, 'a sniper’s bullet keeps its full damage until it vanishes');
 });
 test('a player’s bullet vanishes: past that it hits nobody, breaks no wall and shakes nobody', () => {
   const wall = { x: WEAP.hmg.gone! + 2 - 80, z: 0 }, map = new World({ ...FLAT, buildings: [[wall.x, wall.z, 1.2, 8, 1.15]] }), g = field(3, map), p = g.players.get(2)!; Object.assign(p.ent!, { x: -80, z: 0 }); Object.assign(p.c, { x: -80, z: 0, yaw: Math.PI / 2, pitch: 0, ads: 1, lie: 0 });

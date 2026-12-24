@@ -8,7 +8,7 @@ export const MORTAR_PIT = { crew: 3 };
 /** a wooden tower. `teams`: sniper teams on its platform when the match starts. Whoever is up there dies when it falls. They see and shoot over walls,
  *  and pay for it by hitting only `aim` times as often as on the ground: that makes a tower worth about two sniper teams on the ground where maps put it (tests/tower.test.ts) */
 export const TOWER: { height: number; teams: number; aim: number; hp: number; takes: Takes } = { height: 6, teams: 2, aim: 0.7, hp: 320, takes: { bullet: 0, explosion: 1, piercing: 0.25 } };
-/** Every bridge of a map. Bullets do nothing to it; explosions and anti-armor charges do all they can. Nearly as tough as a tank, but one satchel charge planted on it brings it down.
+/** Every bridge of a map. Bullets do nothing to it; explosions and anti-armor charges do all they can. One satchel charge planted on it brings it down.
  *  Vehicles over the water fall with it. After that men wade there, and vehicles need another crossing */
 export const BRIDGE: { hp: number; takes: Takes } = { hp: 1100, takes: { bullet: 0, explosion: 1, piercing: 1 } };
 /** crates and fuel drums. `takes`: what hurts it. The rest is the blast when it goes up, which spares neither side */

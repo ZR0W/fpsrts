@@ -71,9 +71,9 @@ test('building costs manpower, takes time and respects the cap', () => {
   assert.equal(g.queueBuild(0, 'hmg'), null); assert.equal(g.teams[0].mp, 1500 - TYPES.hmg.cost); run(g, TYPES.hmg.build + 1); assert.equal(g.squadsOf(0).length, n + 1);
   for (let i = 0; i < 20; i++) { g.teams[0].mp = 1500; g.queueBuild(0, 'rifle'); run(g, 5); } assert.ok(g.squadsOf(0).length + g.teams[0].queue.length <= ECONOMY.cap);
 });
-test('combat kills; jeeps shrug off bullets and repair only out of combat', () => {
+test('combat kills; jeeps shrug off part of a bullet and repair only out of combat', () => {
   const g = quiet(); const a = g.spawnSquad(0, 'rifle', -10, 40), b = g.spawnSquad(1, 'rifle', 15, 40); run(g, 40); assert.ok(aliveMen(a).length + aliveMen(b).length < 10);
-  const h = quiet(), j = h.spawnSquad(0, 'jeep', -45, 0).men[0]; h.damage(j, 100, null); assert.equal(Math.round(j.maxhp - j.hp), Math.round(35 * RECEIVED.still)); run(h, 5); assert.equal(Math.round(j.maxhp - j.hp), Math.round(35 * RECEIVED.still)); run(h, 6); assert.ok(j.maxhp - j.hp < 5);
+  const h = quiet(), j = h.spawnSquad(0, 'jeep', -45, 0).men[0]; h.damage(j, 100, null); assert.equal(Math.round(j.maxhp - j.hp), Math.round(70 * RECEIVED.still)); run(h, 5); assert.equal(Math.round(j.maxhp - j.hp), Math.round(70 * RECEIVED.still)); run(h, 8); assert.ok(j.maxhp - j.hp < 5);
 });
 test('holding more victory points drains tickets and ends the match', () => {
   const g = quiet(); g.points[2].own = g.points[3].own = 0; g.points[4].own = 1; run(g, 10);
@@ -189,8 +189,8 @@ test('a pinned squad cannot advance but can retreat, and enough shells pin one a
   const t = g.spawnSquad(1, 'jeep', 30, 40); t.supp = STUCK.most; assert.ok(!g.stuck(t), 'vehicles keep moving');
 });
 test('mortars barely mark a tank or shake its crew; shells, rockets and bombs do', () => {
-  const g = quiet(), q = g.spawnSquad(1, 'tank', -20, 60), t = q.men[0], blow = (w: object) => { t.hp = t.maxhp; q.supp = 0; (g as unknown as { explode(a: object, team: number, src: null, w: object, id?: number, direct?: object | null): void }).explode({ x: t.x, z: t.z }, 0, null, w, undefined, w === WEAP.bazooka || w === WEAP.cannon ? t : null); return t.maxhp - t.hp; };
-  assert.ok(blow(WEAP.mortar) < t.maxhp / 100); assert.ok(!suppressed(q)); for (const w of [WEAP.bazooka, WEAP.cannon, STRIKE]) assert.ok(blow(w) > t.maxhp / 4.5);
+  const blow = (w: object) => { const g = quiet(), q = g.spawnSquad(1, 'tank', -20, 60), t = q.men[0]; (g as unknown as { explode(a: object, team: number, src: null, w: object, id?: number, direct?: object | null): void }).explode({ x: t.x, z: t.z }, 0, null, w, undefined, w === WEAP.bazooka || w === WEAP.cannon ? t : null); return { lost: (t.maxhp - t.hp) / t.maxhp, shaken: suppressed(q) }; }, m = blow(WEAP.mortar);
+  assert.ok(m.lost < 1 / 80); assert.ok(!m.shaken); for (const w of [WEAP.bazooka, WEAP.cannon, STRIKE]) assert.ok(blow(w).lost > 1 / 4.5);
 });
 test('a player drives a tank; the gun swings round and its shell blasts a group', () => {
   const g = quiet(), p = g.players.get(2)!, q = g.spawnSquad(0, 'tank', -60, 56), tank = q.men[0], foe = g.spawnSquad(1, 'rifle', -30, 56); run(g, 0.1); warp(p, -57, 56); g.joinSquad(p); assert.equal(p.c.wpn, 'cannon'); assert.ok(p.c.drive); const x = tank.x; press(g, p, BTN.FWD | BTN.DRIVE, 2, 0); assert.ok(tank.x - x > 3 && tank.x - x < 12, `drove ${tank.x - x}`);

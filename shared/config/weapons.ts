@@ -25,7 +25,7 @@ export interface WeaponDef {
 }
 export const WEAP: Record<WeaponKey, WeaponDef> = {
   rifle: {
-    name: 'Rifle', dmg: { bullet: 40, explosion: 0, piercing: 0 }, range: 28, acc: 0.79, accFar: 0.55, fallFrom: 15, fallTo: 45, fallMin: 0.3, radius: 2.5, edge: 0.2,
+    name: 'Rifle', dmg: { bullet: 40, explosion: 0, piercing: 0 }, range: 35, acc: 0.79, accFar: 0.55, fallFrom: 20, fallTo: 45, fallMin: 0.3, radius: 2.5, edge: 0.2,
     rof: 0.8, mag: 5, reload: 2.2, supp: 0.055, suppFar: 0.4, gone: 55, spread: 0.003, adsSpread: 0.3, kick: 0.05, auto: false,
   },
   hmg: {
@@ -37,8 +37,8 @@ export const WEAP: Record<WeaponKey, WeaponDef> = {
     rof: 7, mag: 60, reload: 3, supp: 0.12, suppFar: 0.4, gone: 50, spread: 0.02, adsSpread: 0.3, kick: 0, auto: true,
   },
   sniper: {
-    name: 'Sniper rifle', dmg: { bullet: 170, explosion: 0, piercing: 0 }, range: 55, acc: 0.95, accFar: 0.55, fallFrom: 45, fallTo: 80, fallMin: 0.5, radius: 2.5, edge: 0.2,
-    rof: 0.5, mag: 5, reload: 3.2, supp: 0.5, suppFar: 0.5, gone: 90, spread: 0.035, adsSpread: 0.01, kick: 0.06, auto: false, scope: [2, 8],
+    name: 'Sniper rifle', dmg: { bullet: 170, explosion: 0, piercing: 0 }, range: 60, acc: 0.95, accFar: 0.55, fallFrom: 100, fallTo: 150, fallMin: 0.5, radius: 2.5, edge: 0.2,
+    rof: 0.5, mag: 5, reload: 5, supp: 0.5, suppFar: 0.5, gone: 90, spread: 0.035, adsSpread: 0.01, kick: 0.06, auto: false, scope: [2, 8],
   },
   mortar: {
     name: 'Mortar', dmg: { bullet: 0, explosion: 95, piercing: 0 }, range: 60, min: 14, acc: 0, radius: 5.5, edge: 0.2, reach: 0,
@@ -53,22 +53,22 @@ export const WEAP: Record<WeaponKey, WeaponDef> = {
     rof: 1.2, mag: 2, reload: 0, supp: 0, spread: 0, kick: 0.02, auto: false,
   },
   satchel: { // an officer's: see SATCHEL in rules.ts. Nobody is spared, friends included
-    name: 'Satchel charge', dmg: { bullet: 0, explosion: 400, piercing: 1360 }, range: 0, acc: 0, radius: 7, edge: 0.15, reach: 3.5,
+    name: 'Satchel charge', dmg: { bullet: 0, explosion: 500, piercing: 1360 }, range: 0, acc: 0, radius: 10, edge: 0.3, reach: 3.5,
     rof: 1, mag: 1, reload: 0, supp: 4, spread: 0, kick: 0, auto: false,
   },
   bazooka: {
-    name: 'Bazooka', dmg: { bullet: 0, explosion: 10, piercing: 800 }, range: 50, acc: 0, miss: 1.5, missPer: 0.025, radius: 2.5, edge: 0.01,
+    name: 'Bazooka', dmg: { bullet: 0, explosion: 10, piercing: 80 }, range: 50, acc: 0, miss: 1.5, missPer: 0.025, radius: 2.5, edge: 0.01,
     rof: 1, mag: 1, reload: 4, supp: 1, setup: 1.2, speed: 42, spread: 0.006, adsSpread: 0.3, kick: 0.05, auto: false,
   },
   cannon: {
-    name: 'Tank gun', dmg: { bullet: 0, explosion: 75, piercing: 350 }, range: 25, acc: 0, miss: 0.5, missPer: 0.06, moveMiss: 3, radius: 3, edge: 0.2,
+    name: 'Tank gun', dmg: { bullet: 0, explosion: 40, piercing: 240 }, range: 25, acc: 0, miss: 0.5, missPer: 0.06, moveMiss: 3, radius: 3, edge: 0.2,
     rof: 1, mag: 1, reload: 5, supp: 2, speed: 75, spread: 0.012, adsSpread: 0.3, kick: 0.03, auto: false,
   },
-  binoc: { name: 'Binoculars', dmg: { bullet: 0, explosion: 0, piercing: 0 }, range: 0, acc: 0, rof: 1, mag: 0, reload: 0, supp: 0, spread: 0, kick: 0, auto: false, scope: [3, 10] },
+  binoc: { name: 'Binoculars', dmg: { bullet: 0, explosion: 0, piercing: 0 }, range: 0, acc: 0, rof: 1, mag: 0, reload: 0, supp: 0, spread: 0, kick: 0, auto: false, scope: [3, 20] },
   truck: { name: 'Supply truck', dmg: { bullet: 0, explosion: 0, piercing: 0 }, range: 0, acc: 0, rof: 1, mag: 0, reload: 0, supp: 0, spread: 0, kick: 0, auto: false }, // unarmed
   revolver: { // an officer's own: hits hard up close and hardly at all further off. `range` and `acc` count only while no player is moving him
-    name: 'Revolver', dmg: { bullet: 60, explosion: 0, piercing: 0 }, range: 18, acc: 0.6, accFar: 0.5, fallFrom: 10, fallTo: 30, fallMin: 0.25, radius: 2.5, edge: 0.2,
-    rof: 1.4, mag: 6, reload: 2.6, supp: 0.08, suppFar: 0.4, gone: 45, spread: 0.016, adsSpread: 0.3, kick: 0.045, auto: false,
+    name: 'Revolver', dmg: { bullet: 80, explosion: 0, piercing: 0 }, range: 18, acc: 0.6, accFar: 0.5, fallFrom: 10, fallTo: 30, fallMin: 0.25, radius: 2.5, edge: 0.2,
+    rof: 4, mag: 6, reload: 2, supp: 0.08, suppFar: 0.4, gone: 45, spread: 0.016, adsSpread: 0.3, kick: 0.045, auto: false,
   },
   srifle: { // the other men of a crew carry this one or the next, turn and turn about: about half as good as the riflemen's
     name: 'Support rifle', dmg: { bullet: 20, explosion: 0, piercing: 0 }, range: 22, acc: 0.4, accFar: 0.55, fallFrom: 12, fallTo: 35, fallMin: 0.3, radius: 2.5, edge: 0.2,

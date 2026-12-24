@@ -52,7 +52,7 @@ test('men who follow a player feel the hill too', () => {
 test('roads are quick, tall grass and sand are slow, and more so for vehicles', () => {
   for (const [name, z] of Object.entries(FLOORS)) {
     const men = name === 'open' ? 1 : GROUND.men[name as 'road'], car = name === 'open' ? 1 : GROUND.vehicle[name as 'road'];
-    for (const type of ['rifle', 'hmg', 'jeep', 'tank'] as const) { const m = march(FLAT, type, -50, z, 4); near(m.men / TYPES[type].speed, TYPES[type].vehicle ? car : men, 0.05, `${type} on ${name}`); near(m.men, m.middle, 0.1, `${type} on ${name}: the men keep up`); }
+    for (const type of ['rifle', 'hmg', 'jeep', 'tank'] as const) { const m = march(FLAT, type, -50, z, type === 'tank' ? 8 : 4); /* a slow tank: longer, so that how it sets off counts for less */ near(m.men / TYPES[type].speed, TYPES[type].vehicle ? car : men, 0.05, `${type} on ${name}`); near(m.men, m.middle, 0.1, `${type} on ${name}: the men keep up`); }
     near(march(FLAT, 'rifle', -50, z, 4, 'retreat').men / TYPES.rifle.speed / SQUAD.retreat, men, 0.05, `retreating on ${name}`);
     near(stroll(FLAT, -40, z) / PLAYER.speed, men, 0.01, `a player on ${name}`); near(stroll(FLAT, -40, z, 'jeepmg', 2, 4) / TYPES.jeep.drive!.max, car, 0.02, `driving a jeep on ${name}`); near(stroll(FLAT, -40, z, 'cannon', 2, 4) / TYPES.tank.drive!.max, car, 0.02, `driving a tank on ${name}`);
   }

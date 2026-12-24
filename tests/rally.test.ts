@@ -20,7 +20,7 @@ const man = (id: number, team: Team, role: NewPlayer['role']): NewPlayer => ({ i
 const quiet = (world = small, players = [CMD, OFF, FOE, SPEC], sandbox = false) => { const g = new Game(world, { seed: 7, difficulty: 'normal', tickets: 300, sandbox }, players); g.freezeAI = true; for (const q of g.squads) if (!q.fixed) for (const m of q.men) g.kill(m); g.step(DT); g.events = []; return g; };
 const run = (g: Game, s: number) => { for (let i = 0; i < Math.round(s * 30); i++) { g.step(DT); g.events = []; } };
 /** builds a squad at once, the way the queue does */
-const build = (g: Game, type: SquadType, t: Team = 0): Squad => { const tm = g.teams[t], old = new Set(g.squads); tm.mp = 1000; assert.equal(g.queueBuild(t, type), null); tm.prodT = 1e6; g.step(DT); return g.squads.find(q => !old.has(q))!; };
+const build = (g: Game, type: SquadType, t: Team = 0): Squad => { const tm = g.teams[t], old = new Set(g.squads); tm.mp = TYPES[type].cost; assert.equal(g.queueBuild(t, type), null); tm.prodT = 1e6; g.step(DT); return g.squads.find(q => !old.has(q))!; };
 const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z), end = (q: Squad) => q.path.at(-1) ?? { x: q.cx, z: q.cz };
 const shown = (g: Game, id: number) => viewFor(g, g.players.get(id)!, true).head.slow!.cmd?.rally;
 

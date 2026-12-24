@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1512 630" width="1512" height="630" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="12" fill="#191919">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1512 910" width="1512" height="910" font-family="Liberation Sans, Arial, Helvetica, sans-serif" font-size="12" fill="#191919">
 <title>How far every unit shoots and sees, from above and to one scale</title>
-<rect width="1512" height="630" fill="#fff"/>
+<rect width="1512" height="910" fill="#fff"/>
 <text x="56" y="32" font-size="20" font-weight="bold">How far every unit shoots and sees</text>
 <text x="56" y="52" fill="#666">Seen from above, all to one scale, every unit facing up the page. Each unit has its own strip, which cuts its circles off at the sides.</text>
 <line x1="56" x2="92" y1="80" y2="80" fill="none" stroke="#257de0" stroke-width="2.5"/>
@@ -13,170 +13,176 @@
 <text x="774" y="84" >escorts’ guns, officer’s throw</text>
 <line x1="976" x2="1012" y1="80" y2="80" fill="none" stroke="#191919" stroke-width="1.5" stroke-dasharray="1 3" stroke-linecap="round"/>
 <text x="1020" y="84" >too close to hit</text>
-<line x1="56" x2="1496" y1="488" y2="488" stroke="#e7e7e7"/>
-<text x="48" y="492" text-anchor="end" fill="#666">0</text>
-<line x1="56" x2="1496" y1="388" y2="388" stroke="#e7e7e7"/>
-<text x="48" y="392" text-anchor="end" fill="#666">25 m</text>
-<line x1="56" x2="1496" y1="288" y2="288" stroke="#e7e7e7"/>
-<text x="48" y="292" text-anchor="end" fill="#666">50 m</text>
-<line x1="56" x2="1496" y1="188" y2="188" stroke="#e7e7e7"/>
-<text x="48" y="192" text-anchor="end" fill="#666">75 m</text>
-<clipPath id="c0"><rect x="59" y="120" width="154" height="448"/></clipPath>
+<line x1="56" x2="1496" y1="768" y2="768" stroke="#e7e7e7"/>
+<text x="48" y="772" text-anchor="end" fill="#666">0</text>
+<line x1="56" x2="1496" y1="668" y2="668" stroke="#e7e7e7"/>
+<text x="48" y="672" text-anchor="end" fill="#666">25 m</text>
+<line x1="56" x2="1496" y1="568" y2="568" stroke="#e7e7e7"/>
+<text x="48" y="572" text-anchor="end" fill="#666">50 m</text>
+<line x1="56" x2="1496" y1="468" y2="468" stroke="#e7e7e7"/>
+<text x="48" y="472" text-anchor="end" fill="#666">75 m</text>
+<line x1="56" x2="1496" y1="368" y2="368" stroke="#e7e7e7"/>
+<text x="48" y="372" text-anchor="end" fill="#666">100 m</text>
+<line x1="56" x2="1496" y1="268" y2="268" stroke="#e7e7e7"/>
+<text x="48" y="272" text-anchor="end" fill="#666">125 m</text>
+<line x1="56" x2="1496" y1="168" y2="168" stroke="#e7e7e7"/>
+<text x="48" y="172" text-anchor="end" fill="#666">150 m</text>
+<clipPath id="c0"><rect x="59" y="120" width="154" height="728"/></clipPath>
 <g clip-path="url(#c0)" fill="none">
-<circle cx="136" cy="488" r="72" fill="#257de0" fill-opacity="0.07"/>
-<circle cx="136" cy="488" r="72" stroke="#257de0" stroke-width="2.5"/>
-<circle cx="136" cy="488" r="144" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
-<circle cx="136" cy="488" r="114.3" stroke="#257de0" stroke-width="1.2"/>
-<circle cx="136" cy="488" r="40" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
-<circle cx="136" cy="488" r="120" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
+<circle cx="136" cy="768" r="72" fill="#257de0" fill-opacity="0.07"/>
+<circle cx="136" cy="768" r="72" stroke="#257de0" stroke-width="2.5"/>
+<circle cx="136" cy="768" r="144" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
+<circle cx="136" cy="768" r="114.3" stroke="#257de0" stroke-width="1.2"/>
+<circle cx="136" cy="768" r="40" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
+<circle cx="136" cy="768" r="120" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
 </g>
-<circle cx="136" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/>
-<text x="136" y="337.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 36 m</text>
-<text x="136" y="361.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">25% damage from 30 m</text>
-<text x="136" y="396" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">throws 28.6 m</text>
-<text x="136" y="460.8" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 18 m</text>
-<text x="136" y="441.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">less damage from 10 m</text>
-<text x="136" y="588" text-anchor="middle" font-size="14" font-weight="bold">Officer</text>
-<text x="136" y="606" text-anchor="middle" fill="#666">Revolver</text>
-<clipPath id="c1"><rect x="219" y="120" width="154" height="448"/></clipPath>
+<circle cx="136" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/>
+<text x="136" y="617.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 36 m</text>
+<text x="136" y="641.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">25% damage from 30 m</text>
+<text x="136" y="676" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">throws 28.6 m</text>
+<text x="136" y="740.8" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 18 m</text>
+<text x="136" y="721.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">less damage from 10 m</text>
+<text x="136" y="868" text-anchor="middle" font-size="14" font-weight="bold">Officer</text>
+<text x="136" y="886" text-anchor="middle" fill="#666">Revolver</text>
+<clipPath id="c1"><rect x="219" y="120" width="154" height="728"/></clipPath>
 <g clip-path="url(#c1)" fill="none">
-<circle cx="296" cy="488" r="112" fill="#257de0" fill-opacity="0.07"/>
-<circle cx="296" cy="488" r="112" stroke="#257de0" stroke-width="2.5"/>
-<circle cx="296" cy="488" r="144" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
-<circle cx="296" cy="488" r="60" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
-<circle cx="296" cy="488" r="180" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
+<circle cx="296" cy="768" r="140" fill="#257de0" fill-opacity="0.07"/>
+<circle cx="296" cy="768" r="140" stroke="#257de0" stroke-width="2.5"/>
+<circle cx="296" cy="768" r="144" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
+<circle cx="296" cy="768" r="80" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
+<circle cx="296" cy="768" r="180" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
 </g>
-<circle cx="277.6" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="286.8" cy="494.4" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="296" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="305.2" cy="494.4" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="314.4" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/>
-<text x="296" y="301.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">30% damage from 45 m</text>
-<text x="296" y="337.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 36 m</text>
-<text x="296" y="369.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 28 m</text>
-<text x="296" y="421.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">less damage from 15 m</text>
-<line x1="216" x2="216" y1="120" y2="608" stroke="#c2c2c2"/>
-<text x="296" y="588" text-anchor="middle" font-size="14" font-weight="bold">Riflemen</text>
-<text x="296" y="606" text-anchor="middle" fill="#666">5 rifles</text>
-<clipPath id="c2"><rect x="379" y="120" width="154" height="448"/></clipPath>
+<circle cx="277.6" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="286.8" cy="774.4" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="296" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="305.2" cy="774.4" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="314.4" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/>
+<text x="296" y="581.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">30% damage from 45 m</text>
+<text x="296" y="617.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 36 m</text>
+<text x="296" y="651" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 35 m</text>
+<text x="296" y="681.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">less damage from 20 m</text>
+<line x1="216" x2="216" y1="120" y2="888" stroke="#c2c2c2"/>
+<text x="296" y="868" text-anchor="middle" font-size="14" font-weight="bold">Riflemen</text>
+<text x="296" y="886" text-anchor="middle" fill="#666">5 rifles</text>
+<clipPath id="c2"><rect x="379" y="120" width="154" height="728"/></clipPath>
 <g clip-path="url(#c2)" fill="none">
-<circle cx="456" cy="488" r="144" fill="#257de0" fill-opacity="0.07"/>
-<circle cx="456" cy="488" r="144" stroke="#257de0" stroke-width="2.5"/>
-<circle cx="456" cy="488" r="144" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
-<circle cx="456" cy="488" r="88" stroke="#257de0" stroke-width="1.2"/>
-<circle cx="456" cy="488" r="52" stroke="#257de0" stroke-width="1.2"/>
-<circle cx="456" cy="488" r="120" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
-<circle cx="456" cy="488" r="240" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
+<circle cx="456" cy="768" r="144" fill="#257de0" fill-opacity="0.07"/>
+<circle cx="456" cy="768" r="144" stroke="#257de0" stroke-width="2.5"/>
+<circle cx="456" cy="768" r="144" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
+<circle cx="456" cy="768" r="88" stroke="#257de0" stroke-width="1.2"/>
+<circle cx="456" cy="768" r="52" stroke="#257de0" stroke-width="1.2"/>
+<circle cx="456" cy="768" r="120" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
+<circle cx="456" cy="768" r="240" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
 </g>
-<circle cx="446.8" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="456" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="465.2" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/>
-<text x="456" y="241.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">30% damage from 60 m</text>
-<text x="456" y="337.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 36 m</text>
-<text x="456" y="361.4" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 36 m</text>
-<text x="456" y="413.1" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">less damage from 30 m</text>
-<text x="456" y="393.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support rifle 22 m</text>
-<text x="456" y="429.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support SMG 13 m</text>
-<line x1="376" x2="376" y1="120" y2="608" stroke="#c2c2c2"/>
-<text x="456" y="588" text-anchor="middle" font-size="14" font-weight="bold">HMG Team</text>
-<text x="456" y="606" text-anchor="middle" fill="#666">1 heavy MG, 2 escorts</text>
-<clipPath id="c3"><rect x="539" y="120" width="154" height="448"/></clipPath>
+<circle cx="446.8" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="456" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="465.2" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/>
+<text x="456" y="521.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">30% damage from 60 m</text>
+<text x="456" y="617.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 36 m</text>
+<text x="456" y="641.4" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 36 m</text>
+<text x="456" y="693.1" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">less damage from 30 m</text>
+<text x="456" y="673.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support rifle 22 m</text>
+<text x="456" y="709.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support SMG 13 m</text>
+<line x1="376" x2="376" y1="120" y2="888" stroke="#c2c2c2"/>
+<text x="456" y="868" text-anchor="middle" font-size="14" font-weight="bold">HMG Team</text>
+<text x="456" y="886" text-anchor="middle" fill="#666">1 heavy MG, 2 escorts</text>
+<clipPath id="c3"><rect x="539" y="120" width="154" height="728"/></clipPath>
 <g clip-path="url(#c3)" fill="none">
-<circle cx="616" cy="488" r="240" fill="#257de0" fill-opacity="0.07"/>
-<circle cx="616" cy="488" r="56" fill="#fff"/>
-<circle cx="616" cy="488" r="240" stroke="#257de0" stroke-width="2.5"/>
-<circle cx="616" cy="488" r="144" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
-<circle cx="616" cy="488" r="56" stroke="#191919" stroke-width="1.5" stroke-dasharray="1 3" stroke-linecap="round"/>
-<circle cx="616" cy="488" r="88" stroke="#257de0" stroke-width="1.2"/>
-<circle cx="616" cy="488" r="52" stroke="#257de0" stroke-width="1.2"/>
+<circle cx="616" cy="768" r="240" fill="#257de0" fill-opacity="0.07"/>
+<circle cx="616" cy="768" r="56" fill="#fff"/>
+<circle cx="616" cy="768" r="240" stroke="#257de0" stroke-width="2.5"/>
+<circle cx="616" cy="768" r="144" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
+<circle cx="616" cy="768" r="56" stroke="#191919" stroke-width="1.5" stroke-dasharray="1 3" stroke-linecap="round"/>
+<circle cx="616" cy="768" r="88" stroke="#257de0" stroke-width="1.2"/>
+<circle cx="616" cy="768" r="52" stroke="#257de0" stroke-width="1.2"/>
 </g>
-<circle cx="606.8" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="616" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="625.2" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/>
-<text x="616" y="241.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 60 m</text>
-<text x="616" y="337.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 36 m</text>
-<text x="616" y="393.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support rifle 22 m</text>
-<text x="616" y="425.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">not within 14 m</text>
-<text x="616" y="379.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support SMG 13 m</text>
-<line x1="536" x2="536" y1="120" y2="608" stroke="#c2c2c2"/>
-<text x="616" y="588" text-anchor="middle" font-size="14" font-weight="bold">Mortar Team</text>
-<text x="616" y="606" text-anchor="middle" fill="#666">1 mortar, 2 escorts</text>
-<clipPath id="c4"><rect x="699" y="120" width="154" height="448"/></clipPath>
+<circle cx="606.8" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="616" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="625.2" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/>
+<text x="616" y="521.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 60 m</text>
+<text x="616" y="617.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 36 m</text>
+<text x="616" y="673.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support rifle 22 m</text>
+<text x="616" y="705.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">not within 14 m</text>
+<text x="616" y="659.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support SMG 13 m</text>
+<line x1="536" x2="536" y1="120" y2="888" stroke="#c2c2c2"/>
+<text x="616" y="868" text-anchor="middle" font-size="14" font-weight="bold">Mortar Team</text>
+<text x="616" y="886" text-anchor="middle" fill="#666">1 mortar, 2 escorts</text>
+<clipPath id="c4"><rect x="699" y="120" width="154" height="728"/></clipPath>
 <g clip-path="url(#c4)" fill="none">
-<circle cx="776" cy="488" r="104" fill="#257de0" fill-opacity="0.07"/>
-<circle cx="776" cy="488" r="104" stroke="#257de0" stroke-width="2.5"/>
-<circle cx="776" cy="488" r="144" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
-<circle cx="776" cy="488" r="56" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
-<circle cx="776" cy="488" r="168" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
+<circle cx="776" cy="768" r="104" fill="#257de0" fill-opacity="0.07"/>
+<circle cx="776" cy="768" r="104" stroke="#257de0" stroke-width="2.5"/>
+<circle cx="776" cy="768" r="144" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
+<circle cx="776" cy="768" r="56" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
+<circle cx="776" cy="768" r="168" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
 </g>
-<rect x="772" y="480" width="8" height="16" rx="2" fill="#191919"/><rect x="775.2" y="476" width="1.6" height="8" rx="2" fill="#191919"/>
-<text x="776" y="313.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">30% damage from 42 m</text>
-<text x="776" y="337.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 36 m</text>
-<text x="776" y="377.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 26 m</text>
-<text x="776" y="425.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">less damage from 14 m</text>
-<line x1="696" x2="696" y1="120" y2="608" stroke="#c2c2c2"/>
-<text x="776" y="588" text-anchor="middle" font-size="14" font-weight="bold">Jeep</text>
-<text x="776" y="606" text-anchor="middle" fill="#666">Mounted MG</text>
-<clipPath id="c5"><rect x="859" y="120" width="154" height="448"/></clipPath>
+<rect x="772" y="760" width="8" height="16" rx="2" fill="#191919"/><rect x="775.2" y="756" width="1.6" height="8" rx="2" fill="#191919"/>
+<text x="776" y="593.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">30% damage from 42 m</text>
+<text x="776" y="617.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 36 m</text>
+<text x="776" y="657.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 26 m</text>
+<text x="776" y="705.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">less damage from 14 m</text>
+<line x1="696" x2="696" y1="120" y2="888" stroke="#c2c2c2"/>
+<text x="776" y="868" text-anchor="middle" font-size="14" font-weight="bold">Jeep</text>
+<text x="776" y="886" text-anchor="middle" fill="#666">Mounted MG</text>
+<clipPath id="c5"><rect x="859" y="120" width="154" height="728"/></clipPath>
 <g clip-path="url(#c5)" fill="none">
-<circle cx="936" cy="488" r="220" fill="#257de0" fill-opacity="0.07"/>
-<circle cx="936" cy="488" r="220" stroke="#257de0" stroke-width="2.5"/>
-<circle cx="936" cy="488" r="220" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
-<circle cx="936" cy="488" r="88" stroke="#257de0" stroke-width="1.2"/>
-<circle cx="936" cy="488" r="52" stroke="#257de0" stroke-width="1.2"/>
-<circle cx="936" cy="488" r="180" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
-<circle cx="936" cy="488" r="320" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
+<circle cx="936" cy="768" r="240" fill="#257de0" fill-opacity="0.07"/>
+<circle cx="936" cy="768" r="240" stroke="#257de0" stroke-width="2.5"/>
+<circle cx="936" cy="768" r="220" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
+<circle cx="936" cy="768" r="88" stroke="#257de0" stroke-width="1.2"/>
+<circle cx="936" cy="768" r="52" stroke="#257de0" stroke-width="1.2"/>
+<circle cx="936" cy="768" r="400" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
+<circle cx="936" cy="768" r="600" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
 </g>
-<circle cx="931.4" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="940.6" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/>
-<text x="936" y="161.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">50% damage from 80 m</text>
-<text x="936" y="261.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 55 m</text>
-<text x="936" y="284.4" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 55 m</text>
-<text x="936" y="301.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">less damage from 45 m</text>
-<text x="936" y="393.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support rifle 22 m</text>
-<text x="936" y="429.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support SMG 13 m</text>
-<line x1="856" x2="856" y1="120" y2="608" stroke="#c2c2c2"/>
-<text x="936" y="588" text-anchor="middle" font-size="14" font-weight="bold">Sniper Team</text>
-<text x="936" y="606" text-anchor="middle" fill="#666">1 sniper rifle, 1 escort</text>
-<clipPath id="c6"><rect x="1019" y="120" width="154" height="448"/></clipPath>
+<circle cx="931.4" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="940.6" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/>
+<text x="936" y="161.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">50% damage from 150 m</text>
+<text x="936" y="361.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">less damage from 100 m</text>
+<text x="936" y="521.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 60 m</text>
+<text x="936" y="541.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 55 m</text>
+<text x="936" y="673.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support rifle 22 m</text>
+<text x="936" y="709.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support SMG 13 m</text>
+<line x1="856" x2="856" y1="120" y2="888" stroke="#c2c2c2"/>
+<text x="936" y="868" text-anchor="middle" font-size="14" font-weight="bold">Sniper Team</text>
+<text x="936" y="886" text-anchor="middle" fill="#666">1 sniper rifle, 1 escort</text>
+<clipPath id="c6"><rect x="1019" y="120" width="154" height="728"/></clipPath>
 <g clip-path="url(#c6)" fill="none">
-<circle cx="1096" cy="488" r="200" fill="#257de0" fill-opacity="0.07"/>
-<circle cx="1096" cy="488" r="200" stroke="#257de0" stroke-width="2.5"/>
-<circle cx="1096" cy="488" r="144" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
-<circle cx="1096" cy="488" r="88" stroke="#257de0" stroke-width="1.2"/>
-<circle cx="1096" cy="488" r="52" stroke="#257de0" stroke-width="1.2"/>
+<circle cx="1096" cy="768" r="200" fill="#257de0" fill-opacity="0.07"/>
+<circle cx="1096" cy="768" r="200" stroke="#257de0" stroke-width="2.5"/>
+<circle cx="1096" cy="768" r="144" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
+<circle cx="1096" cy="768" r="88" stroke="#257de0" stroke-width="1.2"/>
+<circle cx="1096" cy="768" r="52" stroke="#257de0" stroke-width="1.2"/>
 </g>
-<circle cx="1086.8" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="1096" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="1105.2" cy="488" r="3" fill="#191919" stroke="#fff" stroke-width="1"/>
-<text x="1096" y="281.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 50 m</text>
-<text x="1096" y="337.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 36 m</text>
-<text x="1096" y="393.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support rifle 22 m</text>
-<text x="1096" y="429.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support SMG 13 m</text>
-<line x1="1016" x2="1016" y1="120" y2="608" stroke="#c2c2c2"/>
-<text x="1096" y="588" text-anchor="middle" font-size="14" font-weight="bold">Bazooka Team</text>
-<text x="1096" y="606" text-anchor="middle" fill="#666">1 bazooka, 2 escorts</text>
-<clipPath id="c7"><rect x="1179" y="120" width="154" height="448"/></clipPath>
+<circle cx="1086.8" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="1096" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="1105.2" cy="768" r="3" fill="#191919" stroke="#fff" stroke-width="1"/>
+<text x="1096" y="561.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 50 m</text>
+<text x="1096" y="617.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 36 m</text>
+<text x="1096" y="673.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support rifle 22 m</text>
+<text x="1096" y="709.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support SMG 13 m</text>
+<line x1="1016" x2="1016" y1="120" y2="888" stroke="#c2c2c2"/>
+<text x="1096" y="868" text-anchor="middle" font-size="14" font-weight="bold">Bazooka Team</text>
+<text x="1096" y="886" text-anchor="middle" fill="#666">1 bazooka, 2 escorts</text>
+<clipPath id="c7"><rect x="1179" y="120" width="154" height="728"/></clipPath>
 <g clip-path="url(#c7)" fill="none">
-<circle cx="1256" cy="488" r="100" fill="#257de0" fill-opacity="0.07"/>
-<circle cx="1256" cy="488" r="100" stroke="#257de0" stroke-width="2.5"/>
-<circle cx="1256" cy="488" r="144" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
+<circle cx="1256" cy="768" r="100" fill="#257de0" fill-opacity="0.07"/>
+<circle cx="1256" cy="768" r="100" stroke="#257de0" stroke-width="2.5"/>
+<circle cx="1256" cy="768" r="144" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
 </g>
-<rect x="1249.6" y="476" width="12.8" height="24" rx="2" fill="#191919"/><rect x="1255" y="464" width="2" height="20" rx="2" fill="#191919"/>
-<text x="1256" y="337.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 36 m</text>
-<text x="1256" y="381.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 25 m</text>
-<line x1="1176" x2="1176" y1="120" y2="608" stroke="#c2c2c2"/>
-<text x="1256" y="588" text-anchor="middle" font-size="14" font-weight="bold">Tank</text>
-<text x="1256" y="606" text-anchor="middle" fill="#666">Tank gun</text>
-<clipPath id="c8"><rect x="1339" y="120" width="154" height="448"/></clipPath>
+<rect x="1249.6" y="756" width="12.8" height="24" rx="2" fill="#191919"/><rect x="1255" y="744" width="2" height="20" rx="2" fill="#191919"/>
+<text x="1256" y="617.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 36 m</text>
+<text x="1256" y="661.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 25 m</text>
+<line x1="1176" x2="1176" y1="120" y2="888" stroke="#c2c2c2"/>
+<text x="1256" y="868" text-anchor="middle" font-size="14" font-weight="bold">Tank</text>
+<text x="1256" y="886" text-anchor="middle" fill="#666">Tank gun</text>
+<clipPath id="c8"><rect x="1339" y="120" width="154" height="728"/></clipPath>
 <g clip-path="url(#c8)" fill="none">
-<circle cx="1416" cy="488" r="220" fill="#257de0" fill-opacity="0.07"/>
-<circle cx="1416" cy="488" r="220" stroke="#257de0" stroke-width="2.5"/>
-<circle cx="1416" cy="488" r="220" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
-<circle cx="1416" cy="488" r="88" stroke="#257de0" stroke-width="1.2"/>
-<circle cx="1416" cy="488" r="52" stroke="#257de0" stroke-width="1.2"/>
-<circle cx="1416" cy="488" r="180" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
-<circle cx="1416" cy="488" r="320" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
+<circle cx="1416" cy="768" r="240" fill="#257de0" fill-opacity="0.07"/>
+<circle cx="1416" cy="768" r="240" stroke="#257de0" stroke-width="2.5"/>
+<circle cx="1416" cy="768" r="220" stroke="#f47230" stroke-width="2.5" stroke-dasharray="9 5"/>
+<circle cx="1416" cy="768" r="88" stroke="#257de0" stroke-width="1.2"/>
+<circle cx="1416" cy="768" r="52" stroke="#257de0" stroke-width="1.2"/>
+<circle cx="1416" cy="768" r="400" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
+<circle cx="1416" cy="768" r="600" stroke="#00b894" stroke-width="2.5" stroke-dasharray="2 4"/>
 </g>
-<rect x="1407.2" y="479.2" width="17.6" height="17.6" fill="#fff" stroke="#191919" stroke-width="1.5"/><circle cx="1411.6" cy="483.6" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="1420.4" cy="483.6" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="1411.6" cy="492.4" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="1420.4" cy="492.4" r="3" fill="#191919" stroke="#fff" stroke-width="1"/>
-<text x="1416" y="161.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">50% damage from 80 m</text>
-<text x="1416" y="261.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 55 m</text>
-<text x="1416" y="284.4" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 55 m</text>
-<text x="1416" y="301.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">less damage from 45 m</text>
-<text x="1416" y="393.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support rifle 22 m</text>
-<text x="1416" y="429.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support SMG 13 m</text>
-<line x1="1336" x2="1336" y1="120" y2="608" stroke="#c2c2c2"/>
-<text x="1416" y="588" text-anchor="middle" font-size="14" font-weight="bold">Lookout tower</text>
-<text x="1416" y="606" text-anchor="middle" fill="#666">2 sniper teams, 6 m up</text>
+<rect x="1407.2" y="759.2" width="17.6" height="17.6" fill="#fff" stroke="#191919" stroke-width="1.5"/><circle cx="1411.6" cy="763.6" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="1420.4" cy="763.6" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="1411.6" cy="772.4" r="3" fill="#191919" stroke="#fff" stroke-width="1"/><circle cx="1420.4" cy="772.4" r="3" fill="#191919" stroke="#fff" stroke-width="1"/>
+<text x="1416" y="161.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">50% damage from 150 m</text>
+<text x="1416" y="361.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">less damage from 100 m</text>
+<text x="1416" y="521.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">opens fire 60 m</text>
+<text x="1416" y="541.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">sees 55 m</text>
+<text x="1416" y="673.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support rifle 22 m</text>
+<text x="1416" y="709.5" text-anchor="middle" stroke="#fff" stroke-width="4" stroke-linejoin="round" paint-order="stroke">support SMG 13 m</text>
+<line x1="1336" x2="1336" y1="120" y2="888" stroke="#c2c2c2"/>
+<text x="1416" y="868" text-anchor="middle" font-size="14" font-weight="bold">Lookout tower</text>
+<text x="1416" y="886" text-anchor="middle" fill="#666">2 sniper teams, 6 m up</text>
 <path d="M1396 44v8h100v-8" fill="none" stroke="#191919" stroke-width="1.5"/>
 <text x="1446" y="40" text-anchor="middle">25 m</text>
 </svg>

@@ -18,7 +18,7 @@ export const COVER = { blast: 0.75, houseBlast: 0.6, vehicle: 4 };
  *  It is over once the meter has sunk to `hold` times that height, so that nobody jumps up and down between two rounds.
  *  Suppressed men throw themselves to the ground. That protects them as lying down protects anybody, and no further. `aim`: how often their own shots still hit, so that a machine gun
  *  holds off a squad it no longer kills. `move`, `walk`: pace of a squad, and of a player. Bazooka and mortar crews reload at `reload` times the speed and scatter `wild` times as wide */
-export const PINNED = { fade: 0.3, hold: 0.85, aim: 0.17, move: 0.3, walk: 0.5, reload: 0.5, wild: 2.5 };
+export const PINNED = { fade: 0.15, hold: 0.85, aim: 0.17, move: 0.3, walk: 0.5, reload: 0.5, wild: 2.5 };
 /** Pinned squads cannot advance (retreat still works) and the computer's men stop shooting; a player is thrown to the ground and only crawls, at `crawl` times his pace unless crawling is slower anyway, and can still shoot. Vehicles are never pinned.
  *  `most`: where the meter ends, the same for all weapons, low enough to get over soon. Each HMG round shakes every enemy squad within `near` metres of where it lands */
 export const STUCK = { most: 4.5, crawl: 0.35, near: 8 };
