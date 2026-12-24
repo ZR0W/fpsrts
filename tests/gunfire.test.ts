@@ -34,8 +34,8 @@ test('several rifle squads suppress, and ten are worth about an HMG at the same 
   assert.equal(under(...several('rifle', 2, 20)).supp, 0); const six = under(...several('rifle', 6, 20)); assert.ok(six.supp > 0.8, show(six));
   for (const d of [12, 20, 27]) { const r = under(...several('rifle', 10, d)), h = under(['hmg', d]); assert.ok(r.mean / h.mean > 0.75 && r.mean / h.mean < 1.3, `${d} m: ${r.mean} against ${h.mean}`); } assert.ok(under(...several('rifle', 10, 12)).pin > 0.4, 'rifles alone can pin');
 });
-test('one HMG far off suppresses but hardly pins; close up it pins', () => {
-  const far = under(['hmg', 34]), near = under(['hmg', 12]); assert.ok(far.supp > 0.6 && far.pin < 0.1, show(far)); assert.ok(near.pin > 0.5, show(near));
+test('one HMG far off suppresses and pins now and then; close up it pins most of the time', () => {
+  const far = under(['hmg', 34]), near = under(['hmg', 12]); assert.ok(far.supp > 0.6 && far.pin < 0.5, show(far)); assert.ok(near.pin > 0.5 && near.pin > far.pin + 0.2, show(near));
 });
 test('fire adds up: a second HMG, a mortar or riflemen help an HMG pin', () => {
   const one = under(['hmg', 34]); for (const [name, more] of [['HMG', [['hmg', 34, 0.3]]], ['mortar', [['mortar', 42, 0.3]]], ['rifles', several('rifle', 4, 24)]] as [string, Gun[]][]) { const both = under(['hmg', 34], ...more); assert.ok(both.pin > one.pin + 0.15, `with ${name}: ${show(both)}`); }

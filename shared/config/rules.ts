@@ -18,7 +18,7 @@ export const COVER = { blast: 0.75, houseBlast: 0.6, vehicle: 4 };
  *  It is over once the meter has sunk to `hold` times that height, so that nobody jumps up and down between two rounds.
  *  Suppressed men throw themselves to the ground. That protects them as lying down protects anybody, and no further. `aim`: how often their own shots still hit, so that a machine gun
  *  holds off a squad it no longer kills. `move`, `walk`: pace of a squad, and of a player. Bazooka and mortar crews reload at `reload` times the speed and scatter `wild` times as wide */
-export const PINNED = { fade: 0.4, hold: 0.85, aim: 0.17, move: 0.8, walk: 0.7, reload: 0.5, wild: 2.5 };
+export const PINNED = { fade: 0.3, hold: 0.85, aim: 0.17, move: 0.3, walk: 0.5, reload: 0.5, wild: 2.5 };
 /** Pinned squads cannot advance (retreat still works) and the computer's men stop shooting; a player is thrown to the ground and only crawls, at `crawl` times his pace unless crawling is slower anyway, and can still shoot. Vehicles are never pinned.
  *  `most`: where the meter ends, the same for all weapons, low enough to get over soon. Each HMG round shakes every enemy squad within `near` metres of where it lands */
 export const STUCK = { most: 4.5, crawl: 0.35, near: 8 };
@@ -31,7 +31,7 @@ export const MORTAR = { first: 12, best: 2, shells: 5, keep: 16, stay: 12, quiet
 export const HMG = { arc: 0.42, wait: 1, pack: 1.4, calm: 5 };
 /** What a player who leads a squad on foot changes, besides his own aim. Riflemen: his men fire on while pinned, and when suppressed hit `aim` times as often as usual instead of PINNED.aim.
  *  HMG: he sets up or packs in within `setup` seconds instead of 1.4, and covers `arc` radians to either side instead of HMG.arc. Sniper: the computer hits him `hidden` times as often instead of PLAYER.hit.
- *  Bazooka: he reloads `load` times as fast, which makes 3.9 s of 5.5.
+ *  Bazooka: he reloads `load` times as fast, which makes 2.8 s of 4.
  *  Every squad on foot, himself and other officers in it included, is better while he leads: the computer's bullets hit it `hit` times as often, it receives `taken` times the damage of every
  *  kind from everybody, and goes `pace` times as fast. Those three are a buff on the squad's own numbers: sim/buffs.ts. Jeeps and tanks gain nothing. The other rules are in shared/lead.ts and sim/lead.ts */
 export const LEAD = { aim: 0.4, setup: 0.8, arc: 0.56, hidden: 0.45, load: 1.41, hit: 0.75, taken: 1, pace: 1.15 };

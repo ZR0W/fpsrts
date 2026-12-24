@@ -7,6 +7,7 @@ import { Command } from '../client/command.ts';
 import { Room } from '../server/room.ts';
 import { WEAP, type SquadType } from '../shared/defs.ts';
 import { decodeSnapshot, parseClient, PROTOCOL, type Ent, type ServerMsg, type Snapshot } from '../shared/protocol.ts';
+import { applyTuning } from '../shared/tuning.ts';
 import { World } from '../shared/world.ts';
 import { Game, type NewPlayer, type Player, type Soldier, type Squad } from '../sim/game.ts';
 import { viewFor } from '../sim/view.ts';
@@ -93,7 +94,8 @@ test('a queued target that is out of sight shows only where he was last seen', (
   const { g, p, o } = field(10), q = g.spawnSquad(0, 'rifle', -80, 0), s = scout(g, 14, 10); g.order(q, 'move', -40, 0); g.order(q, 'attack', 0, 0, o, true); run(g, 0.5); for (const m of s.men) g.kill(m); put(p, 90, 60); g.computeVis(); run(g, 1); assert.deepEqual(card(g, q).q, [10, 0]);
 });
 
-test('every kind of squad shoots at him', () => {
+test('every kind of squad shoots at him', t => {
+  t.after(() => applyTuning({})); applyTuning({ 'weapons.bazooka.miss': 0 }); // who is shot at, not how well: a rocket's scatter can miss one man for a minute
   for (const type of ['rifle', 'hmg', 'sniper', 'bazooka', 'mortar', 'jeep', 'tank'] as SquadType[]) {
     const { g, o } = field(0, 0, true); o.maxhp = o.hp = 1e5; const q = g.spawnSquad(0, type, -30, 0); if (type === 'mortar') scout(g, -14, 0); g.computeVis(); g.order(q, 'attack', 0, 0, o); run(g, 25); assert.ok(o.hp < 1e5, type); assert.equal(q.order.man, o, type);
   }
