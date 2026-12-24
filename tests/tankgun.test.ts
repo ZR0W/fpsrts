@@ -38,10 +38,10 @@ test('turning on the spot spoils a player’s aim, and standing still brings it 
 });
 test('the computer’s shells miss now and then standing at 35 m, and mostly on the move', () => {
   const near = shoot('computer', 'tank', 20, false, 'tank'), far = shoot('computer', 'tank', 35, false, 'tank'), go = shoot('computer', 'tank', 35, true, 'tank'); assert.ok(near.direct > 0.85, `20 m ${near.direct}`); assert.ok(far.direct > 0.5 && far.direct < 0.9, `35 m ${far.direct}`); assert.ok(go.direct < far.direct * 0.6, `moving ${go.direct}`);
-  const men = shoot('computer', 'tank', 35, false, 'squad'), run = shoot('computer', 'tank', 35, true, 'squad'); assert.ok(men.dead > 1, `a blast still tells: ${men.dead}`); assert.ok(run.dead < men.dead * 0.75, `${run.dead} of ${men.dead}`);
+  const men = shoot('computer', 'tank', 35, false, 'squad'), run = shoot('computer', 'tank', 35, true, 'squad'); assert.ok(men.dead > 0.6, `a blast still tells: ${men.dead}`); assert.ok(run.dead < men.dead * 0.75, `${run.dead} of ${men.dead}`);
 });
 test('a player’s shells scatter too, and more on the move', () => {
-  const still = shoot('player', 'tank', 35, false, 'squad'), go = shoot('player', 'tank', 35, true, 'squad'), tank = shoot('player', 'tank', 35, false, 'tank'), run = shoot('player', 'tank', 35, true, 'tank'); assert.ok(tank.direct > 0.9, `at a tank, standing: ${tank.direct}`); assert.ok(run.direct < tank.direct - 0.1, `moving: ${run.direct}`); assert.ok(still.dead > 1, `${still.dead}`); assert.ok(go.dead < still.dead * 0.85, `${go.dead} of ${still.dead}`);
+  const still = shoot('player', 'tank', 35, false, 'squad'), go = shoot('player', 'tank', 35, true, 'squad'), tank = shoot('player', 'tank', 35, false, 'tank'), run = shoot('player', 'tank', 35, true, 'tank'); assert.ok(tank.direct > 0.9, `at a tank, standing: ${tank.direct}`); assert.ok(run.direct < tank.direct - 0.1, `moving: ${run.direct}`); assert.ok(still.dead > 0.8, `${still.dead}`); assert.ok(go.dead < still.dead * 0.85, `${go.dead} of ${still.dead}`);
 });
 test('the number for the move is what counts, and a bazooka crew has none', () => {
   const at = (k: number) => { applyTuning({ 'weapons.cannon.moveMiss': k }); return shoot('computer', 'tank', 35, true, 'tank').direct; }; assert.equal(at(1), shoot('computer', 'tank', 35, false, 'tank').direct); assert.ok(at(1) > at(3) && at(3) > at(8)); applyTuning({}); assert.equal(shoot('computer', 'bazooka', 30, true, 'tank').direct, shoot('computer', 'bazooka', 30, false, 'tank').direct);

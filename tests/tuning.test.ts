@@ -28,7 +28,7 @@ test('a value from outside is held to its limits, or refused', () => {
 test('what gets through depends on the damage type and on the unit', () => {
   const g = game(), lost = (s: Soldier, w: { dmg: Damage }) => { s.hp = s.maxhp; g.damage(s, w.dmg, null); return Math.round(s.maxhp - s.hp); };
   const tank = g.spawnSquad(1, 'tank', 0, 40).men[0], jeep = g.spawnSquad(1, 'jeep', 10, 40).men[0];
-  assert.deepEqual([WEAP.rifle, WEAP.mortar, WEAP.bazooka].map(w => lost(tank, w)), [1, 10, 360]); assert.deepEqual([WEAP.rifle, WEAP.mortar].map(w => lost(jeep, w)), [Math.round(14 * RECEIVED.still), 95]); assert.equal(lost(tank, STRIKE), 408);
+  assert.deepEqual([WEAP.rifle, WEAP.mortar, WEAP.bazooka].map(w => lost(tank, w)), [1, 10, 801]); assert.deepEqual([WEAP.rifle, WEAP.mortar].map(w => lost(jeep, w)), [Math.round(14 * RECEIVED.still), 95]); assert.equal(lost(tank, STRIKE), 408);
   applyTuning({ 'units.tank.takes.bullet': 0.5, 'weapons.mortar.dmg.piercing': 60 }); assert.equal(lost(tank, WEAP.rifle), 20 * RECEIVED.still); assert.equal(lost(tank, WEAP.mortar), 70);
 });
 test('bullets lose damage with distance as the config says', () => {

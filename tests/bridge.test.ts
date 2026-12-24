@@ -30,7 +30,7 @@ const fall = (g: Game, b: Bridge) => { const { x, z } = mid(b); inside(g).explod
 test('nearly as tough as a tank, bullets do nothing, the rest does all it can, and one satchel charge is just enough', () => {
   assert.ok(BRIDGE.hp >= TYPES.tank.hp / 2 && BRIDGE.hp < TYPES.tank.hp); assert.deepEqual(BRIDGE.takes, { bullet: 0, explosion: 1, piercing: 1 });
   const { dmg } = WEAP.satchel; assert.ok(dmg.explosion > 0 && dmg.piercing > 0); assert.ok(hurt(dmg, BRIDGE.takes) > BRIDGE.hp); assert.ok(hurt(dmg, TYPES.tank.takes) > TYPES.tank.hp, 'and still destroys a tank');
-  for (const w of ['mortar', 'grenade', 'bazooka', 'cannon'] as const) assert.ok(total(WEAP[w].dmg) < BRIDGE.hp / 2, w);
+  for (const w of ['mortar', 'grenade', 'bazooka', 'cannon'] as const) assert.ok(total(WEAP[w].dmg) < BRIDGE.hp, `${w}: never with one hit`);
 });
 test('an officer blows one up with his satchel charge', () => {
   const g = field(), p = g.players.get(1)!, [b, other] = g.world.bridges; let s = 1; const press = (n: number, k: number) => { for (let i = 0; i < k; i++) { p.cmds.push({ s: s++, b: n, y: 0, p: 0 }, { s: s++, b: n, y: 0, p: 0 }); g.step(1 / 30); } };
@@ -38,9 +38,9 @@ test('an officer blows one up with his satchel charge', () => {
   assert.ok(b.ob.broken); assert.ok(!other.ob.broken); assert.equal(other.ob.hp, other.ob.max); for (const team of [0, 1]) assert.ok(g.events.some(e => e.e === 'msg' && e.team === team && /bridge.*destroyed/.test(e.text)));
 });
 test('rockets and tank shells count in full where they strike, bullets never', () => {
-  for (const [w, n] of [['bazooka', 4], ['cannon', 3]] as const) for (const k of [0, 1]) {
+  for (const [w, n] of [['bazooka', 2], ['cannon', 3]] as const) for (const k of [0, 1]) {
     const g = field(), b = g.world.bridges[k], { x, z } = mid(b), src = g.spawnSquad(0, w === 'cannon' ? 'tank' : 'bazooka', -30, z).men[0]; src.cd = 1e9;
-    for (let i = 1; i <= n; i++) { inside(g).launch(src, { x: x - 6, y: 3, z }, { x, y: 0.5, z }, w); go(g, 0.4); assert.ok(Math.abs(b.ob.max - i * total(WEAP[w].dmg) - b.ob.hp) < 1e-6, `${w} ${i}`); } assert.ok(b.ob.broken);
+    for (let i = 1; i <= n; i++) { inside(g).launch(src, { x: x - 6, y: 3, z }, { x, y: 0.5, z }, w); go(g, 0.4); assert.ok(Math.abs(Math.max(0, b.ob.max - i * total(WEAP[w].dmg)) - Math.max(0, b.ob.hp)) < 1e-6, `${w} ${i}`); } assert.ok(b.ob.broken);
   }
   const { world: W } = field(), [b] = W.bridges, down = W.rayHit({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }), side = W.rayHit({ x: 0, y: 0, z: 20 }, { x: 0, y: 0, z: -1 }); assert.equal(down.ob, b.ob); assert.equal(side.ob, b.ob); assert.ok(Math.abs(side.t - 16) < 0.1);
   for (let i = 0; i < 500; i++) assert.ok(!W.wear(b.ob, WEAP.sniper.dmg)); assert.equal(b.ob.hp, b.ob.max); assert.equal(W.rayHit({ x: 0, y: 5, z: 20 }, { x: 0, y: -1, z: 0 }).ob, null, 'the river is not a bridge');

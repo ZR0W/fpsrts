@@ -21,25 +21,25 @@ const mix = (w: WeaponKey, d: Partial<Damage>, more: Tuning = {}) => applyTuning
 
 test('what each weapon is made of', () => {
   const made = (d: Damage) => (Object.keys(DAMAGE_KINDS) as DamageKind[]).filter(k => d[k] > 0).join('+');
-  assert.deepEqual(Object.fromEntries(WEAPON_KEYS.map(k => [k, made(WEAP[k].dmg)])), { rifle: 'bullet', hmg: 'bullet', jeepmg: 'bullet', sniper: 'bullet', mortar: 'explosion', grenade: 'explosion', bazooka: 'piercing', cannon: 'explosion+piercing', satchel: 'explosion+piercing', binoc: '', truck: '', smoke: '', revolver: 'bullet', srifle: 'bullet', ssmg: 'bullet' });
+  assert.deepEqual(Object.fromEntries(WEAPON_KEYS.map(k => [k, made(WEAP[k].dmg)])), { rifle: 'bullet', hmg: 'bullet', jeepmg: 'bullet', sniper: 'bullet', mortar: 'explosion', grenade: 'explosion', bazooka: 'explosion+piercing', cannon: 'explosion+piercing', satchel: 'explosion+piercing', binoc: '', truck: '', smoke: '', revolver: 'bullet', srifle: 'bullet', ssmg: 'bullet' });
   assert.equal(made(STRIKE.dmg), 'explosion+piercing'); assert.equal(made(HQ_GUN.dmg), 'bullet'); assert.equal(made(DUMP.dmg), 'explosion');
 });
 test('hits to kill', () => {
   const hits = (d: Damage, k: SquadType | 'officer') => { const u = k === 'officer' ? OFFICER : TYPES[k]; return Math.ceil(u.hp / hurt(d, u.takes) - 1e-9); }, row = (d: Damage) => [...SQUAD_KEYS, 'truck' as const, 'officer' as const].map(k => hits(d, k));
   // riflemen, HMG, mortar, jeep, sniper, bazooka, tank, truck, officer
   assert.deepEqual(row(WEAP.rifle.dmg), [3, 3, 3, 19, 2, 3, 1000, 59, 6]); assert.deepEqual(row(WEAP.sniper.dmg), [1, 1, 1, 5, 1, 1, 236, 14, 2]); assert.deepEqual(row(WEAP.mortar.dmg), [2, 1, 1, 3, 1, 1, 127, 10, 3]);
-  assert.deepEqual(row(WEAP.bazooka.dmg), [1, 1, 1, 1, 1, 1, 4, 2, 1]); assert.deepEqual(row(WEAP.cannon.dmg), [1, 1, 1, 1, 1, 1, 4, 2, 1]); assert.deepEqual(row(WEAP.satchel.dmg), [1, 1, 1, 1, 1, 1, 1, 1, 1]); near(hurt(STRIKE.dmg, TYPES.tank.takes), 408);
+  assert.deepEqual(row(WEAP.bazooka.dmg), [1, 1, 1, 1, 1, 1, 2, 1, 1]); assert.deepEqual(row(WEAP.cannon.dmg), [1, 1, 1, 1, 1, 1, 4, 2, 1]); assert.deepEqual(row(WEAP.satchel.dmg), [1, 1, 1, 1, 1, 1, 1, 1, 1]); near(hurt(STRIKE.dmg, TYPES.tank.takes), 408);
 });
-test('a rocket kills the man it hits and leaves the one beside him alone', () => {
+test('a rocket kills the man it hits and only scratches the one beside him', () => {
   const g = make(), src = one(g, 0, 'bazooka', -20), a = one(g, 1, 'rifle', 0), b = one(g, 1, 'rifle', 0, 0.9); inside(g).launch(src, { x: -20, y: 1.3, z: 0 }, { x: 0, y: 1, z: 0 }, 'bazooka'); go(g, 1);
-  assert.ok(!a.alive); assert.equal(b.hp, b.maxhp); assert.equal(b.sq!.supp, 0, 'nor is he shaken'); assert.ok(g.events.some(e => e.e === 'boom'), 'it is still seen to go off');
-  const c = one(g, 1, 'rifle', 0, 10), t = one(g, 1, 'tank', 0, 20); inside(g).launch(src, { x: -20, y: 1.3, z: 10 }, { x: -0.6, y: 0, z: 10 }, 'bazooka'); inside(g).launch(src, { x: -20, y: 1.3, z: 20 }, { x: -2.2, y: 0, z: 20 }, 'bazooka'); go(g, 1); assert.equal(c.hp, c.maxhp, 'at his feet'); assert.equal(t.hp, t.maxhp, 'just short of a tank');
-  inside(g).launch(src, { x: -20, y: 1.3, z: 20 }, { x: 0, y: 1, z: 20 }, 'bazooka'); go(g, 1); near(lost(t), 360);
+  assert.ok(!a.alive); assert.ok(lost(b) > 0 && lost(b) < WEAP.bazooka.dmg.explosion, `beside him ${lost(b)}`); assert.ok(g.events.some(e => e.e === 'boom'), 'it is still seen to go off');
+  const c = one(g, 1, 'rifle', 0, 10), t = one(g, 1, 'tank', 0, 20); inside(g).launch(src, { x: -20, y: 1.3, z: 10 }, { x: -0.6, y: 0, z: 10 }, 'bazooka'); inside(g).launch(src, { x: -20, y: 1.3, z: 20 }, { x: -2.2, y: 0, z: 20 }, 'bazooka'); go(g, 1); assert.ok(lost(c) <= 10, `at his feet ${lost(c)}`); assert.ok(lost(t) <= 1, `just short of a tank ${lost(t)}`); t.hp = t.maxhp;
+  inside(g).launch(src, { x: -20, y: 1.3, z: 20 }, { x: 0, y: 1, z: 20 }, 'bazooka'); go(g, 1); near(lost(t), 800 + 1);
 });
 test('a tank shell: all of it for what it hits, the explosion for those around it', () => {
-  const g = make(), src = one(g, 0, 'tank', -30), t = one(g, 1, 'tank', 0), men = [3, 5, 6.9, 7.1].map(z => tough(one(g, 1, 'rifle', 0, z))); inside(g).explode({ x: 0, y: 1, z: 0 }, 0, src, WEAP.cannon, undefined, t);
-  near(lost(t), 350 + 14); [3, 5, 6.9].forEach((d, i) => near(lost(men[i]), 140 * (1 - 0.8 * d / 7), `${d} m`)); assert.equal(lost(men[3]), 0); t.hp = t.maxhp; inside(g).explode({ x: 1.2, y: 0, z: 0 }, 0, src, WEAP.cannon); near(lost(t), 14, 'a near miss');
-  const h = make(), m = tough(one(h, 1, 'rifle', 0)); inside(h).explode({ x: 0.3, y: 1, z: 0 }, 0, null, WEAP.cannon, undefined, m); near(lost(m), 490, 'a direct hit counts as the middle');
+  const g = make(), src = one(g, 0, 'tank', -30), t = one(g, 1, 'tank', 0), men = [1, 2, 2.9, 3.1].map(z => tough(one(g, 1, 'rifle', 0, z))); inside(g).explode({ x: 0, y: 1, z: 0 }, 0, src, WEAP.cannon, undefined, t);
+  near(lost(t), 350 + 7.5); [1, 2, 2.9].forEach((d, i) => near(lost(men[i]), 75 * (1 - 0.8 * d / 3), `${d} m`)); assert.equal(lost(men[3]), 0); t.hp = t.maxhp; inside(g).explode({ x: 1.2, y: 0, z: 0 }, 0, src, WEAP.cannon); near(lost(t), 7.5, 'a near miss');
+  const h = make(), m = tough(one(h, 1, 'rifle', 0)); inside(h).explode({ x: 0.3, y: 1, z: 0 }, 0, null, WEAP.cannon, undefined, m); near(lost(m), 425, 'a direct hit counts as the middle');
 });
 test('cover, retreat and suppression each touch their own part of a mix', () => {
   mix('cannon', { bullet: 10, explosion: 100, piercing: 1 }); const g = make(), m = tough(one(g, 1, 'rifle', 0)), q = m.sq!, hit = () => { m.hp = m.maxhp; inside(g).explode({ x: 0, y: 1, z: 0 }, 0, null, WEAP.cannon, undefined, m); return lost(m); };
@@ -68,21 +68,21 @@ test('satchel charges and bombs kill armor within reach of its hull, not beyond'
   const s = make({ ...EMPTY, buildings: [[3, 0, 1, 20, 5]] }), t = one(s, 1, 'tank', 5.6); inside(s).explode({ x: 1, z: 0 }, 0, null, { ...WEAP.satchel, low: true }); assert.equal(t.hp, t.maxhp, 'a high wall shields it'); const own = one(s, 0, 'tank', -1); inside(s).explode({ x: 1, z: 0 }, 0, null, STRIKE); assert.equal(own.hp, own.maxhp, 'nobody hurts his own side');
 });
 test('an explosion loses strength with distance as before', () => {
-  for (const [w, v] of [['mortar', [95, 57, 19]], ['grenade', [80, 48, 16]], ['cannon', [140, 84, 28]], ['satchel', [400, 230, 60]]] as const) { const g = make(), m = tough(one(g, 1, 'rifle', 0)), R = WEAP[w].radius!; [0.41 / R, 0.5, 0.99999].forEach((u, i) => { m.hp = m.maxhp; inside(g).explode({ x: R * u, z: 0 }, 0, null, { ...WEAP[w], reach: undefined }); assert.ok(Math.abs(lost(m) - v[i] * (i ? 1 : 1 - (1 - WEAP[w].edge!) * u)) < 0.01, `${w} ${u}: ${lost(m)}`); }); }
+  for (const [w, v] of [['mortar', [95, 57, 19]], ['grenade', [80, 48, 16]], ['cannon', [75, 45, 15]], ['satchel', [400, 230, 60]]] as const) { const g = make(), m = tough(one(g, 1, 'rifle', 0)), R = WEAP[w].radius!; [0.41 / R, 0.5, 0.99999].forEach((u, i) => { m.hp = m.maxhp; inside(g).explode({ x: R * u, z: 0 }, 0, null, { ...WEAP[w], reach: undefined }); assert.ok(Math.abs(lost(m) - v[i] * (i ? 1 : 1 - (1 - WEAP[w].edge!) * u)) < 0.01, `${w} ${u}: ${lost(m)}`); }); }
 });
 test('walls, sills, tower and dump: hits to break', () => {
   const W = new World({ ...EMPTY, buildings: [[-40, 0, 1.2, 4, 1.15]], houses: [[0, 0, 12, 10, 4]], setpieces: [{ kind: 'tower', x: 40, z: 0 }, { kind: 'dump', x: 40, z: 40 }] } as MapDef), H = W.houses[0], things = [W.obs.find(o => o.max === 120)!, H.walls.find(o => o.max === 150)!, H.walls.find(o => o.max === 100)!, W.pieces[0].ob!, W.pieces[1].ob!];
   const hits = (o: Obstacle, w: { dmg: Damage; radius?: number }) => { o.hp = o.max; o.broken = false; let n = 0; while (!o.broken && n < 99) { n++; W.blast((o.x0 + o.x1) / 2, (o.z0 + o.z1) / 2, w.radius ?? 0, w.dmg, o); } o.hp = o.max; o.broken = false; return n; };
-  assert.deepEqual((['mortar', 'grenade', 'bazooka', 'cannon', 'satchel'] as const).map(k => things.map(o => hits(o, WEAP[k]))), [[1, 2, 1, 4, 3], [1, 2, 1, 4, 3], [1, 2, 1, 4, 3], [1, 1, 1, 2, 2], [1, 1, 1, 1, 1]]); assert.deepEqual(things.map(o => hits(o, STRIKE)), [1, 1, 1, 2, 1]);
+  assert.deepEqual((['mortar', 'grenade', 'bazooka', 'cannon', 'satchel'] as const).map(k => things.map(o => hits(o, WEAP[k]))), [[1, 2, 1, 4, 3], [1, 2, 1, 4, 3], [1, 1, 1, 2, 2], [1, 1, 1, 2, 2], [1, 1, 1, 1, 1]]); assert.deepEqual(things.map(o => hits(o, STRIKE)), [1, 1, 1, 2, 1]);
   for (const o of W.obs) o.hp = o.max; for (const o of things.slice(0, 4)) { assert.ok(!W.wear(o, WEAP.sniper.dmg)); assert.equal(o.hp, o.max, 'bullets do nothing'); } assert.equal(WALLS.takes.bullet + TOWER.takes.bullet, 0);
   applyTuning({ 'walls.takes.bullet': 1 }); assert.ok(W.wear(things[0], WEAP.sniper.dmg), 'unless the host says so');
 });
-test('a rocket breaks the piece of wall it strikes, and no other', () => {
-  const g = make({ ...EMPTY, buildings: [[0, 0, 1.2, 20, 1.15]] }), src = one(g, 0, 'bazooka', -20), low = g.world.obs.filter(o => o.max === 120), z = (low[2].z0 + low[2].z1) / 2; assert.ok(low.length > 3); inside(g).launch(src, { x: -20, y: 1.3, z }, { x: 0, y: 0.6, z }, 'bazooka'); go(g, 1); assert.deepEqual(low.filter(o => o.broken), [low[2]]); assert.ok(low.every(o => o.broken || o.hp === o.max));
+test('a rocket breaks the piece of wall it strikes, and only chips the others', () => {
+  const g = make({ ...EMPTY, buildings: [[0, 0, 1.2, 20, 1.15]] }), src = one(g, 0, 'bazooka', -20), low = g.world.obs.filter(o => o.max === 120), z = (low[2].z0 + low[2].z1) / 2; assert.ok(low.length > 3); inside(g).launch(src, { x: -20, y: 1.3, z }, { x: 0, y: 0.6, z }, 'bazooka'); go(g, 1); assert.deepEqual(low.filter(o => o.broken), [low[2]]); assert.ok(low.every(o => o.broken || o.max - o.hp <= WEAP.bazooka.dmg.explosion * WALLS.takes.explosion));
 });
 test('bazooka crews shoot at men only while there is no vehicle to shoot at', () => {
   const g = make(), b = one(g, 0, 'bazooka', 0, 0, 'bazooka'), man = one(g, 1, 'rifle', 8), look = () => inside(g).findTarget(b, WEAP.bazooka.range); assert.equal(look(), man); const t = one(g, 1, 'tank', 31); assert.equal(look(), t, 'however near the men are'); b.sq!.order = { ...b.sq!.order, k: 'attack', sq: man.sq }; assert.equal(look(), t); b.sq!.order = { ...b.sq!.order, k: 'idle', sq: null };
-  const j = one(g, 1, 'jeep', 30); assert.equal(look(), j, 'the nearest vehicle'); t.x = j.x = 46; assert.equal(look(), man, 'out of range'); const r = one(g, 0, 'rifle', 0, 3); j.x = 30; assert.equal(inside(g).findTarget(r, 38), man, 'riflemen as ever');
+  const j = one(g, 1, 'jeep', 30); assert.equal(look(), j, 'the nearest vehicle'); t.x = j.x = WEAP.bazooka.range + 6; assert.equal(look(), man, 'out of range'); const r = one(g, 0, 'rifle', 0, 3); j.x = 30; assert.equal(inside(g).findTarget(r, 38), man, 'riflemen as ever');
 });
 test('who shoots at a tank follows from the numbers', () => {
   const g = make(), r = one(g, 0, 'rifle', 0); one(g, 1, 'tank', 20); const look = () => inside(g).findTarget(r, 38); assert.equal(look(), null); mix('rifle', { piercing: 30 }); assert.ok(look(), 'a rifle that goes through armor is worth firing');
@@ -90,7 +90,7 @@ test('who shoots at a tank follows from the numbers', () => {
 });
 test('a blast shakes a crew as far as its strongest part gets through', () => {
   const g = make(), t = one(g, 1, 'tank', 0), shake = (w: object, direct: Soldier | null) => { t.sq!.supp = 0; t.hp = t.maxhp; inside(g).explode({ x: 0, y: 1, z: 0 }, 0, null, w, undefined, direct); return t.sq!.supp; };
-  near(shake(WEAP.mortar, null), 0.1 * WEAP.mortar.supp); near(shake(WEAP.cannon, null), 0.1 * WEAP.cannon.supp); near(shake(WEAP.cannon, t), WEAP.cannon.supp); near(shake(WEAP.bazooka, t), WEAP.bazooka.supp); near(shake(STRIKE, null), STRIKE.supp); assert.equal(shake(WEAP.bazooka, null), 0);
+  near(shake(WEAP.mortar, null), 0.1 * WEAP.mortar.supp); near(shake(WEAP.cannon, null), 0.1 * WEAP.cannon.supp); near(shake(WEAP.cannon, t), WEAP.cannon.supp); near(shake(WEAP.bazooka, t), WEAP.bazooka.supp); near(shake(STRIKE, null), STRIKE.supp); near(shake(WEAP.bazooka, null), 0.1 * WEAP.bazooka.supp);
 });
 test('the stat editor has the three fields for every weapon that does harm, worded like the units’', () => {
   for (const at of [...WEAPON_KEYS.filter(k => !['binoc', 'truck', 'smoke'].includes(k)).map(k => `weapons.${k}`), 'strike', 'hqGun', 'dump']) { assert.deepEqual(['bullet', 'explosion', 'piercing'].map(k => FIELDS.get(`${at}.dmg.${k}`)?.label), ['Bullet damage', 'Explosion damage', 'Anti-armor damage'], at); for (const k of ['radius', 'edge']) assert.ok(FIELDS.has(`${at}.${k}`), `${at}.${k}`); }

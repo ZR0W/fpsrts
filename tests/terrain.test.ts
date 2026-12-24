@@ -1,7 +1,7 @@
 // The real map and what is new on it: hills, tall grass, houses that break, airstrikes and cheats.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ECONOMY, STRIKE, TYPES, WALLS, WEAP } from '../shared/defs.ts';
+import { ECONOMY, hurt, STRIKE, TYPES, WALLS, WEAP } from '../shared/defs.ts';
 import { CROSSROADS } from '../shared/map.ts';
 import { parseClient } from '../shared/protocol.ts';
 import { LINTEL, World } from '../shared/world.ts';
@@ -55,8 +55,8 @@ test('windows are wide and open from waist height to above a man, and walls have
 test('walls stop bullets, windows do not, and shells open the way', () => {
   const g = empty([CMD, OFF]), h = g.world.houses[0], c = mid(h), solid = h.walls.find(o => !o.low && o.z1 - o.z0 < 1)!, win = h.walls.find(o => o.low && o.z1 - o.z0 < 1)!, x = (solid.x0 + solid.x1) / 2, wx = (win.x0 + win.x1) / 2;
   assert.ok(!g.world.los(x, h.z0 - 5, x, c.z)); assert.ok(g.world.los(wx, h.z0 - 5, wx, c.z), 'through the window'); const route = () => { let n = 0, p = { x, z: h.z0 - 3 }; for (const q of g.world.findPath(p.x, p.z, x, c.z)) { n += Math.hypot(q.x - p.x, q.z - p.z); p = q; } return n; }, long = route();
-  const tank = g.spawnSquad(0, 'tank', x, h.z0 - 14).men[0]; assert.ok(WEAP.cannon.dmg.explosion * WALLS.takes.explosion > solid.max); const key = g.world.broken; (g as unknown as { launch(s: unknown, a: object, b: object, w: string): void }).launch(tank, { x, y: h.y + 1.6, z: h.z0 - 10 }, { x, y: h.y + 1.4, z: c.z }, 'cannon'); run(g, 0.5);
-  assert.ok(solid.broken, 'one tank shell makes a hole'); assert.notEqual(g.world.broken, key); assert.ok(g.world.los(x, h.z0 - 5, x, c.z)); assert.ok(route() < long - 1, 'and the way through it is used');
+  const tank = g.spawnSquad(0, 'tank', x, h.z0 - 14).men[0]; assert.ok(hurt(WEAP.cannon.dmg, WALLS.takes) > solid.max); const key = g.world.broken, shell = (x: number, y: number) => { (g as unknown as { launch(s: unknown, a: object, b: object, w: string): void }).launch(tank, { x, y: h.y + y, z: h.z0 - 10 }, { x, y: h.y + y, z: h.z0 }, 'cannon'); run(g, 0.5); }; shell(x, 1.4);
+  assert.ok(solid.broken, 'one tank shell makes a hole'); assert.notEqual(g.world.broken, key); assert.ok(g.world.los(x, h.z0 - 5, x, c.z)); shell(wx, 0.5); assert.ok(win.broken); assert.ok(route() < long - 1, 'a second one beside it, and the way through is used');
   assert.ok(!world.houses[0].walls.some(o => o.broken), 'other matches are untouched'); const copy = new World(CROSSROADS); assert.ok(copy.setBroken(g.world.broken).length > 0); assert.equal(copy.broken, g.world.broken); assert.equal(viewFor(g, g.players.get(2)!, true).head.slow!.broken, g.world.broken);
   for (let i = 0; i < 12; i++) g.world.blast(c.x, c.z, 12, { bullet: 0, explosion: 400, piercing: 0 }); assert.ok(!g.world.roofUp(h)); assert.notEqual(g.world.terrainCover(c.x, c.z), 'house'); assert.ok(copy.setBroken('0'.repeat(copy.broken.length)).length > 0); assert.ok(copy.roofUp(copy.houses[0]), 'and a new match starts with whole houses');
 });
@@ -68,8 +68,8 @@ test('an airstrike costs manpower, warns, lands after the delay along the strip,
   run(g, STRIKE.cd); g.teams[0].mp = 500; g.dropSmoke(0, 0, 0); assert.equal(g.airstrike(0, 0, 0, 1), null);
   assert.deepEqual(parseClient('{"t":"strike","x":1,"z":2,"dir":0.5}'), { t: 'strike', x: 1, z: 2, dir: 0.5 }); assert.equal(parseClient('{"t":"strike","x":1,"z":2}'), null);
 });
-test('a sniper kills a man with one hit, and a tank shell reaches further than a mortar', () => {
-  for (const t of ['rifle', 'hmg', 'bazooka', 'sniper'] as const) assert.ok(WEAP.sniper.dmg.bullet * 0.8 > TYPES[t].hp, t); assert.ok(WEAP.cannon.radius! > WEAP.mortar.radius!);
+test('a sniper kills a man with one hit', () => {
+  for (const t of ['rifle', 'hmg', 'bazooka', 'sniper'] as const) assert.ok(WEAP.sniper.dmg.bullet * 0.8 > TYPES[t].hp, t);
 });
 test('lifting the fog helps one side only', () => {
   const g = empty([CMD, FOE]), theirs = g.spawnSquad(1, 'rifle', 60, 50), ours = g.spawnSquad(0, 'rifle', -60, 50); g.reveal[0] = true; g.computeVis(); assert.ok(g.vis[0].has(theirs.men[0])); assert.ok(!g.vis[1].has(ours.men[0]));

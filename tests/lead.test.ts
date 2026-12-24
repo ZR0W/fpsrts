@@ -120,7 +120,7 @@ test('the leader of an HMG team sets it up and packs it in faster, and turns it 
   const c = newCtl(0, 0, 0, 'hmg'), w = new World(OPEN); let n = 0; for (stepControl(c, { s: 1, b: BTN.SETUP, y: 0, p: 0 }, w, { supp: false, kit: ['hmg'] }); c.set < 1; n++) stepControl(c, { s: 1, b: 0, y: 0, p: 0 }, w, { supp: false, kit: ['hmg'] }); near(n / 60, 1.4, 0.05); stepControl(c, { s: 1, b: 0, y: 2, p: 0 }, w, { supp: false, kit: ['hmg'] }); near(c.yaw, HMG.arc, 0.001); assert.equal(gunArc(false), HMG.arc);
 });
 test('the leader of a bazooka team reloads faster; stepping out halfway wins nothing', () => {
-  const { g, me } = field(), q = squad(g, 'bazooka'); join(g, me, q); me.c.ammo.bazooka = 0; me.c.rel = WEAP.bazooka.reload; const t = g.t; while (me.c.rel > 0) press(g, me, 0, DT); near(g.t - t, 3.9, 0.1); assert.equal(me.c.ammo.bazooka, 1);
+  const { g, me } = field(), q = squad(g, 'bazooka'); join(g, me, q); me.c.ammo.bazooka = 0; me.c.rel = WEAP.bazooka.reload; const t = g.t; while (me.c.rel > 0) press(g, me, 0, DT); near(g.t - t, WEAP.bazooka.reload / LEAD.load, 0.1); assert.equal(me.c.ammo.bazooka, 1);
   me.c.rel = 3; press(g, me, BTN.USE); assert.ok(Math.abs(holds(q, 'bazooka')[0].rel - 3) < 0.1);
 });
 test('pinned riflemen fire on if a player leads them, without moving; nobody else does', () => {

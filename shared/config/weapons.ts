@@ -29,7 +29,7 @@ export const WEAP: Record<WeaponKey, WeaponDef> = {
     rof: 0.8, mag: 5, reload: 2.2, supp: 0.055, suppFar: 0.4, gone: 55, spread: 0.003, adsSpread: 0.3, kick: 0.05, auto: false,
   },
   hmg: {
-    name: 'Heavy MG', dmg: { bullet: 16, explosion: 0, piercing: 0 }, range: 36, acc: 0.54, accFar: 0.55, fallFrom: 18, fallTo: 52, fallMin: 0.3, radius: 2.5, edge: 0.2,
+    name: 'Heavy MG', dmg: { bullet: 16, explosion: 0, piercing: 0 }, range: 36, acc: 0.54, accFar: 0.55, fallFrom: 30, fallTo: 60, fallMin: 0.3, radius: 2.5, edge: 0.2,
     rof: 9, mag: 100, reload: 4.5, supp: 0.28, suppFar: 0.36, gone: 60, setup: 2.2, spread: 0.012, adsSpread: 0.3, kick: 0.006, auto: true,
   },
   jeepmg: {
@@ -57,11 +57,11 @@ export const WEAP: Record<WeaponKey, WeaponDef> = {
     rof: 1, mag: 1, reload: 0, supp: 4, spread: 0, kick: 0, auto: false,
   },
   bazooka: {
-    name: 'Bazooka', dmg: { bullet: 0, explosion: 0, piercing: 360 }, range: 32, acc: 0, miss: 0.3, missPer: 0.025, radius: 2.5, edge: 0.2,
-    rof: 1, mag: 1, reload: 5.5, supp: 1, setup: 1.2, speed: 42, spread: 0.006, adsSpread: 0.3, kick: 0.05, auto: false,
+    name: 'Bazooka', dmg: { bullet: 0, explosion: 10, piercing: 800 }, range: 50, acc: 0, miss: 1.5, missPer: 0.025, radius: 2.5, edge: 0.01,
+    rof: 1, mag: 1, reload: 4, supp: 1, setup: 1.2, speed: 42, spread: 0.006, adsSpread: 0.3, kick: 0.05, auto: false,
   },
   cannon: {
-    name: 'Tank gun', dmg: { bullet: 0, explosion: 140, piercing: 350 }, range: 40, acc: 0, miss: 0.5, missPer: 0.06, moveMiss: 3, radius: 7, edge: 0.2,
+    name: 'Tank gun', dmg: { bullet: 0, explosion: 75, piercing: 350 }, range: 25, acc: 0, miss: 0.5, missPer: 0.06, moveMiss: 3, radius: 3, edge: 0.2,
     rof: 1, mag: 1, reload: 5, supp: 2, speed: 75, spread: 0.012, adsSpread: 0.3, kick: 0.03, auto: false,
   },
   binoc: { name: 'Binoculars', dmg: { bullet: 0, explosion: 0, piercing: 0 }, range: 0, acc: 0, rof: 1, mag: 0, reload: 0, supp: 0, spread: 0, kick: 0, auto: false, scope: [3, 10] },
