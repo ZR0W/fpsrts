@@ -1,15 +1,20 @@
 // How a man stands, lies or runs, and what that does to the bullets that come his way. The numbers: RECEIVED in shared/config/rules.ts.
-import { CROUCH, PINNED, PRONE, RECEIVED, WADE } from '../shared/defs.ts';
+import { CROUCH, PINNED, PRONE, RECEIVED, TYPES, WADE } from '../shared/defs.ts';
 import { lowOf, type Low } from '../shared/stance.ts';
 import { rayPost, type Vec2, type Vec3, type World } from '../shared/world.ts';
-import type { Game, Soldier } from './game.ts';
+import type { Game, Soldier, Squad } from './game.ts';
+
+/** Under enough fire to throw itself to the ground: its meter is above what its nerve takes. A retreating squad keeps running, which is up to the caller */
+export const suppressed = (sq: Squad | null) => { if (!sq) return false; const { nerve: n, vehicle } = TYPES[sq.type]; return sq.supp > (vehicle ? n.suppressed : Math.min(n.suppressed, n.pinned)) * (sq.shook ? PINNED.hold : 1); };
+/** too much of it to go on. Vehicles never are, nor is a squad that retreats */
+export const stuck = (sq: Squad | null) => !!sq && !TYPES[sq.type].vehicle && sq.supp > TYPES[sq.type].nerve.pinned * (sq.shook === 2 ? PINNED.hold : 1) && sq.order.k !== 'retreat';
 
 const retreats = (s: Soldier) => s.sq?.order.k === 'retreat';
 /** Everything asks this: what he counts as, how tall he is to a shot, and how others see him. Suppressed and pinned men throw themselves to the ground, except those who
  *  retreat or stand in water. A player chooses for himself; stepStance() throws him down when he is pinned */
 export function lowBody(w: World, s: Soldier): Low {
   if (s.vehicle || !s.alive) return 0; if (s.ctl) return lowOf(s.ctl.c);
-  return s.sq && s.sq.supp > PINNED.at && !retreats(s) && !w.wading(s.x, s.z) ? 2 : 0;
+  return suppressed(s.sq) && !retreats(s) && !w.wading(s.x, s.z) ? 2 : 0;
 }
 export const heightOf = (low: Low) => (low === 2 ? PRONE.height : low ? CROUCH.height : 1.9);
 

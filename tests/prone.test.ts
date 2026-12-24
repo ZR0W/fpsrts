@@ -2,14 +2,14 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { aimDir, BTN, BTN_ALL, CMD_DT, eyeHeight, newCtl, stepControl, type Ctl } from '../shared/control.ts';
-import { CROUCH, kitOf, PINNED, PLAYER, PRONE, STUCK, WEAP, type SquadType, type WeaponKey } from '../shared/defs.ts';
+import { CROUCH, kitOf, PLAYER, PRONE, STUCK, TYPES, WEAP, type SquadType, type WeaponKey } from '../shared/defs.ts';
 import type { MapDef } from '../shared/map.ts';
 import { decodeSnapshot, encodeSnapshot, parseClient, type Ent } from '../shared/protocol.ts';
 import { lowOf, shifting } from '../shared/stance.ts';
 import { applyTuning } from '../shared/tuning.ts';
 import { World } from '../shared/world.ts';
 import { Game, type Player, type Soldier } from '../sim/game.ts';
-import { lowBody } from '../sim/stance.ts';
+import { lowBody, suppressed } from '../sim/stance.ts';
 import { viewFor } from '../sim/view.ts';
 import { at, D, dir, J, joints, man, settle, type Doing } from '../client/gfx/rig.ts';
 import { ASIDE, SMALL } from './small-map.ts';
@@ -39,7 +39,7 @@ test('ducking, running and Space all lead off the ground; running takes effect o
 });
 test('eyes go down and up without a jump', () => { const c = newCtl(0, 0, 0), step = alone(new World(EMPTY), c); let was = eyeHeight(c); for (const b of [BTN.PRONE, BTN.CROUCH, BTN.PRONE, BTN.PRONE]) for (let i = 0; i < 70; i++) { step(i ? 0 : b); const h = eyeHeight(c); if (c.lie > 0 && !(b === BTN.CROUCH && !i)) assert.ok(Math.abs(h - was) < 0.05, `${was} to ${h}`); was = h; } });
 test('nobody fires on the way down or up; on the ground he does, and throws, and aims no better', () => {
-  for (const [w, sq] of [['rifle', 'rifle'], ['smg', 'rifle'], ['sniper', 'sniper'], ['grenade', null]] as [WeaponKey, SquadType | null][]) {
+  for (const [w, sq] of [['rifle', 'rifle'], ['revolver', 'rifle'], ['sniper', 'sniper'], ['grenade', null]] as [WeaponKey, SquadType | null][]) {
     const c = newCtl(0, 0, 0, w), step = alone(new World(EMPTY), c, { kit: kitOf(sq, w) }), all = BTN.TRIG | BTN.FIRE; step(0, 5); c.cd = 0; assert.equal(step(BTN.PRONE | all), null); while (shifting(c)) if (step(all) === 'fire') assert.equal(c.lie, 1, w); assert.ok(c.lie === 1); c.cd = 0; c.ammo[w] = 2; assert.equal(step(all), 'fire', `${w}: lying`);
     c.cd = 0; c.ammo[w] = 2; assert.equal(step(BTN.PRONE | all), null); while (shifting(c)) if (step(all) === 'fire') assert.equal(c.lie, 0, w); c.cd = 0; assert.equal(step(all), 'fire', `${w}: up again`);
   }
@@ -51,13 +51,13 @@ test('weapons that are set up, deep water and vehicles: nobody lies there', () =
 });
 test('pinned he is thrown to the ground, still fires, and has to get up himself', () => {
   const { g, me } = field(); put(me, 0, 0); const q = g.spawnSquad(0, 'rifle', 0, 0); g.joinSquad(me); assert.equal(me.ent!.sq, q); const under = (supp: number, b: number, n: number) => { let shots = 0; for (let i = 0; i < n; i++) { q.supp = supp; g.events = []; press(g, me, b); shots += g.events.filter(e => e.e === 'shot' && e.src === me.ent!.id).length; } return shots; };
-  under(PINNED.at + 0.5, 0, 60); assert.equal(me.c.lie, 0, 'suppressed, it is his own choice'); assert.equal(lowBody(g.world, me.ent!), 0); assert.ok(q.men.filter(m => !m.ctl).every(m => lowBody(g.world, m) === 2), 'his men lie'); under(STUCK.most, 0, 60); assert.equal(me.c.lie, 1); under(STUCK.most, BTN.PRONE, 1); under(STUCK.most, 0, 5); assert.equal(me.c.lie, 1, 'no getting up'); assert.ok(under(STUCK.most, BTN.TRIG, 90) > 0); under(0, 0, 60); assert.ok(me.c.prone); under(0, BTN.PRONE, 1); under(0, 0, 70); assert.equal(me.c.lie, 0);
+  under(TYPES.rifle.nerve.suppressed + 0.5, 0, 60); assert.equal(me.c.lie, 0, 'suppressed, it is his own choice'); assert.equal(lowBody(g.world, me.ent!), 0); assert.ok(q.men.filter(m => !m.ctl).every(m => lowBody(g.world, m) === 2), 'his men lie'); under(STUCK.most, 0, 60); assert.equal(me.c.lie, 1); under(STUCK.most, BTN.PRONE, 1); under(STUCK.most, 0, 5); assert.equal(me.c.lie, 1, 'no getting up'); assert.ok(under(STUCK.most, BTN.TRIG, 90) > 0); under(0, 0, 60); assert.ok(me.c.prone); under(0, BTN.PRONE, 1); under(0, 0, 70); assert.equal(me.c.lie, 0);
 });
 test('the key travels, and the page works out the same as the server', () => {
   assert.equal(BTN_ALL & BTN.PRONE, BTN.PRONE); assert.ok(parseClient(JSON.stringify({ t: 'in', rt: 0, c: [[1, BTN.PRONE, 0, 0]] })));
   for (const map of [WALL, RIVER]) { const { g, me } = field(map), W = new World(map), q = g.spawnSquad(0, 'hmg', 5, 3); put(me, 5, 3); g.joinSquad(me); let c: Ctl = JSON.parse(JSON.stringify(me.c)), a = 7; const r = () => (a = (a * 16807) % 2147483647) / 2147483647;
-    for (let i = 0; i < 1800; i++) { if (i === 900) { g.leaveSquad(me); c = JSON.parse(JSON.stringify(me.c)); } const supp = i % 400 > 250 ? STUCK.most : i % 400 > 150 ? 1.7 : 0; if (!(i % 2)) q.supp = supp; const own = me.ent!.sq, env = { supp: !!own && own.supp > PINNED.at, pin: g.stuck(own), led: own?.leader === me ? own.type : null, kit: kitOf(own?.type, c.wpn) };
-      const cmd = { s: seq++, b: (r() < 0.03 ? BTN.PRONE : 0) | (r() < 0.02 ? BTN.CROUCH : 0) | (r() < 0.8 ? BTN.FWD : 0) | (r() < 0.03 ? BTN.SPRINT : 0) | (r() < 0.02 ? BTN.BRAKE : 0) | (r() < 0.02 ? BTN.SETUP : 0) | (r() < 0.6 ? BTN.FIRE : 0) | (r() < 0.02 ? BTN.SLOT5 : 0) | (r() < 0.02 ? BTN.SLOT1 : 0), y: r() * 6 - 3, p: 0 };
+    for (let i = 0; i < 1800; i++) { if (i === 900) { g.leaveSquad(me); c = JSON.parse(JSON.stringify(me.c)); } const supp = i % 400 > 250 ? STUCK.most : i % 400 > 150 ? 1.7 : 0; if (!(i % 2)) q.supp = supp; const own = me.ent!.sq, env = { supp: suppressed(own), pin: g.stuck(own), pace: own?.mods.pace, led: own?.leader === me ? own.type : null, kit: kitOf(own?.type, c.wpn) };
+      const cmd = { s: seq++, b: (r() < 0.03 ? BTN.PRONE : 0) | (r() < 0.02 ? BTN.CROUCH : 0) | (r() < 0.8 ? BTN.FWD : 0) | (r() < 0.03 ? BTN.SPRINT : 0) | (r() < 0.02 ? BTN.BRAKE : 0) | (r() < 0.02 ? BTN.SETUP : 0) | (r() < 0.6 ? BTN.FIRE | BTN.TRIG : 0) | (r() < 0.02 ? BTN.SLOT5 : 0) | (r() < 0.02 ? BTN.SLOT1 : 0), y: r() * 6 - 3, p: 0 };
       if (stepControl(c, cmd, W, env) === 'fire') { c.kick += WEAP[c.wpn].kick; if (c.ammo[c.wpn] <= 0) { c.rel = WEAP[c.wpn].reload; c.ads = 0; } } me.cmds.push(cmd); (g as unknown as { runPlayer(p: Player): void }).runPlayer(me); assert.deepEqual(JSON.parse(JSON.stringify(c)), JSON.parse(JSON.stringify(me.c)), `step ${i}`); if (i % 2) g.step(DT); }
   }
 });

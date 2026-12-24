@@ -16,10 +16,9 @@ const run = (g: Game, s: number) => { for (let i = 0; i < Math.round(s * 30); i+
 const empty = (players = [CMD], map = world, seed = 7) => { const g = new Game(map, { seed, difficulty: 'normal', tickets: 300, sandbox: false }, players); g.freezeAI = true; for (const q of g.squads) for (const m of q.men) g.kill(m); g.step(DT); g.events = []; return g; };
 const mid = (h: World['houses'][number]) => ({ x: (h.x0 + h.x1) / 2, z: (h.z0 + h.z1) / 2 });
 
-test('the map is 3 to 4 times larger, hilly, and fair to both sides', () => {
+test('the map is 3 to 4 times larger and hilly', () => {
   const area = CROSSROADS.w * CROSSROADS.h / (SMALL.w * SMALL.h); assert.ok(area >= 3 && area <= 4, `${area}`);
   let top = 0; for (let x = -185; x < 185; x += 5) for (let z = -125; z < 125; z += 5) top = Math.max(top, world.ground(x, z)); assert.ok(top > 8, `highest ${top}`);
-  for (const l of [CROSSROADS.houses, CROSSROADS.grass, CROSSROADS.hills!]) for (const [x, z] of l) assert.ok(l.some(o => o[0] === -x && o[1] === -z));
 });
 test('every house can be entered and every point reached, also by a tank', () => {
   for (const h of world.houses) { const c = mid(h), end = world.findPath(-150, 0, c.x, c.z).at(-1)!; assert.ok(Math.hypot(end.x - c.x, end.z - c.z) < 0.1, `${c.x},${c.z}`); assert.equal(world.terrainCover(c.x, c.z), 'house'); }

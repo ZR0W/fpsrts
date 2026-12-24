@@ -1,9 +1,10 @@
 // Officers and the squads they lead on foot. He joins as one more man, with his own body and health, and takes over the squad's
-// special weapon just as it is; the soldier who had it carries a rifle meanwhile. Whoever leads a squad has that weapon, so when he goes
+// special weapon just as it is; the soldier who had it carries what the rest of the crew do meanwhile. Whoever leads a squad has that weapon, so when he goes
 // it passes to the next officer who leads, or back to a soldier. Rounds, reloads and set-up stay with the weapon, so coming and going gains nothing.
 // Driving a vehicle is different, as he sits inside it: see joinSquad() in game.ts.
 import { fullAmmo } from '../shared/control.ts';
 import { LEAD, PINNED, PLAYER, TYPES, WEAP, type WeaponKey } from '../shared/defs.ts';
+import { setLeader } from './buffs.ts';
 import { fought } from './medic.ts';
 import type { Game, Player, Soldier, Squad } from './game.ts';
 
@@ -14,10 +15,16 @@ const SWAP = 0.35;
 
 /** the squad's own men who are alive, without officers: what counts for its strength and for filling it up */
 export const soldiersOf = (sq: Squad) => sq.men.filter(m => m.alive && !m.officer);
+/** What the next man of this squad without its special weapon carries. A crew's two kinds take turns: whichever fewer of the others (all but `him`) have. Even,
+ *  the squad's number decides, so that teams with a single such man differ. No random numbers, so matches replay */
+export function armFor(sq: Squad, him?: Soldier): WeaponKey {
+  const { weapon: a, second: b } = TYPES[sq.type], n = (w: WeaponKey) => sq.men.filter(m => m.alive && m !== him && m.w === w).length; if (!b) return a;
+  const d = n(a) - n(b); return d < 0 || (d === 0 && sq.id % 2 === 0) ? a : b;
+}
 /** is this man a player who leads his squad? */
 const leads = (s: Soldier) => !!s.ctl && s.sq?.leader === s.ctl;
 
-// ---------- what his lead is worth to the computer's side of things; the rest is in shared/lead.ts ----------
+// ---------- what his lead is worth to the computer's side of things; what the whole squad gains is in buffs.ts, the rest in shared/lead.ts ----------
 /** riflemen whose leader is a player keep firing while pinned */
 export const steady = (sq: Squad | null) => sq?.type === 'rifle' && !!sq.leader;
 /** how often a suppressed squad's shots still hit */
@@ -41,7 +48,7 @@ function pass(sq: Squad, a: Soldier, b: Soldier) {
 export function stepIn(g: Game, p: Player, sq: Squad) {
   const o = p.officer!, T = TYPES[sq.type], gun = T.heavy && sq.men.find(m => m.alive && !m.ctl && m.w === T.heavy);
   if (!sq.leader) g.takeLead(p, sq);
-  if (gun) { pass(sq, gun, o); arm(gun, T.weapon); gun.cd = SWAP; } else { arm(o, T.weapon); o.cd = Math.max(o.cd, SWAP); }
+  if (gun) { pass(sq, gun, o); arm(gun, armFor(sq, gun)); gun.cd = SWAP; } else { arm(o, armFor(sq)); o.cd = Math.max(o.cd, SWAP); }
   o.sq = sq; sq.men.push(o); g.takeBody(p, o, true);
 }
 
@@ -49,14 +56,14 @@ export function stepIn(g: Game, p: Player, sq: Squad) {
 export function stepOut(g: Game, p: Player) {
   const o = p.officer!, sq = o.sq!, heavy = TYPES[sq.type].heavy; g.handBack(p, o); // which puts the state of a gun into the squad
   sq.men = sq.men.filter(m => m !== o); o.sq = null; o.moving = false; let men = sq.men.filter(m => m.alive); if (men[0]) men[0].acted = Math.max(men[0].acted, fought(o)); // the fight he was in is still theirs
-  if (sq.leader === p) { g.settle(sq); sq.leader = men.find(m => m.ctl)?.ctl ?? null; }
+  if (sq.leader === p) { g.settle(sq); setLeader(sq, men.find(m => m.ctl)?.ctl ?? null); }
   let at: Soldier | undefined; const next = sq.leader;
   if (men.length && heavy && o.w === heavy) {
     const far = (m: Soldier) => (m.x - o.x) ** 2 + (m.z - o.z) ** 2; at = next?.ent ?? men.reduce((a, m) => (far(m) < far(a) ? m : a));
     if (next) g.handBack(next, at); pass(sq, o, at); if (next) g.takeBody(next, at, true); o.cd = SWAP;
   }
   if (next && next !== p && at) g.say(`You lead the ${TYPES[sq.type].name} now, and have its ${WEAP[heavy!].name}`, { player: next.id });
-  arm(o, 'smg'); o.cd = Math.max(o.cd, SWAP);
+  arm(o, 'revolver'); o.cd = Math.max(o.cd, SWAP);
   if (!men.length) sq.alive = false; // he was the last of them
   else if (!next) g.unled(sq, at ?? o, at ? 0.5 : 0);
 }

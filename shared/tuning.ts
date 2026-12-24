@@ -1,7 +1,7 @@
 // Which balance values the host can change while playing (a cheat), what each one means, and its limits. The values
 // themselves are in config/. Every number there must be listed here or skipped on purpose: starting the game checks it.
 import { clamp, DAMAGE_KINDS, type DamageKind } from './defs.ts';
-import { COMBAT, COVER, CROUCH, ECONOMY, FIRE, GRENADE, GROUND, HMG, HQ_GUN, LEAD, MORTAR, PINNED, PRONE, RECEIVED, REPAIR, SATCHEL, SIGHT, SLOPE, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, WADE, WALLS, WIRE } from './config/rules.ts';
+import { COMBAT, COVER, CROUCH, ECONOMY, FIRE, GRENADE, GROUND, HMG, HQ_GUN, LEAD, MORTAR, PINNED, PRONE, RECEIVED, REPAIR, SATCHEL, SIGHT, SLOPE, SMOKE, SQUAD, STRIKE, STUCK, SUPPLY, VIEW, WADE, WALLS, WIRE } from './config/rules.ts';
 import { BRIDGE, DUMP, MORTAR_PIT, TOWER } from './config/setpieces.ts';
 import { OFFICER, PLAYER, TYPES } from './config/units.ts';
 import { WEAP } from './config/weapons.ts';
@@ -19,7 +19,8 @@ const kinds = (at: string, spec: (name: string) => Spec) => Object.fromEntries((
 const TAKES = kinds('takes', n => share(`${n} damage taken (×)`)), HURTS = kinds('dmg', n => [`${n} damage`, 0, 5000]);
 const UNIT: Record<string, Spec> = {
   cost: ['Cost (manpower)', 0, 1500, true], build: ['Build time (s)', 0.5, 120], men: ['Men', 1, 10, true], hp: ['Health (each)', 1, 10000], speed: ['Speed (m/s)', 0.5, 20],
-  ...TAKES,
+  ...TAKES, hit: ['How often the computer’s shots hit it (×)', 0, 5], taken: ['Damage received, of every kind (×)', 0, 5],
+  'nerve.suppressed': ['Suppressed above', 0.1, 40], 'nerve.pinned': ['Pinned above', 0.1, 40], 'nerve.resist': ['Resistance to suppression: divides what comes in', 0.05, 20],
   'drive.max': ['Player: top speed (m/s)', 0.5, 30], 'drive.rev': ['Player: reverse speed (m/s)', 0.5, 20], 'drive.acc': ['Player: acceleration', 0.5, 30], 'drive.turn': ['Player: turning (rad/s)', 0.1, 6], 'drive.aiTurn': ['Computer: turning (rad/s)', 0.1, 6],
   'drive.hitR': ['Hitbox: radius (m)', 0.2, 4], 'drive.h': ['Hitbox: height (m)', 0.5, 6],
 };
@@ -27,9 +28,9 @@ const WEAPON: Record<string, Spec> = {
   ...HURTS, range: ['Range the computer opens fire at (m)', 1, 200], min: ['Minimum range (m)', 0, 100], acc: ['Computer: chance to hit up close', 0, 0.95], accFar: ['Computer: share of that left at full range', 0, 1],
   miss: ['Computer: scatter (m)', 0, 30], missPer: ['Computer: extra scatter per metre', 0, 1], fallFrom: ['Full damage up to (m)', 0, 500], fallTo: ['Damage stops dropping at (m)', 0, 500], fallMin: ['Share of damage left there', 0, 1],
   radius: ['Explosion: radius (m)', 0, 30], edge: ['Explosion: share of damage at the edge', 0, 1], reach: ['Bullet and anti-armor damage: reaches vehicles within (m)', 0, 30], rof: ['Shots a second', 0.05, 20], crewGap: ['Computer: seconds between shots', 0.2, 60], mag: ['Shots before reloading', 1, 500, true], reload: ['Reload time (s)', 0.1, 30],
-  supp: ['Suppression from each shot', 0, 5], setup: ['Set-up time (s)', 0.1, 20], speed: ['Flight speed (m/s)', 5, 200], spread: ['Player: spread (rad)', 0, 0.3], adsSpread: ['Player: share of spread when aiming', 0, 1], kick: ['Player: recoil (rad)', 0, 0.3], 'scope.0': ['Lowest zoom (×)', 1, 20], 'scope.1': ['Highest zoom (×)', 1, 20],
+  supp: ['Suppression from each shot up close, or in the middle of the explosion', 0, 20], suppFar: ['Share of a shot’s suppression left at full range', 0, 2], gone: ['Bullets vanish after (m)', 1, 500], moveMiss: ['Scatter while the vehicle moves (×)', 0, 20], setup: ['Set-up time (s)', 0.1, 20], speed: ['Flight speed (m/s)', 5, 200], spread: ['Player: spread (rad)', 0, 0.3], adsSpread: ['Player: share of spread when aiming', 0, 1], kick: ['Player: recoil (rad)', 0, 0.3], 'scope.0': ['Lowest zoom (×)', 1, 20], 'scope.1': ['Highest zoom (×)', 1, 20],
 };
-const BLAST = { ...HURTS, radius: WEAPON.radius, edge: WEAPON.edge, reach: WEAPON.reach };
+const BLAST = { ...HURTS, radius: WEAPON.radius, edge: WEAPON.edge, reach: WEAPON.reach, supp: WEAPON.supp };
 const RULES: Record<string, [title: string, values: object, specs: Record<string, Spec>]> = {
   officer: ['Officer', OFFICER, { hp: ['Health', 1, 10000], heal: ['Healing at HQ (health/s)', 0, 1000], rest: ['Healing anywhere, out of combat (health/s)', 0, 1000], quiet: ['That healing starts after quiet seconds', 0, 120], respawn: ['Seconds until a new one arrives', 0.5, 120], ...TAKES }],
   player: ['Any player on foot', PLAYER, { speed: ['Walking speed (m/s)', 0.5, 20], sprint: ['Sprinting (×)', 1, 5], aimSpeed: ['Speed while aiming (×)', 0.05, 2], moveSpread: ['Spread while moving (×)', 0, 10], suppSpread: ['Spread while suppressed (×)', 0, 10], hit: ['How often the computer hits you (×)', 0, 3] }],
@@ -46,12 +47,13 @@ const RULES: Record<string, [title: string, values: object, specs: Record<string
   combat: ['Hitting and damage', COMBAT, { vary: ['Computer: damage varies by (±)', 0, 1], most: ['Computer: no shot hits more often than', 0, 1], atVehicle: ['Computer: accuracy against vehicles (×)', 0, 5], fromMovingVehicle: ['Computer: accuracy from a moving vehicle (×)', 0, 5], retreatDmg: share('Blast and anti-armor damage taken while retreating (×)') }],
   walls: ['Walls, sandbags and window sills', WALLS, TAKES],
   cover: ['Cover from blasts', COVER, { blast: ['Blast damage to men in cover (×)', 0, 2], houseBlast: ['Blast damage to men in buildings (×)', 0, 2], vehicle: ['A vehicle gives cover within (m)', 0, 20] }],
-  pinned: ['Suppressed squads', PINNED, { at: ['Suppressed above', 0.1, 20], fade: ['Suppression lost each second', 0, 5], aim: ['Their own accuracy (×)', 0, 2], move: ['Squad speed (×)', 0, 2], walk: ['Player speed (×)', 0, 2], reload: ['Bazooka and mortar reload speed (×)', 0.05, 3], wild: ['Bazooka and mortar scatter (×)', 0, 10] }],
-  stuck: ['Pinned squads (heavy MG only)', STUCK, { at: ['Pinned above', 0.1, 20], most: ['Suppression goes no higher than', 0.1, 40], crawl: ['Player speed, if crawling is not slower (×)', 0, 2], near: ['Each round suppresses squads within (m)', 0, 50] }],
+  pinned: ['Suppressed squads', PINNED, { fade: ['Share of the suppression that fades each second', 0, 5], hold: ['Over once the meter is below this share of where it began', 0.05, 1], aim: ['Their own accuracy (×)', 0, 2], move: ['Squad speed (×)', 0, 2], walk: ['Player speed (×)', 0, 2], reload: ['Bazooka and mortar reload speed (×)', 0.05, 3], wild: ['Bazooka and mortar scatter (×)', 0, 10] }],
+  stuck: ['Pinned squads', STUCK, { most: ['Suppression goes no higher than', 0.1, 40], crawl: ['Player speed, if crawling is not slower (×)', 0, 2], near: ['Each heavy MG round suppresses squads within (m)', 0, 50] }],
   hmg: ['Heavy MG crews', HMG, { arc: ['Arc to either side (rad)', 0.05, 3.14], wait: ['Seconds before they turn', 0, 30], pack: ['Seconds to pack up', 0, 30], calm: ['Quiet seconds before they turn back', 0, 120] }],
-  lead: ['Leading a squad', LEAD, { aim: ['Riflemen: accuracy while suppressed (×)', 0, 2], setup: ['HMG: seconds to set up or pack in', 0.1, 20], arc: ['HMG: arc to either side (rad)', 0.05, 3.14], hidden: ['Sniper: how often the computer hits him (×)', 0, 3], load: ['Bazooka: reload speed (×)', 0.1, 5] }],
+  lead: ['Leading a squad', LEAD, { aim: ['Riflemen: accuracy while suppressed (×)', 0, 2], setup: ['HMG: seconds to set up or pack in', 0.1, 20], arc: ['HMG: arc to either side (rad)', 0.05, 3.14], hidden: ['Sniper: how often the computer hits him (×)', 0, 3], load: ['Bazooka: reload speed (×)', 0.1, 5], hit: ['Whole squad: how often the computer’s bullets hit it (×)', 0, 5], taken: ['Whole squad: damage received, of every kind (×)', 0, 5], pace: ['Whole squad: speed (×)', 0.1, 5] }],
   wade: ['In water', WADE, { hit: ['Damage received from bullets (×)', 0, 5], body: ['Width to a player’s bullets (m)', 0.1, 3] }],
   sight: ['Sight', SIGHT, { man: ['Men and vehicles see (m)', 5, 300], sniper: ['Snipers see (m)', 5, 300] }],
+  view: ['How far officers see', VIEW, { fog: ['Fog begins at (m)', 0, 300], eye: ['Fog hides everything beyond (m)', 10, 500], scoped: ['… through a scope or binoculars, which ping as far (m)', 10, 500] }],
   squad: ['Squads', SQUAD, { retreat: ['Retreating speed (×)', 0.5, 5], reinforceCost: ['Reinforcing: manpower a man', 0, 500, true], reinforceTime: ['Reinforcing: seconds a man', 0.1, 60], heal: ['Healing at HQ (health/s)', 0, 1000] }],
   repair: ['Vehicle repair', REPAIR, { after: ['Starts after quiet seconds', 0, 120], rate: ['Health a second', 0, 1000] }],
   hqGun: ['HQ guns', HQ_GUN, { ...HURTS, radius: WEAPON.radius, edge: WEAPON.edge, acc: ['Chance to hit', 0, 1], gap: ['Seconds between shots', 0.05, 30], reach: ['Reach beyond the HQ zone (m)', 0, 100] }],
@@ -67,7 +69,7 @@ const RULES: Record<string, [title: string, values: object, specs: Record<string
 export const ruleTitle = (k: string) => RULES[k][0];
 
 /** values nobody can change: they would do nothing, or the map is built around them */
-const SKIP = (path: string, def: StatValue) => /\.drive\.r$|^units\.truck\.(cost|build|men)$|^units\.(jeep|tank)\.men$|^weapons\.truck\.|^weapons\.binoc\.(?!scope)|^weapons\.grenade\.(range|reload)$|^weapons\.satchel\.(range|rof|mag|reload|kick)$|^weapons\.smoke\.(dmg\.\w+|range|reload|supp)$/.test(path) || (/^weapons\..*\.(acc|spread)$/.test(path) && def === 0);
+const SKIP = (path: string, def: StatValue) => /\.drive\.r$|^units\.(jeep|tank|truck)\.nerve\.pinned$|^units\.truck\.(cost|build|men)$|^units\.(jeep|tank)\.men$|^weapons\.truck\.|^weapons\.binoc\.(?!scope)|^weapons\.grenade\.(range|reload)$|^weapons\.satchel\.(range|rof|mag|reload|kick)$|^weapons\.smoke\.(dmg\.\w+|range|reload|supp)$/.test(path) || (/^weapons\..*\.(acc|spread)$/.test(path) && def === 0);
 
 interface Slot extends Field { obj: Record<string, unknown>; key: string }
 const SLOTS = new Map<string, Slot>();

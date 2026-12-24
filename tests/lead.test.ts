@@ -33,9 +33,9 @@ test('he joins as one more man, where he stands, with his own health, and takes 
   for (const type of foot) {
     const { g, me } = field(), q = squad(g, type), T = TYPES[type], heavy = T.heavy, was = [...q.men]; me.ent!.hp = 150; me.ent!.lastCombat = g.t; put(me, 0, 0); press(g, me, BTN.USE);
     assert.equal(me.ent, me.officer); assert.equal(me.ent!.sq, q); assert.ok(!me.ent!.inactive); near(me.ent!.x, 0, 0.01); assert.equal(q.men.length, T.men + 1); assert.ok(was.every(m => m.alive && q.men.includes(m)));
-    assert.equal(me.ent!.hp, 150); assert.equal(me.ent!.maxhp, OFFICER.hp); assert.equal(me.c.wpn, heavy ?? 'rifle'); assert.equal(me.ent!.w, me.c.wpn); if (heavy) assert.equal(holds(q, heavy).length, 1, 'one gun, not two'); assert.equal(holds(q, 'rifle').length, heavy ? T.men : T.men + 1);
-    assert.deepEqual([...kitOf(type, me.c.wpn)], heavy ? [heavy] : ['rifle', 'smg'], 'none of his own things'); for (const b of [BTN.SLOT2, BTN.SLOT3, BTN.SLOT4, BTN.SLOT5]) press(g, me, b); assert.ok(['rifle', 'smg', heavy].includes(me.c.wpn));
-    press(g, me, BTN.USE); assert.equal(me.ent!.sq, null); assert.equal(me.ent!.w, 'smg'); assert.equal(me.c.wpn, 'smg'); assert.deepEqual(q.men, was); if (heavy) assert.equal(holds(q, heavy).length, 1); assert.equal(q.leader, null); assert.ok(q.alive);
+    assert.equal(me.ent!.hp, 150); assert.equal(me.ent!.maxhp, OFFICER.hp); assert.equal(me.c.wpn, heavy ?? 'rifle'); assert.equal(me.ent!.w, me.c.wpn); if (heavy) assert.equal(holds(q, heavy).length, 1, 'one gun, not two'); assert.equal(heavy ? holds(q, 'srifle').length + holds(q, 'ssmg').length : holds(q, 'rifle').length, heavy ? T.men : T.men + 1);
+    assert.deepEqual([...kitOf(type, me.c.wpn)], heavy ? [heavy] : ['rifle', 'revolver'], 'none of his own things'); for (const b of [BTN.SLOT2, BTN.SLOT3, BTN.SLOT4, BTN.SLOT5]) press(g, me, b); assert.ok(['rifle', 'revolver', heavy].includes(me.c.wpn));
+    press(g, me, BTN.USE); assert.equal(me.ent!.sq, null); assert.equal(me.ent!.w, 'revolver'); assert.equal(me.c.wpn, 'revolver'); assert.deepEqual(q.men, was); if (heavy) assert.equal(holds(q, heavy).length, 1); assert.equal(q.leader, null); assert.ok(q.alive);
   }
 });
 test('hits do him the harm they do an officer, not a man of that squad', () => {
@@ -43,8 +43,8 @@ test('hits do him the harm they do an officer, not a man of that squad', () => {
   applyTuning({ 'units.sniper.hp': 150 }); g.retuned(); assert.equal(me.ent!.maxhp, OFFICER.hp); assert.equal(esc.maxhp, 150);
 });
 test('the gun he takes over is as its crew left it, and the crew gets it back as he leaves it', () => {
-  const { g, me } = field(), q = squad(g, 'hmg'), gun = q.men[0]; go(g, WEAP.hmg.setup! + 1); gun.ammo = 40; const arc = q.arc!; assert.ok(arc !== null); put(me, gun.x - 1, gun.z); press(g, me, BTN.USE); assert.equal(me.c.ammo.hmg, 40); assert.equal(me.c.set, 1); near(me.c.setDir, arc, 0.01); assert.equal(gun.ammo, WEAP.rifle.mag);
-  gun.ammo = 2; me.c.ammo.hmg = 0; me.c.rel = 3; for (const m of q.men) if (m !== gun && m !== me.ent) m.x = 12; put(me, gun.x + 1, gun.z); press(g, me, BTN.USE); assert.equal(gun.w, 'hmg'); assert.equal(gun.ammo, 0); near(gun.rel, 3, 0.1); assert.ok(q.setupT >= WEAP.hmg.setup!, 'still set up'); press(g, me, BTN.USE); assert.equal(gun.ammo, 2, 'his rifle is as he left it'); near(me.c.rel, 3, 0.2);
+  const { g, me } = field(), q = squad(g, 'hmg'), gun = q.men[0]; go(g, WEAP.hmg.setup! + 1); gun.ammo = 40; const arc = q.arc!; assert.ok(arc !== null); put(me, gun.x - 1, gun.z); press(g, me, BTN.USE); assert.equal(me.c.ammo.hmg, 40); assert.equal(me.c.set, 1); near(me.c.setDir, arc, 0.01); assert.equal(gun.ammo, WEAP[gun.w].mag);
+  gun.ammo = 2; me.c.ammo.hmg = 0; me.c.rel = 3; for (const m of q.men) if (m !== gun && m !== me.ent) m.x = 12; put(me, gun.x + 1, gun.z); press(g, me, BTN.USE); assert.equal(gun.w, 'hmg'); assert.equal(gun.ammo, 0); near(gun.rel, 3, 0.1); assert.ok(q.setupT >= WEAP.hmg.setup!, 'still set up'); press(g, me, BTN.USE); assert.equal(gun.ammo, 2, 'his own weapon is as he left it'); near(me.c.rel, 3, 0.2);
 });
 test('a gun that is set up out of reach has to be set up again, both ways', () => {
   const { g, me } = field(), q = squad(g, 'hmg'); go(g, WEAP.hmg.setup! + 1); const gun = q.men.find(m => m.w === 'hmg')!, other = q.men.find(m => m !== gun)!; for (const m of q.men) if (m !== gun) Object.assign(m, { x: 20, z: 0 }); Object.assign(gun, { x: 24, z: 0 }); put(me, 19, 0); g.joinSquad(me); assert.equal(me.c.wpn, 'hmg'); assert.equal(me.c.set, 0);
@@ -52,10 +52,10 @@ test('a gun that is set up out of reach has to be set up again, both ways', () =
 });
 test('coming and going gains nothing: health, rounds, reloads, throws, the satchel charge', () => {
   for (const type of foot) {
-    const { g, me } = field(), q = squad(g, type), c = () => me.c; me.ent!.hp = 90; me.ent!.lastCombat = g.t; Object.assign(c().ammo, { smg: 4, grenade: 0, smoke: 0, rifle: 1 }); c().satch = 40; const t0 = g.t, heavy = TYPES[type].heavy;
+    const { g, me } = field(), q = squad(g, type), c = () => me.c; me.ent!.hp = 90; me.ent!.lastCombat = g.t; Object.assign(c().ammo, { revolver: 4, grenade: 0, smoke: 0, rifle: 1 }); c().satch = 40; const t0 = g.t, heavy = TYPES[type].heavy;
     join(g, me, q); if (heavy) c().ammo[heavy] = 0; c().rel = 2.5; if (type === 'rifle') c().ammo.rifle = 0; const swaps = 14; for (let i = 0; i < swaps; i++) { press(g, me, BTN.USE); assert.equal(!!me.ent!.sq, i % 2 === 1); }
-    assert.ok(me.ent!.sq === q); assert.equal(me.ent!.hp, 90); assert.equal(q.men.length, TYPES[type].men + 1); assert.equal(c().ammo.smg, 4); assert.equal(c().ammo.grenade, 0); assert.equal(c().ammo.smoke, 0); assert.ok(c().satch <= 40 && c().satch > 40 - (g.t - t0)); assert.equal(c().ammo[heavy ?? 'rifle'], 0, type); assert.ok(c().rel > 1, `${type}: ${c().rel}`);
-    press(g, me, BTN.USE); assert.equal(c().ammo.smg, 4);
+    assert.ok(me.ent!.sq === q); assert.equal(me.ent!.hp, 90); assert.equal(q.men.length, TYPES[type].men + 1); assert.equal(c().ammo.revolver, 4); assert.equal(c().ammo.grenade, 0); assert.equal(c().ammo.smoke, 0); assert.ok(c().satch <= 40 && c().satch > 40 - (g.t - t0)); assert.equal(c().ammo[heavy ?? 'rifle'], 0, type); assert.ok(c().rel > 1, `${type}: ${c().rel}`);
+    press(g, me, BTN.USE); assert.equal(c().ammo.revolver, 4);
   }
   const { g, me } = field(), q = squad(g, 'sniper'); join(g, me, q); press(g, me, 0, 0.5); press(g, me, BTN.TRIG); const cd = me.c.cd; assert.ok(cd > 1.5); press(g, me, BTN.USE); press(g, me, BTN.USE); near(me.c.cd, cd - 2 * DT, 0.05, 'nor the wait for the next shot');
 });
@@ -65,22 +65,22 @@ test('a rifle fires no faster for joining again, and a mortar crew no sooner', (
 });
 test('dying: the gun goes to a soldier as it was, he comes back alone', () => {
   const { g, me } = field(), q = squad(g, 'bazooka'); join(g, me, q); me.c.ammo.bazooka = 0; me.c.rel = 4; g.kill(me.ent!); assert.ok(me.dead); assert.equal(q.men.length, 3); assert.equal(me.officer!.sq, null); assert.equal(q.leader, null); assert.ok(q.alive); const [b] = holds(q, 'bazooka'); assert.equal(b.ammo, 0); assert.equal(b.rel, 4); assert.equal(holds(q, 'bazooka').length, 1);
-  g.order(q, 'move', 20, 0); assert.equal(q.order.k, 'move', 'the commander has it back'); go(g, OFFICER.respawn + 0.3); assert.ok(!me.dead); assert.equal(me.ent, me.officer); assert.equal(me.ent!.hp, OFFICER.hp); assert.equal(me.c.wpn, 'smg'); assert.equal(me.ent!.sq, null);
+  g.order(q, 'move', 20, 0); assert.equal(q.order.k, 'move', 'the commander has it back'); go(g, OFFICER.respawn + 0.3); assert.ok(!me.dead); assert.equal(me.ent, me.officer); assert.equal(me.ent!.hp, OFFICER.hp); assert.equal(me.c.wpn, 'revolver'); assert.equal(me.ent!.sq, null);
 });
 test('losing the connection, leaving the match and taking command all take him out of the squad', () => {
-  { const { g, me } = field(), q = squad(g, 'hmg'); join(g, me, q); me.ent!.hp = 120; me.ent!.lastCombat = g.t; g.setConnected(me, false); assert.equal(q.men.length, 3); assert.equal(holds(q, 'hmg').length, 1); assert.equal(q.leader, null); assert.equal(me.officer!.sq, null); assert.equal(me.officer!.w, 'smg'); go(g, 1); g.setConnected(me, true); assert.equal(me.ent, me.officer); assert.equal(me.ent!.hp, 120); assert.equal(me.c.wpn, 'smg'); assert.equal(me.ent!.ctl, me); }
+  { const { g, me } = field(), q = squad(g, 'hmg'); join(g, me, q); me.ent!.hp = 120; me.ent!.lastCombat = g.t; g.setConnected(me, false); assert.equal(q.men.length, 3); assert.equal(holds(q, 'hmg').length, 1); assert.equal(q.leader, null); assert.equal(me.officer!.sq, null); assert.equal(me.officer!.w, 'revolver'); go(g, 1); g.setConnected(me, true); assert.equal(me.ent, me.officer); assert.equal(me.ent!.hp, 120); assert.equal(me.c.wpn, 'revolver'); assert.equal(me.ent!.ctl, me); }
   { const { g, me } = field(), q = squad(g, 'hmg'); join(g, me, q); g.removePlayer(1); assert.equal(q.men.length, 3); assert.ok(!g.soldiers.includes(me.officer!)); go(g, 1); assert.ok(q.alive); }
-  { const { g } = field(OPEN, true), c = g.players.get(3)!; g.toggleView(c); const hq = g.world.map.hq[0], q = squad(g, 'mortar', hq.x, hq.z); join(g, c, q); g.toggleView(c); assert.ok(c.commanding); assert.equal(c.officer!.sq, null); assert.equal(holds(q, 'mortar').length, 1); assert.equal(q.men.length, 3); g.toggleView(c); assert.equal(c.c.wpn, 'smg'); assert.equal(c.ent!.sq, null); }
+  { const { g } = field(OPEN, true), c = g.players.get(3)!; g.toggleView(c); const hq = g.world.map.hq[0], q = squad(g, 'mortar', hq.x, hq.z); join(g, c, q); g.toggleView(c); assert.ok(c.commanding); assert.equal(c.officer!.sq, null); assert.equal(holds(q, 'mortar').length, 1); assert.equal(q.men.length, 3); g.toggleView(c); assert.equal(c.c.wpn, 'revolver'); assert.equal(c.ent!.sq, null); }
 });
-test('a second officer is one more rifleman; the weapon follows the lead', () => {
-  const { g, me, mate } = field(), q = squad(g, 'hmg'); join(g, me, q); put(mate, q.men[1].x, 1); press(g, mate, BTN.USE); assert.equal(mate.ent!.sq, q); assert.equal(mate.c.wpn, 'rifle'); assert.equal(q.men.length, 5); assert.equal(soldiersOf(q).length, 3); assert.equal(q.leader, me); assert.ok(!told(g, mate).head.me!.sq!.lead);
-  me.c.ammo.hmg = 33; mate.c.ammo.rifle = 2; put(mate, me.c.x + 1, 0); g.events = []; press(g, me, BTN.USE); assert.equal(q.leader, mate); assert.equal(mate.c.wpn, 'hmg'); assert.equal(mate.ent!.w, 'hmg'); assert.equal(mate.c.ammo.hmg, 33); assert.equal(holds(q, 'hmg').length, 1); assert.ok(g.events.some(e => e.e === 'msg' && e.player === 2 && /You lead the HMG Team now/.test(e.text)));
+test('a second officer is one more of the crew; the weapon follows the lead', () => {
+  const { g, me, mate } = field(), q = squad(g, 'hmg'); join(g, me, q); put(mate, q.men[1].x, 1); press(g, mate, BTN.USE); assert.equal(mate.ent!.sq, q); const own = mate.c.wpn; assert.ok(own === 'srifle' || own === 'ssmg', own); assert.equal(q.men.length, 5); assert.equal(soldiersOf(q).length, 3); assert.equal(q.leader, me); assert.ok(!told(g, mate).head.me!.sq!.lead);
+  me.c.ammo.hmg = 33; mate.c.ammo[own] = 2; put(mate, me.c.x + 1, 0); g.events = []; press(g, me, BTN.USE); assert.equal(q.leader, mate); assert.equal(mate.c.wpn, 'hmg'); assert.equal(mate.ent!.w, 'hmg'); assert.equal(mate.c.ammo.hmg, 33); assert.equal(holds(q, 'hmg').length, 1); assert.ok(g.events.some(e => e.e === 'msg' && e.player === 2 && /You lead the HMG Team now/.test(e.text)));
   g.kill(mate.ent!); assert.equal(holds(q, 'hmg').length, 1); assert.equal(q.men.length, 3); assert.equal(q.leader, null);
 });
 test('with all its soldiers dead the squad lives on through him, fills up at HQ to its usual number, and ends when he goes', () => {
   const { g, me } = field(), hq = g.world.map.hq[0], q = squad(g, 'hmg', hq.x, hq.z), T = TYPES.hmg; join(g, me, q); for (const m of soldiersOf(q)) g.kill(m); go(g, 0.2); assert.ok(q.alive); assert.equal(aliveMen(q).length, 1); const mp = g.teams[0].mp = 1000; const inc = g.income; g.income = () => 0;
   assert.ok(g.reinforce(q)); go(g, SQUAD.reinforceTime * T.men + 1); assert.equal(soldiersOf(q).length, T.men); assert.equal(aliveMen(q).length, T.men + 1); assert.equal(mp - g.teams[0].mp, T.men * SQUAD.reinforceCost); assert.ok(!q.refill); assert.ok(!g.reinforce(q)); assert.equal(holds(q, 'hmg').length, 1); g.income = inc;
-  const c = told(g, g.players.get(3)!).head.slow!.cmd!.squads[0]; assert.equal(c.n, 3); assert.equal(c.off, 1); near(c.hp, 1, 0.01); for (const m of soldiersOf(q)) g.kill(m); assert.ok(q.alive); press(g, me, BTN.USE); assert.ok(!q.alive); go(g, 0.1); assert.ok(!g.squads.includes(q)); assert.ok(me.ent!.alive && me.ent!.ctl === me && me.c.wpn === 'smg');
+  const c = told(g, g.players.get(3)!).head.slow!.cmd!.squads[0]; assert.equal(c.n, 3); assert.equal(c.off, 1); near(c.hp, 1, 0.01); for (const m of soldiersOf(q)) g.kill(m); assert.ok(q.alive); press(g, me, BTN.USE); assert.ok(!q.alive); go(g, 0.1); assert.ok(!g.squads.includes(q)); assert.ok(me.ent!.alive && me.ent!.ctl === me && me.c.wpn === 'revolver');
   const r = squad(g, 'rifle', hq.x, hq.z); join(g, me, r); for (const m of soldiersOf(r)) g.kill(m); g.kill(me.ent!); assert.ok(!r.alive);
 });
 test('the supply truck counts soldiers, not him', () => {
@@ -96,7 +96,7 @@ test('officers get better anywhere after some quiet seconds, slowly, and are tol
 });
 test('leading on foot too, but not his men, nor while any of them fights or the squad is suppressed', () => {
   const { g, me } = field(), q = squad(g, 'rifle'); join(g, me, q); me.ent!.hp = 100; q.men[1].hp = 50; go(g, 2); near(me.ent!.hp, 100 + 2 * OFFICER.rest); assert.equal(q.men[1].hp, 50); let was = me.ent!.hp; g.damage(q.men[2], 1, null); go(g, OFFICER.quiet - 0.2); assert.equal(me.ent!.hp, was); go(g, 1.2); near(me.ent!.hp, was + OFFICER.rest);
-  was = me.ent!.hp; q.supp = PINNED.at + 0.5; go(g, 1); assert.ok(me.ent!.hp - was < 0.1); press(g, me, BTN.USE); go(g, 1); assert.ok(me.ent!.hp > was + 2);
+  was = me.ent!.hp; q.supp = TYPES.rifle.nerve.suppressed + 0.5; go(g, 1); assert.ok(me.ent!.hp - was < 0.1); press(g, me, BTN.USE); go(g, 1); assert.ok(me.ent!.hp > was + 2);
   const j = squad(g, 'jeep'); put(me, 0, 0); g.joinSquad(me); assert.ok(me.officer!.inactive); was = me.officer!.hp; go(g, 2); assert.equal(me.officer!.hp, was, 'not at the wheel'); assert.ok(j.alive);
 });
 test('HQ, the truck and his own rest never add up: the fastest counts', () => {
@@ -109,7 +109,7 @@ test('HQ, the truck and his own rest never add up: the fastest counts', () => {
 /** plays the same keys on the server and, from what the server tells the page, on a copy of the body */
 function twin(type: SquadType, script: (i: number) => number, yaw: (i: number) => number, n = 500, second = false) {
   const { g, me, mate } = field(), q = squad(g, type); if (second) join(g, mate, q); join(g, me, q); press(g, me, 0, 0.5); const info = () => told(g, me).head.me!; let c: Ctl = structuredClone(info().c); const out: Ctl[] = [];
-  for (let i = 0; i < n; i += 2) { const m = info(), cmds: Cmd[] = [0, 1].map(k => ({ s: seq++, b: script(i + k), y: wrapA(yaw(i + k)), p: 0 })); me.cmds.push(...cmds.map(x => ({ ...x }))); g.step(DT); for (const x of cmds) if (stepControl(c, x, g.world, { supp: m.supp, pin: m.pin, fast: m.fast, led: m.sq?.lead ? m.sq.type : null, kit: kitOf(m.sq?.type, c.wpn) }) === 'fire') afterShot(c); assert.deepEqual(JSON.parse(JSON.stringify(c)), JSON.parse(JSON.stringify(me.c)), `${type}, step ${i}`); out.push(structuredClone(c)); c = structuredClone(c); }
+  for (let i = 0; i < n; i += 2) { const m = info(), cmds: Cmd[] = [0, 1].map(k => ({ s: seq++, b: script(i + k), y: wrapA(yaw(i + k)), p: 0 })); me.cmds.push(...cmds.map(x => ({ ...x }))); g.step(DT); for (const x of cmds) if (stepControl(c, x, g.world, { supp: m.supp, pin: m.pin, pace: m.sq?.pace, fast: m.fast, led: m.sq?.lead ? m.sq.type : null, kit: kitOf(m.sq?.type, c.wpn) }) === 'fire') afterShot(c); assert.deepEqual(JSON.parse(JSON.stringify(c)), JSON.parse(JSON.stringify(me.c)), `${type}, step ${i}`); out.push(structuredClone(c)); c = structuredClone(c); }
   return out;
 }
 test('page and server agree on every bonus', () => {

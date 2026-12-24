@@ -4,6 +4,7 @@
 // Before shooting a bird may count for anything, the server must decide the hits: docs/birds.md has the steps.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { CLOUD } from './fog.ts';
 import { clamp, lerp, TAU } from '../../shared/defs.ts';
 import type { Vec3, World } from '../../shared/world.ts';
 
@@ -64,9 +65,10 @@ export class Sky {
   constructor(scene: THREE.Scene, world: World) {
     this.world = world; this.flight = new Flight(world); this.o.rotation.order = 'YXZ';
     const many = (g: THREE.BufferGeometry, m: THREE.Material, n: number) => { const im = new THREE.InstancedMesh(g, m, n); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.count = 0; scene.add(im); return im; };
-    // the haze doesn't reach them: at their distance it would swallow them whole
+    // the usual fog would swallow them whole at their distance: see CLOUD in fog.ts
     const lump = (r: number, x: number, y: number, z: number) => { const g = new THREE.IcosahedronGeometry(r, 1).scale(1, 0.8, 1).translate(x, y, z), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, Math.max(-2, p.getY(i))); return g; }; // flat underneath
-    this.clouds = many(mergeGeometries([lump(13, 0, 5, 0), lump(10, 13, 2, 4), lump(9, -13, 2, -3), lump(6, 23, 0, 0), lump(5.5, -21, 0, 3), lump(9, 5, 1, 11), lump(8, -6, 1, -11)])!, new THREE.MeshLambertMaterial({ color: 0xe4ded2, emissive: 0x77736b, flatShading: true, fog: false }), CLOUDS.n);
+    const puffy = new THREE.MeshLambertMaterial({ color: 0xe4ded2, emissive: 0x77736b, flatShading: true }); puffy.defines = CLOUD;
+    this.clouds = many(mergeGeometries([lump(13, 0, 5, 0), lump(10, 13, 2, 4), lump(9, -13, 2, -3), lump(6, 23, 0, 0), lump(5.5, -21, 0, 3), lump(9, 5, 1, 11), lump(8, -6, 1, -11)])!, puffy, CLOUDS.n);
     const paint = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x2c2b28, side: THREE.DoubleSide }); this.body = many(BODY(), paint, BIRDS.most); this.wings = WINGS.map(g => many(g(), paint, BIRDS.most));
     this.feather = many(flat([0, 0, 0.15, 0.045, 0.012, 0.04, 0.03, 0.012, -0.11, 0, 0, -0.16, -0.03, 0.012, -0.11, -0.045, 0.012, 0.04], 0xffffff), new THREE.MeshLambertMaterial({ emissive: 0x8a867c, side: THREE.DoubleSide }), FEATHERS); this.feather.setColorAt(0, DOWN[0]);
   }

@@ -1,14 +1,15 @@
 // What one player is allowed to know. Anything left out here never leaves the server, so a modified client can't show it:
 // a commander gets their own side plus enemies in sight; an officer only gets what isn't hidden behind buildings.
-import { CROUCH, PINNED, SQUAD, REPAIR, TYPES, WEAP } from '../shared/defs.ts';
+import { CROUCH, SQUAD, REPAIR, TYPES, VIEW, WEAP } from '../shared/defs.ts';
+import { seesTo } from '../shared/control.ts';
 import type { PingKind } from '../shared/defs.ts';
 import type { Ent, GameEvent, SelfInfo, SlowInfo, SnapHead, Snapshot, SquadInfo } from '../shared/protocol.ts';
-import { heightOf, lowBody } from './stance.ts';
+import { heightOf, lowBody, stuck, suppressed } from './stance.ts';
 import { soldiersOf } from './lead.ts';
 import { satchelsFor } from './satchel.ts';
-import { aliveMen, type Game, type Player, type Soldier, type Squad } from './game.ts';
+import { aliveMen, type Game, type Order, type Player, type Soldier, type Squad } from './game.ts';
 
-const FIELD_RANGE = 210, LINGER = 0.5; // metres an officer can see; seconds a man stays known after stepping out of sight
+const LINGER = 0.5; // seconds a man stays known after stepping out of sight
 
 export function viewFor(g: Game, p: Player, slow: boolean): Snapshot {
   const view: SnapHead['view'] = p.role === 'spectator' ? 'spec' : p.commanding ? 'cmd' : 'field';
@@ -25,7 +26,7 @@ function canSee(g: Game, p: Player, s: Soldier, view: SnapHead['view']) {
   if (view === 'cmd') return s.team === p.team || g.vis[p.team].has(s);
   if (s === p.ent || (s.sq && s.sq === p.ent?.sq)) return true;
   const { x, z } = p.eye, dx = s.x - x, dz = s.z - z, d = Math.hypot(dx, dz);
-  if (d > FIELD_RANGE) return false;
+  if (d > (p.dead ? VIEW.eye : seesTo(p.c))) return false; // lost in the fog, friend or foe
   // look from the eye and from a step to either side, so nobody pops into view as you round a corner
   const ox = d ? dz / d * 1.5 : 0, oz = d ? -dx / d * 1.5 : 0;
   // A man who is down behind a low wall, by choice or under fire, is left out once less than 5 cm of him shows. The officer's own ducking doesn't count: he could be up again before the next snapshot
@@ -39,7 +40,7 @@ function pack(g: Game, s: Soldier): Ent {
   return {
     id: s.id, sq: s.sq?.id ?? 0, x: s.x, z: s.z, yaw: s.yaw, tyaw: s.vehicle ? s.tyaw : s.w === 'hmg' ? (s.ctl ? s.ctl.c.setDir : s.sq?.arc ?? s.yaw) : 0, hp: s.hp / s.maxhp, color: s.ctl ? s.ctl.color : s.color, w: s.w, team: s.team,
     alive: s.alive, moving: s.moving, officer: s.officer, up: !!setup && (s.ctl ? s.ctl.c.set >= 1 : !!s.sq && s.sq.setupT >= setup), player: !!s.ctl,
-    supp: !!s.sq && s.sq.supp > PINNED.at && s.sq.order.k !== 'retreat', pin: g.stuck(s.sq), crouch: low === 1, prone: low === 2,
+    supp: suppressed(s.sq) && s.sq!.order.k !== 'retreat', pin: stuck(s.sq), crouch: low === 1, prone: low === 2, talk: !!s.ctl && s.alive && (s.ctl.typing || g.t < s.ctl.talkT),
   };
 }
 function hears(g: Game, p: Player, e: GameEvent, view: SnapHead['view'], known: Set<number>) {
@@ -61,19 +62,20 @@ const cov = (g: Game, vehicle: boolean, x: number, z: number, t: Squad['team']) 
 function self(g: Game, p: Player): SelfInfo {
   const s = p.ent!, sq = s.sq, near = g.nearSquadMan(p);
   return {
-    ent: p.dead ? 0 : s.id, hp: p.dead ? 0 : s.hp / s.maxhp, dead: p.dead, wait: p.respawn, ep: p.epoch, seq: p.lastSeq, c: p.c, supp: !!sq && sq.supp > PINNED.at, pin: g.stuck(sq),
+    ent: p.dead ? 0 : s.id, hp: p.dead ? 0 : s.hp / s.maxhp, dead: p.dead, wait: p.respawn, ep: p.epoch, seq: p.lastSeq, c: p.c, supp: suppressed(sq), pin: stuck(sq),
     cov: cov(g, s.vehicle, s.x, s.z, s.team), fast: s.fast, heal: s.rest > 0 || (sq ? sq.men.some(m => m.mended) : s.mended), hq: g.world.inHQ(s.x, s.z, p.team), rep: s.vehicle && s.hp < s.maxhp && g.t - s.lastCombat > REPAIR.after,
-    sq: sq && !p.dead ? { type: sq.type, n: soldiersOf(sq).length, lead: sq.leader === p, state: g.squadState(sq), hp: sq.men.filter(m => !m.officer).map(m => Math.round(m.hp / m.maxhp * 100) / 100) } : null, near: near ? near.sq!.type : null,
+    sq: sq && !p.dead ? { type: sq.type, n: soldiersOf(sq).length, lead: sq.leader === p, pace: sq.mods.pace, state: g.squadState(sq), hp: sq.men.filter(m => !m.officer).map(m => Math.round(m.hp / m.maxhp * 100) / 100) } : null, near: near ? near.sq!.type : null,
   };
 }
 const r1 = (v: number) => Math.round(v * 10) / 10;
 function squadInfo(g: Game, q: Squad, known: Set<number>): SquadInfo {
   const T = TYPES[q.type], men = aliveMen(q), own = soldiersOf(q), o = q.order, path: number[] = [], at = (t: Squad | null) => t && t.alive && t.men.some(m => known.has(m.id)) ? [r1(t.px), r1(t.pz)] : [];
-  if (o.k === 'attack') path.push(...at(o.sq)); else for (const w of q.path) path.push(r1(w.x), r1(w.z));
+  // an order on an officer knows where he was last seen, and nothing since
+  const aim = (n: Order) => (n.seen === null ? at(n.sq) : [r1(n.x), r1(n.z)]); if (o.k === 'attack') path.push(...aim(o)); else for (const w of q.path) path.push(r1(w.x), r1(w.z));
   const v = T.vehicle ? men[0] : null;
   return {
     id: q.id, type: q.type, n: own.length, off: men.length - own.length, hp: own.reduce((a, m) => a + m.hp / m.maxhp, 0) / T.men, x: r1(q.px), z: r1(q.pz), o: o.k, path,
-    q: q.queue.flatMap(n => (n.k === 'attack' ? at(n.sq) : [r1(n.x), r1(n.z)])), nq: q.queue.length, supp: q.supp > PINNED.at && q.order.k !== 'retreat', pin: g.stuck(q), setup: !!T.heavy && q.setupT >= (WEAP[T.heavy].setup ?? 0), moving: q.moving,
+    q: q.queue.flatMap(n => (n.k === 'attack' ? aim(n) : [r1(n.x), r1(n.z)])), nq: q.queue.length, supp: suppressed(q) && q.order.k !== 'retreat', pin: stuck(q), setup: !!T.heavy && q.setupT >= (WEAP[T.heavy].setup ?? 0), moving: q.moving,
     cov: cov(g, !!v, q.px, q.pz, q.team), fill: q.refill && !!men.length ? Math.min(1, q.fillT / SQUAD.reinforceTime) : -1, fast: men.some(m => m.fast), heal: men.some(m => m.mended), rep: !!v && v.hp < v.maxhp && g.t - v.lastCombat > REPAIR.after, lead: q.leader?.id ?? -1, hq: g.world.inHQ(q.px, q.pz, q.team),
   };
 }

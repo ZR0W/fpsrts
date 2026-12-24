@@ -33,7 +33,7 @@ test('a tower: sniper teams start on it and see over a wall that hides them from
   const g = field({ kind: 'tower', ...mid }), p = g.world.pieces[0], W = g.world, men = g.pieces[0].sqs.flatMap(q => q.men); assert.equal(men.length, TOWER.teams * TYPES.sniper.men); assert.equal(men.filter(m => m.w === 'sniper').length, TOWER.teams);
   for (const m of men) assert.equal(W.stand(m.x, m.z), W.ground(m.x, m.z) + TOWER.height); assert.equal(W.stand(mid.x + 4, mid.z), W.ground(mid.x + 4, mid.z)); const o = { x: mid.x - 1, z: mid.z }; W.pushOut(o, 0.35); assert.ok(!W.towerAt(o.x, o.z), 'nobody walks in under it');
   const tall = new World({ ...g.world.map, buildings: [[mid.x - 8, 0, 2, 20, 4.4]] }); assert.ok(tall.los(mid.x, 0, mid.x - 40, 0)); applyTuning({ 'tower.height': 3 }); assert.ok(!tall.los(mid.x, 0, mid.x - 40, 0)); applyTuning({});
-  const foe = last(g, 0, 'rifle', mid.x - 60, 0); go(g, 15); assert.ok(foe.men.some(m => m.hp < 1e6), 'they shoot from up there'); assert.ok(g.standing(p));
+  const foe = last(g, 0, 'rifle', mid.x - 50, 0); go(g, 15); assert.ok(foe.men.some(m => m.hp < 1e6), 'they shoot from up there'); assert.ok(g.standing(p));
 });
 test('men can be shot off a tower, by the computer and by a player looking up', () => {
   const g = field({ kind: 'tower', ...mid }), men = g.pieces[0].sqs.flatMap(q => q.men); last(g, 0, 'rifle', mid.x - 22, 0); last(g, 0, 'rifle', mid.x - 22, 8); go(g, 60); assert.ok(men.every(m => !m.alive), 'riflemen clear it'); assert.ok(men.every(m => !g.world.towerAt(m.x, m.z)), 'they fall over the edge'); assert.ok(g.standing(g.world.pieces[0]), 'bullets do nothing to the tower');

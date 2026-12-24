@@ -25,8 +25,8 @@ const known = (g: Game, id: number) => decodeSnapshot(encodeSnapshot(viewFor(g, 
 const still = (g: Game, team: 0 | 1, type: SquadType, x: number, z: number) => { const q = g.spawnSquad(team, type, x, z); for (const m of q.men) Object.assign(m, { x, z, rel: 1e9 }); return q; };
 
 test('key 5, for an officer on his own only', () => {
-  assert.equal(kitOf(null, 'smg')[4], 'satchel'); for (const t of ['rifle', 'hmg', 'jeep', 'tank'] as const) assert.ok(!kitOf(t, TYPES[t].weapon).includes('satchel'));
-  const { g, me } = field(); press(g, me, BTN.SLOT5); assert.equal(me.c.wpn, 'satchel'); assert.equal(me.ent!.w, 'satchel'); press(g, me, BTN.TRIG | BTN.FIRE | BTN.ADS, 0.3); assert.equal(me.c.ads, 0); assert.ok(!g.events.some(e => e.e === 'shot' || e.e === 'proj')); press(g, me, BTN.SWITCH); assert.equal(me.c.wpn, 'smg');
+  assert.equal(kitOf(null, 'revolver')[4], 'satchel'); for (const t of ['rifle', 'hmg', 'jeep', 'tank'] as const) assert.ok(!kitOf(t, TYPES[t].weapon).includes('satchel'));
+  const { g, me } = field(); press(g, me, BTN.SLOT5); assert.equal(me.c.wpn, 'satchel'); assert.equal(me.ent!.w, 'satchel'); press(g, me, BTN.TRIG | BTN.FIRE | BTN.ADS, 0.3); assert.equal(me.c.ads, 0); assert.ok(!g.events.some(e => e.e === 'shot' || e.e === 'proj')); press(g, me, BTN.SWITCH); assert.equal(me.c.wpn, 'revolver');
 });
 test('hold to plant: letting go, moving or changing weapon starts it over', () => {
   const w = new World(EMPTY), c = newCtl(0, 0, 0, 'satchel'), step = (b: number, secs = 0): FireResult => { let r: FireResult = null; for (let i = 0; i < Math.max(1, Math.round(secs * 60)); i++) r = stepControl(c, { s: 1, b, y: i / 50, p: 0 }, w, { supp: false, kit: kitOf(null, c.wpn) }) ?? r; return r; }, most = SATCHEL.plant - 0.1;
@@ -42,10 +42,14 @@ test('the page works out the same as the server', () => {
   const { g, me } = field(); put(me, 5, 5); const c: Ctl = JSON.parse(JSON.stringify(me.c)), did: FireResult[] = []; const script: [number, number][] = [[BTN.SLOT5, 1], [BTN.FIRE, 60], [BTN.FIRE | BTN.FWD, 5], [BTN.FIRE, 130], [BTN.CROUCH, 1], [BTN.LEFT, 60], [BTN.FWD | BTN.SPRINT, 200], [BTN.SETUP, 1], [0, 30], [BTN.FIRE, 140], [BTN.CROUCH, 2]];
   for (const [b, n] of script) for (let i = 0; i < n; i++) { const cmd = { s: seq++, b, y: 0.5, p: 0.1 }; me.cmds.push(cmd); g.step(DT); did.push(stepControl(c, cmd, g.world, { supp: false, kit: kitOf(null, c.wpn) })); assert.deepEqual(JSON.parse(JSON.stringify(me.c)), JSON.parse(JSON.stringify(c))); } assert.deepEqual(did.filter(Boolean), ['plant', 'detonate']);
 });
-test('what it does: enemies and its owner, not his friends, and the kills are his', () => {
-  const { g, me } = field(); plant(g, me, 10, 0); const foes = still(g, 1, 'rifle', 12, 0), ours = still(g, 0, 'rifle', 11, 1), mate = g.players.get(5)!; put(mate, 10, 2); put(me, 15.5, 0); g.events = []; press(g, me, BTN.SETUP);
-  assert.ok(foes.men.every(m => !m.alive)); assert.ok(ours.men.every(m => m.hp === m.maxhp)); assert.equal(mate.ent!.hp, OFFICER.hp); assert.ok(me.ent!.hp < OFFICER.hp && me.ent!.alive, `owner: ${me.ent!.hp}`); assert.equal(me.kills, 5); assert.ok(g.events.some(e => e.e === 'hurt' && e.player === 1)); assert.equal(g.events.filter(e => e.e === 'hit' && e.player === 1).length, 5, 'hurting himself is no hit');
+test('what it does: everybody near it, his friends too, but only the enemies count for him', () => {
+  const { g, me } = field(); plant(g, me, 10, 0); const foes = still(g, 1, 'rifle', 12, 0), ours = still(g, 0, 'rifle', 11, 1), jeep = still(g, 0, 'jeep', 10, -2).men[0], mate = g.players.get(5)!; put(mate, 10, 2); put(me, 15.5, 0); g.events = []; press(g, me, BTN.SETUP);
+  assert.ok(foes.men.every(m => !m.alive)); assert.ok(ours.men.every(m => !m.alive), 'his own men'); assert.ok(!jeep.alive, 'his own jeep'); assert.ok(mate.dead, 'another officer'); assert.equal(mate.deaths, 1); assert.ok(me.ent!.hp < OFFICER.hp && me.ent!.alive, `owner: ${me.ent!.hp}`); assert.equal(me.kills, 5); assert.ok(g.events.some(e => e.e === 'hurt' && e.player === 1)); assert.equal(g.events.filter(e => e.e === 'hit' && e.player === 1).length, 5, 'hurting himself or his friends is no hit');
   const h = field(); plant(h.g, h.me, 10, 0); press(h.g, h.me, BTN.SETUP); assert.ok(h.me.dead, 'standing on it is the end'); assert.equal(h.me.kills, 0); assert.equal(h.me.deaths, 1); assert.equal(h.g.satchels.length, 0);
+});
+test('friends are shaken by it as well; grenades and shells spare them', () => {
+  const { g, me } = field(); plant(g, me, 10, 0); const near = still(g, 0, 'rifle', 15, 0), wall = near.men.map(m => m.hp); put(me, -40, 0); press(g, me, BTN.SETUP); assert.ok(near.supp > 0); assert.ok(near.men.every((m, i) => m.hp < wall[i]));
+  for (const w of ['grenade', 'mortar', 'cannon', 'bazooka'] as const) { const f = field(), q = still(f.g, 0, 'rifle', 11, 0); (f.g as unknown as { explode(a: object, t: number, s: null, w: object): void }).explode({ x: 10, z: 0 }, 0, null, WEAP[w]); assert.ok(q.men.every(m => m.hp === m.maxhp), w); assert.equal(q.supp, 0); }
 });
 test('jeep, tank, house, tower and dump', () => {
   const beside = (type: SquadType, d: number) => { const { g, me } = field(); plant(g, me, 10, 0); const v = still(g, 1, type, 10 + d, 0).men[0]; put(me, -40, 0); press(g, me, BTN.SETUP); return Math.max(0, v.hp) / v.maxhp; }; assert.equal(beside('jeep', 2), 0); assert.equal(beside('tank', 2), 0, 'against its side'); assert.ok(beside('tank', 3.5) < 0.3, 'at its nose: nearly'); assert.ok(beside('tank', 6) > 0.2);
@@ -69,7 +73,7 @@ test('it is lost when he dies, on his own or in a squad, and the next one takes 
   }
 });
 test('it outlasts joining and leaving a squad, and a lost connection, but not its owner', () => {
-  const { g, me } = field(); plant(g, me, 10, 0); still(g, 0, 'rifle', 11, 0); press(g, me, BTN.USE); press(g, me, BTN.USE); assert.equal(me.ent, me.officer); assert.ok(me.c.laid); press(g, me, BTN.SLOT5); g.setConnected(me, false); go(g, 1); assert.equal(me.ent!.w, 'smg', 'the computer uses his gun'); assert.equal(g.satchels.length, 1); g.setConnected(me, true); assert.ok(me.c.laid); put(me, -30, 0); press(g, me, BTN.SLOT5); press(g, me, 0, 0.4); press(g, me, BTN.SETUP); assert.equal(g.satchels.length, 0);
+  const { g, me } = field(); plant(g, me, 10, 0); still(g, 0, 'rifle', 11, 0); press(g, me, BTN.USE); press(g, me, BTN.USE); assert.equal(me.ent, me.officer); assert.ok(me.c.laid); press(g, me, BTN.SLOT5); g.setConnected(me, false); go(g, 1); assert.equal(me.ent!.w, 'revolver', 'the computer uses his gun'); assert.equal(g.satchels.length, 1); g.setConnected(me, true); assert.ok(me.c.laid); put(me, -30, 0); press(g, me, BTN.SLOT5); press(g, me, 0, 0.4); press(g, me, BTN.SETUP); assert.equal(g.satchels.length, 0);
   still(g, 0, 'rifle', -29, 0); const was = me.c.satch; press(g, me, BTN.USE); assert.ok(was - me.c.satch < 0.1); press(g, me, 0, 2); assert.ok(Math.abs(was - me.c.satch - 2) < 0.2, 'counts down there too');
   const o = field(); plant(o.g, o.me, 10, 0); o.g.setConnected(o.me, false); o.g.kill(o.me.officer!); assert.equal(o.g.satchels.length, 0, 'killed while he was away'); const r = field(); plant(r.g, r.me, 10, 0); r.g.removePlayer(1); assert.equal(r.g.satchels.length, 0); assert.ok(WEAP.satchel.radius);
 });

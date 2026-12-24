@@ -19,7 +19,7 @@ interface Member {
   id: number; token: string; name: string; team: Team; role: Role; color: number; ready: boolean; host: boolean; inMatch: boolean; loaded: boolean;
   conn: Conn | null; goneAt: number;
 }
-interface Conn { ws: WebSocket; ip: string; member: Member | null; budget: number; budgetAt: number; dropped: number; alive: boolean; openedAt: number; marks: number; rallies: number; pingAt: number; rtt: number; /** sent its load times already */ told: boolean }
+interface Conn { ws: WebSocket; ip: string; member: Member | null; budget: number; budgetAt: number; dropped: number; alive: boolean; openedAt: number; marks: number; rallies: number; talks: number; pingAt: number; rtt: number; /** sent its load times already */ told: boolean }
 
 const same = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
 
@@ -41,7 +41,7 @@ export class Room {
 
   // ---------- connections ----------
   connect(ws: WebSocket, ip: string) {
-    const c: Conn = { ws, ip, member: null, budget: 240, budgetAt: performance.now(), dropped: 0, alive: true, openedAt: performance.now(), marks: 0, rallies: 0, pingAt: 0, rtt: 0, told: false };
+    const c: Conn = { ws, ip, member: null, budget: 240, budgetAt: performance.now(), dropped: 0, alive: true, openedAt: performance.now(), marks: 0, rallies: 0, talks: 0, pingAt: 0, rtt: 0, told: false };
     this.conns.add(c);
     ws.on('pong', () => { c.alive = true; if (c.pingAt) c.rtt = Math.max(c.rtt, performance.now() - c.pingAt); c.pingAt = 0; });
     ws.on('close', () => this.disconnected(c));
@@ -62,7 +62,7 @@ export class Room {
     const now = performance.now();
     for (const c of this.conns) {
       if (!c.alive || (!c.member && now - c.openedAt > 60_000)) { c.ws.terminate(); continue; }
-      c.alive = false; c.marks = c.rallies = 0; if (c.ws.readyState === 1) { c.pingAt = performance.now(); c.ws.ping(); }
+      c.alive = false; c.marks = c.rallies = c.talks = 0; if (c.ws.readyState === 1) { c.pingAt = performance.now(); c.ws.ping(); }
     }
   }
 
@@ -145,6 +145,7 @@ export class Room {
     switch (m.t) {
       case 'ping': this.send(c, { t: 'pong', n: m.n }); return;
       case 'chat': this.chat(p, m.text); return;
+      case 'typing': { const g = this.player(p); if (g && (!m.on || ++c.talks <= 10)) this.game!.talk(g, m.on); return; } // also while paused, or he would go on for ever
       case 'leave': this.remove(p, 'Left the room'); return;
       case 'set': this.setMember(p, m); return;
       case 'loaded': p.loaded = true; return;
@@ -155,8 +156,9 @@ export class Room {
     }
   }
   private chat(from: Member, text: string) { // in a match, chat stays within your own team
+    const g = this.player(from); if (g) this.game!.talk(g, false, true);
     const team = this.phase !== 'lobby' && this.phase !== 'results' && from.inMatch;
-    for (const p of this.members) if (!team || (p.inMatch && (p.team === from.team || p.role === 'spectator') && (from.role !== 'spectator' || p.role === 'spectator'))) this.send(p.conn, { t: 'chat', from: from.name, color: from.color, text, team });
+    for (const p of this.members) if (!team || (p.inMatch && (p.team === from.team || p.role === 'spectator') && (from.role !== 'spectator' || p.role === 'spectator'))) this.send(p.conn, { t: 'chat', id: from.id, from: from.name, color: from.color, text, team });
   }
   private setMember(p: Member, m: Extract<ClientMsg, { t: 'set' }>) {
     if (this.phase !== 'lobby') return this.note(p, 'Teams and roles are fixed until the match ends');
@@ -232,7 +234,7 @@ export class Room {
     else if (m.t === 'rally') { if (m.at && ++c.rallies > 8) return; /* each one takes a few searches for a way there */ const why = setRally(g, me.team, m.at); if (why) this.note(p, why); }
     else if (m.t === 'strike') { const why = g.airstrike(me.team, m.x, m.z, m.dir); if (why) this.note(p, why); }
     else if (m.t === 'order') {
-      const sqs = mine(m.ids), foe = m.target ? g.squads.find(q => q.id === m.target && q.alive && q.team !== me.team && q.men.some(s => g.vis[me.team].has(s))) : undefined;
+      const sqs = mine(m.ids), foe = m.target ? g.squads.find(q => q.id === m.target && q.alive && q.team !== me.team && q.men.some(s => g.vis[me.team].has(s))) : m.man ? g.soldiers.find(s => s.id === m.man && s.officer && !s.sq && s.alive && !s.inactive && s.team !== me.team && g.vis[me.team].has(s)) : undefined;
       sqs.forEach((q, i) => {
         if (foe && m.k !== 'stop' && m.k !== 'retreat') return g.order(q, 'attack', 0, 0, foe, m.q);
         const a = i / sqs.length * Math.PI * 2, r = sqs.length > 1 ? 4 + sqs.length : 0; g.order(q, m.k, m.x + Math.cos(a) * r, m.z + Math.sin(a) * r, null, m.q, m.face);

@@ -1,6 +1,8 @@
 # Combat report: squad penalties, suppression, damage, and what an officer could improve
 
-This page describes the game's present rules. It began as a report on the game before the supply truck's medics (commit be026f7). Since then:
+**Out of date since the combat overhaul of December 2026:** suppression, ranges, sight, falloff, the officer's gun, crews' rifles, leading a squad, satchels and tank guns have changed since. See `superpowers/specs/2026-12-23-combat-overhaul-design.md` and `shared/config/`.
+
+This page describes the game's rules before that. It began as a report on the game before the supply truck's medics (commit be026f7). Since then:
 
 - every weapon has three damage numbers (bullet, explosion, anti-armor) in place of one with a type;
 - how a target stands, lies or runs decides what share of a bullet's damage it receives, and the chance to hit is up to the shooter;
@@ -41,6 +43,7 @@ Close-up hit chance: rifle 79%, submachine gun 72%, heavy MG 54%, jeep's MG 50%,
 | Shooter is a moving vehicle | 0.75 | jeep | `COMBAT.fromMovingVehicle` |
 | Shooter stands on a tower | 0.7 | tower crew | `TOWER.aim` |
 | Target is a player (on foot or driving) | 0.7 | bullets | `PLAYER.hit` |
+| Target is in a squad an officer leads on foot (added since) | 0.75 | bullets | `LEAD.hit`, kept in the squad's `mods.hit` |
 | Target is a vehicle | 1.25 | bullets (easier to hit) | `COMBAT.atVehicle` |
 | No shot hits more often than | 95% | bullets | `COMBAT.most` |
 
@@ -98,7 +101,8 @@ For a rifle or sniper rifle a player's penalties are too small to notice. **Lowe
 | Mortar scatter: furthest off (average is half) | 12 m for the first shell on a place, then 8.4, 5.9, 4.1, 2.9 and 2 m, at any distance | none | `MORTAR` in rules, `sim/mortar.ts` |
 | Mortar shell's flight | 1.3 s + 1 s for each 28 m: 3.1 s at 50 m | same | fixed in the code, game:385 |
 | Mortar crews don't aim ahead of walking men | always | he can | game:586 |
-| Rocket and tank shell scatter | up to 0.3 m + 2.5% to either side: 1.05 m at 30 m | tiny; his aim | game:366 |
+| Rocket scatter | up to 0.3 m + 2.5% to either side: 1.05 m at 30 m | tiny; his aim | game:366 |
+| Tank shell scatter (changed since) | up to 0.5 m + 6% to either side: 2.3 m at 30 m; × 3 on the move | 0.012 rad: 0.36 m at 30 m; × 3 while driving or turning the hull | `miss`, `missPer`, `spread`, `moveMiss` |
 | Suppressed or pinned: mortar scatter | × 2.5 | none | `PINNED.wild` |
 | Suppressed or pinned: rocket scatter | × 2.5 | spread × 1.6 | same |
 | Suppressed: reload of mortar and bazooka | half speed | **no penalty** | `PINNED.reload`, game:578, :593 |
@@ -352,7 +356,7 @@ How long a pinned squad of five riflemen lives in the open at 25 m [M, 120 runs]
 - Vehicles receive 60% standing, 50% moving, 30% retreating, on top of what their armor lets through. They get no cover.
 - While a player is on his way down or up he counts as crouching. At a set-up HMG, mortar or bazooka he counts as standing.
 
-Where: `shared/damage.ts` (the sums), and `aiFire`, `playerFire`, `impact`, `explode` and `damage` in game. How the target stands and his cover change a bullet's **damage**, never the hit chance. A supply truck makes men fire and reload 1.35 × as fast within 25 m; it doesn't change damage. Since this report its medics also give men in that circle 5 health a second, once their squad has been out of combat for 6 s. **There is no friendly fire**, except that a satchel charge hurts its owner and a dump hurts both sides.
+Where: `shared/damage.ts` (the sums), and `aiFire`, `playerFire`, `impact`, `explode` and `damage` in game. How the target stands and his cover change a bullet's **damage**, never the hit chance. A supply truck makes men fire and reload 1.35 × as fast within 25 m; it doesn't change damage. Since this report its medics also give men in that circle 5 health a second, once their squad has been out of combat for 6 s. **There is no friendly fire**, except that a satchel charge and a dump hurt both sides.
 
 ### Weapons
 

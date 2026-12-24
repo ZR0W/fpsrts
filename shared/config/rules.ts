@@ -13,13 +13,15 @@ export const COMBAT = { vary: 0.2, most: 0.95, atVehicle: 1.25, fromMovingVehicl
 export const WALLS: { takes: Takes } = { takes: { bullet: 0, explosion: 1.5, piercing: 0.375 } };
 /** in cover, blasts do this much less harm; for bullets see RECEIVED. `vehicle`: metres from a friendly vehicle that count as cover */
 export const COVER = { blast: 0.75, houseBlast: 0.6, vehicle: 4 };
-/** Suppressed (the meter is above `at`; it sinks by `fade` a second) men throw themselves to the ground. That protects them as lying down protects anybody, and no further.
- *  `aim`: how often their own shots still hit, so that a machine gun holds off a squad it no longer kills. `move`, `walk`: pace of
- *  a squad, and of a player. Bazooka and mortar crews reload at `reload` times the speed and scatter `wild` times as wide */
-export const PINNED = { at: 1, fade: 0.4, aim: 0.17, move: 0.8, walk: 0.7, reload: 0.5, wild: 2.5 };
-/** Sustained HMG fire goes further and pins a squad: above `at` it cannot advance (retreat still works) and the computer's men stop shooting; a player is thrown to the ground and only crawls, at `crawl` times his pace unless crawling is slower anyway, and can still shoot.
- *  Nothing but an HMG raises the meter past `at`; `most` is where it ends, high enough to last through a reload. Each HMG round shakes every enemy squad within `near` metres of where it lands */
-export const STUCK = { at: 2.5, most: 4.5, crawl: 0.35, near: 8 };
+/** Every squad has one meter, and every shot and explosion that comes its way adds to it, whatever fired it: `supp` in weapons.ts says how much, `nerve` in units.ts divides it by the squad's
+ *  `resist` and says how high the meter is when the squad counts as suppressed or pinned. It loses the share `fade` of itself a second, so steady fire settles at what comes in a second ÷ `fade`.
+ *  It is over once the meter has sunk to `hold` times that height, so that nobody jumps up and down between two rounds.
+ *  Suppressed men throw themselves to the ground. That protects them as lying down protects anybody, and no further. `aim`: how often their own shots still hit, so that a machine gun
+ *  holds off a squad it no longer kills. `move`, `walk`: pace of a squad, and of a player. Bazooka and mortar crews reload at `reload` times the speed and scatter `wild` times as wide */
+export const PINNED = { fade: 0.4, hold: 0.85, aim: 0.17, move: 0.8, walk: 0.7, reload: 0.5, wild: 2.5 };
+/** Pinned squads cannot advance (retreat still works) and the computer's men stop shooting; a player is thrown to the ground and only crawls, at `crawl` times his pace unless crawling is slower anyway, and can still shoot. Vehicles are never pinned.
+ *  `most`: where the meter ends, the same for all weapons, low enough to get over soon. Each HMG round shakes every enemy squad within `near` metres of where it lands */
+export const STUCK = { most: 4.5, crawl: 0.35, near: 8 };
 /** A mortar crew ranges in. Its first shell on a place lands up to `first` metres off, and `shells` shells later up to `best` metres; an officer's shells land exactly where he aims.
  *  A place is not a man: when the aim moves, it keeps the share of its progress that is left of `keep` metres. A target near the place counts as `stay` metres nearer, so the crew does not hop between two squads.
  *  Moving, packing up, or `quiet` seconds ready to fire without firing, and it starts again */
@@ -29,8 +31,10 @@ export const MORTAR = { first: 12, best: 2, shells: 5, keep: 16, stay: 12, quiet
 export const HMG = { arc: 0.42, wait: 1, pack: 1.4, calm: 5 };
 /** What a player who leads a squad on foot changes, besides his own aim. Riflemen: his men fire on while pinned, and when suppressed hit `aim` times as often as usual instead of PINNED.aim.
  *  HMG: he sets up or packs in within `setup` seconds instead of 1.4, and covers `arc` radians to either side instead of HMG.arc. Sniper: the computer hits him `hidden` times as often instead of PLAYER.hit.
- *  Bazooka: he reloads `load` times as fast, which makes 3.9 s of 5.5. Jeeps and tanks gain nothing. The rules are in shared/lead.ts and sim/lead.ts */
-export const LEAD = { aim: 0.4, setup: 0.8, arc: 0.56, hidden: 0.45, load: 1.41 };
+ *  Bazooka: he reloads `load` times as fast, which makes 3.9 s of 5.5.
+ *  Every squad on foot, himself and other officers in it included, is better while he leads: the computer's bullets hit it `hit` times as often, it receives `taken` times the damage of every
+ *  kind from everybody, and goes `pace` times as fast. Those three are a buff on the squad's own numbers: sim/buffs.ts. Jeeps and tanks gain nothing. The other rules are in shared/lead.ts and sim/lead.ts */
+export const LEAD = { aim: 0.4, setup: 0.8, arc: 0.56, hidden: 0.45, load: 1.41, hit: 0.75, taken: 1, pace: 1.15 };
 /** an officer's grenades. `again`: seconds until a thrown one is replaced; `speed`, `fall`, `lift`: how it flies, and how far above the sight it is thrown (radians) */
 export const GRENADE = { again: 12, speed: 18, fall: 12, lift: 0.22 };
 /** An officer's smoke canisters, thrown like a grenade. Where one lands it marks a confirmed target. `again`: seconds until a thrown one is replaced; `last`: seconds it smokes */
@@ -54,7 +58,10 @@ export const WIRE = { men: 0.25, wheels: 0.3, tracks: 0.85 };
 /** `hit`: men in water receive this much more of a bullet's damage. They have no cover, and can neither duck nor lie down; `body`: how wide they are for a player's bullets, against 0.38 m on land */
 export const WADE = { hit: 1.5, body: 0.6 };
 /** metres at which a man, or a sniper, uncovers the map for his side */
-export const SIGHT = { man: 45, sniper: 70 };
+export const SIGHT = { man: 36, sniper: 55 };
+/** What an officer sees with his own eyes, in metres. The fog begins at `fog` and hides everything from `eye` on; through a scope or binoculars from `scoped` on, and it begins later in proportion.
+ *  The server sends him nobody beyond that, and binoculars ping no further. The commander's view has nothing to do with it */
+export const VIEW = { fog: 20, eye: 110, scoped: 170 };
 /** `retreat`: how much faster than usual a retreating squad runs, however hard it is being shot at */
 export const SQUAD = { retreat: 1.5, reinforceCost: 30, /** seconds at HQ for each man */ reinforceTime: 4, /** health a second at HQ */ heal: 8 };
 /** vehicles mend themselves at `rate` health a second, `after` seconds without fighting */
@@ -68,4 +75,4 @@ export const ECONOMY = { start: 400, most: 1500, base: 225, sector: 28, cap: 12,
  *  circle by `heal` health a second, `quiet` seconds after anybody in their squad last fired or was hit, and never while it is suppressed. Whoever destroys it gains `loot` manpower */
 export const SUPPLY = { first: 120, again: 150, near: 25, rate: 1.35, every: 10, heal: 5, quiet: 6, loot: 300 };
 /** the commander's airstrike: bombs along a strip `len` by `wid` metres, `delay` seconds after the call. A bomb's anti-armor damage counts for vehicles whose hull is within `reach` metres */
-export const STRIKE = { cost: 200, cd: 75, first: 60, delay: 6, len: 40, wid: 11, bombs: 12, gap: 0.11, dmg: { bullet: 0, explosion: 170, piercing: 391 }, radius: 7.5, edge: 0.2, reach: 3.3 };
+export const STRIKE = { cost: 200, cd: 75, first: 60, delay: 6, len: 40, wid: 11, bombs: 12, gap: 0.11, dmg: { bullet: 0, explosion: 170, piercing: 391 }, radius: 7.5, edge: 0.2, reach: 3.3, /** suppression from each bomb, see weapons.ts */ supp: 2.5 };

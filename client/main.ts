@@ -30,7 +30,7 @@ function onMessage(m: ServerMsg) {
   if (m.t === 'room') { room = m; follow(m); }
   else if (m.t === 'denied') { if (!m.form) { text('endwhy', m.why); screen('ended'); return; } endMatch(); room = null; show('lost', false); screen('join'); text('joinerr', m.why); $<HTMLInputElement>('name').value ||= prefs.name; $('name').focus(); }
   else if (m.t === 'tuning') { applyTuning(m.set); tuner.refresh(); match?.command.prices(); }
-  else if (m.t === 'note') toast(m.text); else if (m.t === 'chat') chat(m.from, m.color, m.text, m.team);
+  else if (m.t === 'note') toast(m.text); else if (m.t === 'chat') { chat(m.from, m.color, m.text, m.team); if (m.team) match?.speech.said(m.id, m.text); }
 }
 function chat(from: string, color: number, t: string, team: boolean) {
   const line = () => el('div', {}, team && el('span', { class: 'dim' }, '[team] '), el('b', { css: { color: COLORS[color] ?? '#fff' } }, `${from}: `), t); const log = $('chatlog'); log.append(line()); while (log.childElementCount > 80) log.firstChild!.remove(); log.scrollTop = log.scrollHeight;
@@ -83,7 +83,7 @@ const bind = (id: string, get: () => number, set: (v: number) => void) => { cons
 bind('sens', () => prefs.sens, v => { prefs.sens = v; }); bind('vol', () => prefs.volume, v => { prefs.volume = v; }); const low = $<HTMLInputElement>('low'); low.checked = prefs.low; low.addEventListener('change', () => { prefs.low = low.checked; savePrefs(); stage?.setQuality(prefs.low); });
 $('debug').addEventListener('click', e => { const b = (e.target as HTMLElement).closest('button'); if (b?.dataset.d) { b.blur(); net.send({ t: 'debug', k: b.dataset.d as DebugKey }); } });
 $('joinform').addEventListener('submit', e => { e.preventDefault(); const name = $<HTMLInputElement>('name').value.trim(); if (!name) { text('joinerr', 'Enter a name.'); return; } prefs.name = name; savePrefs(); text('joinerr', ''); net.join(name); });
-const bar = $('chatbar').querySelector('input')!, shut = () => { bar.value = ''; bar.blur(); show('chatbar', false); };
-bar.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { const t = bar.value.trim(); if (t) net.send({ t: 'chat', text: t }); shut(); } else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); shut(); } }); bar.addEventListener('blur', () => show('chatbar', false));
+const bar = $('chatbar').querySelector('input')!, shut = () => { bar.value = ''; bar.blur(); show('chatbar', false); match?.typing(false); };
+bar.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') { const t = bar.value.trim(); if (t) net.send({ t: 'chat', text: t }); shut(); } else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); shut(); } }); bar.addEventListener('blur', () => { show('chatbar', false); match?.typing(false); });
 $('again').addEventListener('click', () => location.reload()); addEventListener('pointerdown', audioInit); addEventListener('contextmenu', e => { if (match) e.preventDefault(); });
 Object.defineProperty(window, '__sc', { value: { get match() { return match; }, get room() { return room; }, get audio() { return audioState(); }, net } }); // for tests and the console; it can only do what the page itself can
