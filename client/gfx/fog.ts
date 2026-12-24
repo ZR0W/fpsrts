@@ -9,10 +9,12 @@ export const SIGNAL_FAR = 1.6;
 export const LIGHT = { FOG_LIGHT: '' };
 /** for signal smoke */
 export const SIGNAL = { FOG_SIGNAL: '' };
+/** for clouds: far beyond what the officer's camera draws, so they lie behind everything else, and it is not their distance that hides them but how low they are: near the horizon they melt into the haze */
+export const CLOUD = { FOG_CLOUD: '' };
 
 const C = THREE.ShaderChunk as Record<string, string>;
 C.fog_pars_vertex = '#ifdef USE_FOG\n\tvarying vec3 vFogAt;\n#endif\n';
-C.fog_vertex = '#ifdef USE_FOG\n\tvFogAt = mvPosition.xyz;\n#endif\n';
+C.fog_vertex = '#ifdef USE_FOG\n\tvFogAt = mvPosition.xyz;\n\t#ifdef FOG_CLOUD\n\t\tgl_Position.z = gl_Position.w * mix( 0.9997, 0.99999, min( 1.0, length( mvPosition.xyz ) / 800.0 ) );\n\t#endif\n#endif\n';
 C.fog_pars_fragment = '#ifdef USE_FOG\n\tuniform vec3 fogColor; varying vec3 vFogAt; uniform float fogNear; uniform float fogFar;\n#endif\n';
 // a far end below 0 is how setField() says that this is an officer's fog
 C.fog_fragment = `#ifdef USE_FOG
@@ -21,6 +23,9 @@ C.fog_fragment = `#ifdef USE_FOG
 		if ( eyeFog ) fogDepth /= ${SIGNAL_FAR.toFixed(2)};
 	#endif
 	float fogFactor = smoothstep( fogNear, abs( fogFar ), fogDepth );
+	#ifdef FOG_CLOUD
+		fogFactor = 1.0 - smoothstep( 0.3, 0.65, dot( normalize( vFogAt ), viewMatrix[ 1 ].xyz ) );
+	#endif
 	#ifdef FOG_LIGHT
 		if ( eyeFog ) gl_FragColor.rgb *= 1.0 - fogFactor; else
 	#endif
@@ -34,7 +39,7 @@ export function setField(f: THREE.Fog, near: number, far: number) { f.near = Mat
 export function hidden(f: THREE.Fog, d: number) { const t = Math.min(1, Math.max(0, (d - f.near) / (-f.far - f.near))); return t * t * (3 - 2 * t); }
 
 /** An overcast sky for the officer: the fog's own color all round, as high as anything on the map reaches out of it, and grey overhead. So nothing stands out against it */
-export class Sky {
+export class Haze {
   private mesh: THREE.Mesh;
   constructor(scene: THREE.Scene, fog: THREE.Color) {
     const g = new THREE.SphereGeometry(10, 24, 24, 0, Math.PI * 2, 0, Math.PI / 2), p = g.attributes.position, top = new THREE.Color(0x8d969c), c = new THREE.Color(), rgb = new Float32Array(p.count * 3);

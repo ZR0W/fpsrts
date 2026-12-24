@@ -11,7 +11,7 @@ import { FIELDS, readStat, type StatValue, type Tuning } from './tuning.ts';
 import type { Vec2, Vec3 } from './world.ts';
 import type { Shot } from './flight.ts';
 
-export const PROTOCOL = 24;
+export const PROTOCOL = 25;
 export const MAX_MESSAGE = 4096; // bytes a client may send at once
 export const CLOSE = { REPLACED: 4001, KICKED: 4002, BAD: 4003, FULL: 4004 } as const;
 
@@ -111,7 +111,7 @@ export type ServerMsg =
 
 /** things that happen at a moment; `player` / `team` limit who may hear of them */
 export type GameEvent =
-  | { e: 'shot'; src: number; a: Vec3; b: Vec3; team: Team; big: boolean; hit: boolean; dust: boolean }
+  | { e: 'shot'; src: number; a: Vec3; b: Vec3; team: Team; big: boolean; hit: boolean; dust: boolean; /** a player's shot: the moment of the match he was seeing */ at?: number }
   | { e: 'shell'; w: 'mortar' | 'grenade' | 'smoke'; src: number; team: Team } & Shot
   | { e: 'proj'; id: number; src: number; a: Vec3; d: Vec3; v: number; team: Team; w: WeaponKey }
   | { e: 'boom'; x: number; z: number; k: number; fire: boolean; /** the projectile that ends here */ id?: number; /** where, if that is well above the ground */ y?: number }

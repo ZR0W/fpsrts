@@ -490,7 +490,7 @@ export class Game {
       best = t; hit = s;
     }
     const b: Vec3 = { x: o.x + d.x * best, y: o.y + d.y * best, z: o.z + d.z * best };
-    this.events.push({ e: 'shot', src: e.id, a: { x: o.x + d.x * 0.8, y: o.y - 0.15, z: o.z + d.z * 0.8 }, b, team: e.team, big: c.wpn === 'hmg', hit: !!hit, dust: true });
+    this.events.push({ e: 'shot', src: e.id, a: { x: o.x + d.x * 0.8, y: o.y - 0.15, z: o.z + d.z * 0.8 }, b, team: e.team, big: c.wpn === 'hmg', hit: !!hit, dust: true, at: when });
     const back = hit ? 0 : Math.min(best, 0.3); // an explosion goes off just in front of a wall, not inside it
     this.impact(w, { x: b.x - d.x * back, y: b.y - d.y * back, z: b.z - d.z * back }, e.team, e, hit, hit ? null : wall.ob, falloff(w, best));
     this.shake(w, e, hit, b, c.wpn === 'hmg' ? STUCK.near : hit ? 0 : 3);

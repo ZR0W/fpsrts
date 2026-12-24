@@ -5,12 +5,12 @@ import { clamp, type WeaponKey } from '../shared/defs.ts';
 import { fileUrl } from './files.ts';
 import { prefs } from './ui.ts';
 
-export type Sound = WeaponKey | 'boom' | 'plane' | 'grass' | 'dirt' | 'wood' | 'soft' | 'metal' | 'stone' | 'plank';
+export type Sound = WeaponKey | 'boom' | 'plane' | 'squawk' | 'grass' | 'dirt' | 'wood' | 'soft' | 'metal' | 'stone' | 'plank';
 /** `near`: the distance in metres at which it has dropped to half */
 interface Kind { vol: number; near: number; files?: [string, number]; rate?: number; tone?: number }
 const KINDS: Partial<Record<Sound, Kind>> = {
   rifle: { vol: 0.6, near: 20 }, srifle: { vol: 0.6, near: 20 }, ssmg: { vol: 0.36, near: 14 }, revolver: { vol: 0.62, near: 16 }, hmg: { vol: 0.5, near: 20 }, jeepmg: { vol: 0.42, near: 18 }, sniper: { vol: 0.75, near: 26 }, mortar: { vol: 0.6, near: 16 }, bazooka: { vol: 0.7, near: 20 }, cannon: { vol: 1, near: 32 }, grenade: { vol: 0.3, near: 5 }, smoke: { vol: 0.3, near: 5 },
-  boom: { vol: 1, near: 30 }, plane: { vol: 0.8, near: 60 },
+  boom: { vol: 1, near: 30 }, plane: { vol: 0.8, near: 60 }, squawk: { vol: 0.7, near: 30 },
   grass: { vol: 0.3, near: 3, files: ['footstep_grass', 4] }, dirt: { vol: 0.2, near: 3, files: ['footstep_concrete', 4], rate: 0.8, tone: 2200 }, wood: { vol: 0.3, near: 3, files: ['footstep_wood', 4] },
   soft: { vol: 0.3, near: 5, files: ['impactSoft_heavy', 3] }, metal: { vol: 0.35, near: 8, files: ['impactMetal_medium', 3] }, stone: { vol: 0.35, near: 7, files: ['impactMining', 3] }, plank: { vol: 0.6, near: 12, files: ['impactPlank_medium', 2], rate: 0.8 },
 };
@@ -49,6 +49,15 @@ function makePlane(rate: number) {
   for (let i = 0; i < d.length; i++) { const t = i / rate, hz = 105 - 22 / (1 + Math.exp(-(t - 3.5) * 5)); a += 2 * Math.PI * hz / rate; n += 0.06 * (Math.random() * 2 - 1 - n); let v = n * 1.5; for (let k = 1; k < 9; k++) v += (Math.sin(a * k) + Math.sin(a * k * 1.013 + k)) / (k + 1); d[i] = v * Math.exp(-((t - 3.5) ** 2) / (t < 3.5 ? 2.6 : 1.1)) * Math.min(1, t * 4, (6 - t) * 2); }
   return level(d, 0.9);
 }
+/** a bird's last word: a startled honk that cracks upwards and is cut off by a soft pop */
+export function makeSquawk(rate: number) {
+  const d = new Float32Array(Math.floor(rate * 0.55)); let a = 0, n = 0;
+  for (let i = 0; i < d.length; i++) {
+    const t = i / rate, hz = 520 + 900 * Math.min(1, t / 0.13) ** 2 - 500 * Math.max(0, t - 0.13) / 0.1 + 45 * Math.sin(t * 2 * Math.PI * 38); a += 2 * Math.PI * hz / rate; n += 0.12 * (Math.random() * 2 - 1 - n); let v = 0; for (let k = 1; k < 7; k++) v += Math.sin(a * k) * (k % 2 ? 1 : 0.6) / k;
+    d[i] = Math.tanh(v * 1.6) * 0.6 * Math.min(1, t / 0.008) * clamp((0.24 - t) / 0.04, 0, 1) + n * 4 * Math.min(1, Math.max(0, t - 0.2) / 0.01) * Math.exp(-Math.max(0, t - 0.2) / 0.06) * Math.min(1, (0.55 - t) / 0.05);
+  }
+  return level(d, 0.9);
+}
 /** one second of running engine that joins up with itself, because every note in it fits a whole number of times */
 function makeEngine(rate: number, hz: number) {
   const d = new Float32Array(rate), notes = Array.from({ length: 22 }, (_, k) => [Math.round(hz * (k + 1) / 2), (k % 2 ? 1 : 0.6) / (k + 2), Math.random() * 7]);
@@ -65,7 +74,7 @@ export function audioInit() { // browsers only allow sound after a click or key 
   try { ac = new AudioContext(); } catch { return; }
   const c = ac, squash = c.createDynamicsCompressor(); squash.threshold.value = -14; squash.ratio.value = 8; squash.attack.value = 0.002; squash.release.value = 0.15; out = c.createGain(); out.connect(squash).connect(c.destination);
   const keep = (k: string, d: Float32Array<ArrayBuffer>) => { const b = c.createBuffer(1, d.length, c.sampleRate); b.copyToChannel(d, 0); bank.set(k, [...(bank.get(k) ?? []), b]); };
-  for (const k in SHOTS) for (let i = 0; i < 2; i++) keep(k, makeShot(SHOTS[k as Sound]!, c.sampleRate)); keep('plane', makePlane(c.sampleRate)); keep('engine0', makeEngine(c.sampleRate, 54)); keep('engine1', makeEngine(c.sampleRate, 32));
+  for (const k in SHOTS) for (let i = 0; i < 2; i++) keep(k, makeShot(SHOTS[k as Sound]!, c.sampleRate)); keep('plane', makePlane(c.sampleRate)); keep('squawk', makeSquawk(c.sampleRate)); keep('engine0', makeEngine(c.sampleRate, 54)); keep('engine1', makeEngine(c.sampleRate, 32));
   for (const k in KINDS) { const f = KINDS[k as Sound]!.files; if (f) void Promise.all(Array.from({ length: f[1] }, async (_, i) => c.decodeAudioData(await (await fetch(fileUrl(`sounds/${f[0]}_00${i}.ogg`))).arrayBuffer()))).then(b => bank.set(k, b)).catch((e: Error) => console.error(`The sound ${f[0]} did not load: ${e.message}`)); }
 }
 /** how a sound at a place reaches you. Yaw 0 looks along +z, where +x is on your left */

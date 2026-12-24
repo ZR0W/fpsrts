@@ -1,6 +1,6 @@
 // Renderer, cameras, light, and the first-person weapon. One Stage lives as long as the page does.
 import * as THREE from 'three';
-import { setField, SIGNAL_FAR, Sky } from './fog.ts';
+import { setField, SIGNAL_FAR, Haze } from './fog.ts';
 import { clamp, CROUCH, isThrown, lerp, PLAYER, VIEW, WEAP, type WeaponKey } from '../../shared/defs.ts';
 import { aimDir, eyeHeight, seesTo, type Ctl } from '../../shared/control.ts';
 import { aimedShot } from '../../shared/flight.ts';
@@ -12,6 +12,7 @@ import { Facing } from './facing.ts';
 import { Fx } from './fx.ts';
 import { RallyFlag } from './rally.ts';
 import { canvasTexture, Scenery } from './scenery.ts';
+import { Sky } from './sky.ts';
 import { Units } from './units.ts';
 
 /** the camera angle for a magnification, measured against the normal view */
@@ -19,17 +20,17 @@ export const zoomFov = (zoom: number) => Math.atan(Math.tan(85 * Math.PI / 360) 
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer; readonly gpu: GpuTimer; readonly scene = new THREE.Scene(); readonly rts = new THREE.PerspectiveCamera(45, 1, 1, 1500); readonly fps = new THREE.PerspectiveCamera(85, 1, 0.05, 300);
-  readonly scenery: Scenery; readonly units: Units; readonly fx: Fx; readonly facing: Facing; readonly rally: RallyFlag; readonly cam = { x: 0, z: 0, h: 95, y: 0 };
-  private sun = new THREE.DirectionalLight(0xfff0dc, 2.5); /** the officer's fog */ readonly fogF = new THREE.Fog(0xbdb5a6, 1, -110); private sky: Sky; private dusk: THREE.Texture; private fogR = new THREE.Fog(0xbdb5a6, 260, 900);
+  readonly scenery: Scenery; readonly units: Units; readonly fx: Fx; readonly sky: Sky; readonly facing: Facing; readonly rally: RallyFlag; readonly cam = { x: 0, z: 0, h: 95, y: 0 };
+  private sun = new THREE.DirectionalLight(0xfff0dc, 2.5); /** the officer's fog */ readonly fogF = new THREE.Fog(0xbdb5a6, 1, -110); private haze: Haze; private dusk: THREE.Texture; private fogR = new THREE.Fog(0xbdb5a6, 260, 900);
   private gun = new THREE.Group(); private guns = {} as Record<WeaponKey, THREE.Object3D>; private arc: AimArc; private ray = new THREE.Raycaster(); private v = new THREE.Vector3(); private bob = 0; private eye = 1.62; private recoil = 0; private world: World;
 
   constructor(canvas: HTMLCanvasElement, world: World) {
     this.world = world; this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.gpu = new GpuTimer(this.renderer.getContext() as WebGL2RenderingContext); this.renderer.shadowMap.enabled = true; this.renderer.toneMapping = THREE.ACESFilmicToneMapping; this.renderer.toneMappingExposure = 1.0;
-    const bg = document.createElement('canvas'); bg.width = 2; bg.height = 256; const g = bg.getContext('2d')!, gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#7f8c96'); gr.addColorStop(0.5, '#b3ada0'); gr.addColorStop(1, '#c9bfa9'); g.fillStyle = gr; g.fillRect(0, 0, 2, 256); this.scene.background = this.dusk = canvasTexture(bg); this.sky = new Sky(this.scene, this.fogF.color);
+    const bg = document.createElement('canvas'); bg.width = 2; bg.height = 256; const g = bg.getContext('2d')!, gr = g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#7f8c96'); gr.addColorStop(0.5, '#b3ada0'); gr.addColorStop(1, '#c9bfa9'); g.fillStyle = gr; g.fillRect(0, 0, 2, 256); this.scene.background = this.dusk = canvasTexture(bg); this.haze = new Haze(this.scene, this.fogF.color);
     this.scene.add(new THREE.HemisphereLight(0xdfe2e6, 0x77706a, 1.7), this.sun, this.sun.target, this.fps); this.fps.rotation.order = 'YXZ';
     const s = this.sun; s.position.set(-95, 80, 55); s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.bias = -0.0008; Object.assign(s.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 20, far: 300 });
-    this.scenery = new Scenery(this.scene, world); this.units = new Units(this.scene, world); this.fx = new Fx(this.scene, world); this.facing = new Facing(this.scene, world); this.rally = new RallyFlag(this.scene, world); this.buildGuns();
+    this.scenery = new Scenery(this.scene, world); this.units = new Units(this.scene, world); this.fx = new Fx(this.scene, world); this.sky = new Sky(this.scene, world); this.facing = new Facing(this.scene, world); this.rally = new RallyFlag(this.scene, world); this.buildGuns();
     this.arc = new AimArc(this.scene, world);
     addEventListener('resize', this.onResize); this.resize();
   }
@@ -39,7 +40,7 @@ export class Stage {
   resize() { this.renderer.setSize(innerWidth, innerHeight, false); this.rts.aspect = this.fps.aspect = innerWidth / innerHeight; this.rts.updateProjectionMatrix(); this.fps.updateProjectionMatrix(); }
   setQuality(low: boolean) { this.renderer.setPixelRatio(low ? 1 : Math.min(devicePixelRatio, 2)); this.sun.castShadow = !low; this.resize(); }
   /** compile shaders and upload textures before the match, so the first seconds don't stutter */
-  async warmUp() { await this.scenery.load().catch((e: Error) => console.error(`The ground texture did not load: ${e.message}`)); this.scene.fog = this.fogF; this.sky.update(true, this.fps.position); await this.renderer.compileAsync(this.scene, this.fps); this.renderer.render(this.scene, this.fps); this.scene.fog = this.fogR; await this.renderer.compileAsync(this.scene, this.rts); this.renderer.render(this.scene, this.rts); }
+  async warmUp() { await this.scenery.load().catch((e: Error) => console.error(`The ground texture did not load: ${e.message}`)); this.scene.fog = this.fogF; this.haze.update(true, this.fps.position); await this.renderer.compileAsync(this.scene, this.fps); this.renderer.render(this.scene, this.fps); this.scene.fog = this.fogR; await this.renderer.compileAsync(this.scene, this.rts); this.renderer.render(this.scene, this.rts); }
 
   private buildGuns() {
     const held = (color: number) => new THREE.MeshLambertMaterial({ color, depthTest: false, transparent: true }); // counted as transparent so that it is drawn after the water, not under it
@@ -92,7 +93,7 @@ export class Stage {
   private setFov(f: number) { if (Math.abs(this.fps.fov - f) > 0.01) { this.fps.fov = f; this.fps.updateProjectionMatrix(); } }
   /** the sun's shadows cover the area around the view, moved in whole steps so their edges don't crawl */
   private follow(field: boolean) { const p = field ? this.fps.position : this.cam, k = 220 / 2048 * 8, x = Math.round(p.x / k) * k, z = Math.round(p.z / k) * k; this.sun.target.position.set(x, 0, z); this.sun.position.set(x - 95, 80, z + 55); }
-  render(field: boolean) { this.scene.fog = field ? this.fogF : this.fogR; this.scene.background = field ? this.fogF.color : this.dusk; this.sky.update(field, this.fps.position); if (!field) this.arc.hide(); this.follow(field); this.gpu.begin(); this.renderer.render(this.scene, field ? this.fps : this.rts); this.gpu.end(); }
+  render(field: boolean) { this.scene.fog = field ? this.fogF : this.fogR; this.scene.background = field ? this.fogF.color : this.dusk; this.haze.update(field, this.fps.position); if (!field) this.arc.hide(); this.follow(field); this.gpu.begin(); this.renderer.render(this.scene, field ? this.fps : this.rts); this.gpu.end(); }
   /** the graphics chip's name */
   chip() { const gl = this.renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); return String(gl.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : gl.RENDERER)).slice(0, 120); }
 }

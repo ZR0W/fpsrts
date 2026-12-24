@@ -2,7 +2,7 @@
 // control to the command view or the field view. It decides nothing about the game; the server does.
 import { clamp, COLORS, CROUCH, lerp, PINGS, sightOf, TAU, TEAMS, WEAP, wrapA, type PingKind, type Team } from '../shared/defs.ts';
 import { decodeSnapshot, type Ent, type GameEvent, type RoomState, type SlowInfo, type SnapHead } from '../shared/protocol.ts';
-import { World } from '../shared/world.ts';
+import { World, type Vec3 } from '../shared/world.ts';
 import { audioInit, ears, snd } from './audio.ts';
 import { Command } from './command.ts';
 import { Field } from './field.ts';
@@ -24,11 +24,11 @@ export class Match {
   private perf: ClientPerf; readonly command: Command; readonly field: Field; readonly foley: Foley; readonly speech = new Speech(this); private told = false; onMenu: (open: boolean, grab?: boolean) => void = () => {};
 
   constructor(net: Net, stage: Stage, world: World, room: RoomState) {
-    this.net = net; this.perf = new ClientPerf(net); this.stage = stage; this.world = world; this.room = room; this.command = new Command(this); this.field = new Field(this); this.foley = new Foley(world);
+    this.net = net; this.perf = new ClientPerf(net); this.stage = stage; this.world = world; this.room = room; this.command = new Command(this); this.field = new Field(this); this.foley = new Foley(world); stage.fx.onFly = (a, b) => this.birds(a, b);
     const L = $('labels'); L.replaceChildren(); this.pointLabels = world.map.points.map(p => { const e = el('div', { class: 'plbl' }, el('span', {}, (p.vp ? '★ ' : '') + p.name), el('div', { class: 'pb' }, el('i'))); L.append(e); return e; }); L.append(...this.pingLabels, this.truckLabel); this.pieceLabels = new PieceLabels(world, L);
     addEventListener('keydown', this.onKey); addEventListener('keyup', this.onKeyUp); addEventListener('blur', this.onBlur); this.last = performance.now(); requestAnimationFrame(this.frame);
   }
-  dispose() { this.alive = false; this.perf.dispose(); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKeyUp); removeEventListener('blur', this.onBlur); this.syncWalls('', true); this.speech.clear(); this.command.dispose(); this.field.dispose(); this.foley.stop(); this.stage.units.clear(); this.stage.facing.update([]); this.stage.rally.update(null, 0); this.stage.fx.clear(); this.stage.fx.waypoints([]); this.stage.scenery.setOwners(this.world.map.points.map(() => -1)); $('labels').replaceChildren(); for (const id of ['rts', 'fps', 'labels', 'debug']) show(id, false); }
+  dispose() { this.alive = false; this.perf.dispose(); removeEventListener('keydown', this.onKey); removeEventListener('keyup', this.onKeyUp); removeEventListener('blur', this.onBlur); this.syncWalls('', true); this.speech.clear(); this.command.dispose(); this.field.dispose(); this.foley.stop(); this.stage.units.clear(); this.stage.facing.update([]); this.stage.rally.update(null, 0); this.stage.fx.clear(); this.stage.sky.clear(); this.stage.fx.waypoints([]); this.stage.scenery.setOwners(this.world.map.points.map(() => -1)); $('labels').replaceChildren(); for (const id of ['rts', 'fps', 'labels', 'debug']) show(id, false); }
   get view() { return this.head?.view ?? null; }
   get isField() { return this.view === 'field'; }
   get frozen() { return this.room.phase !== 'playing' || this.room.paused !== '' || this.menuOpen; }
@@ -44,7 +44,7 @@ export class Match {
     if (Number.isNaN(this.offset) || Math.abs(sample - this.offset) > 0.5) { this.offset = sample; this.frames = []; } else this.offset += (sample - this.offset) * (sample > this.offset ? 0.3 : 0.02);
     if (head.T > (this.frames.at(-1)?.T ?? -1)) this.frames.push({ T: head.T, ents: new Map(ents.map(e => [e.id, e])) }); else if (this.frames.length) this.frames[this.frames.length - 1] = { T: head.T, ents: new Map(ents.map(e => [e.id, e])) };
     if (this.frames.length > 40) this.frames.shift();
-    for (const e of head.ev) if (e.e === 'msg' || e.e === 'hurt' || e.e === 'hit') this.play(e); else this.events.push({ T: head.T, e }); if (this.events.length > 400) this.events.splice(0, 200);
+    for (const e of head.ev) if (e.e === 'msg' || e.e === 'hurt' || e.e === 'hit') this.play(e); else if (e.e === 'shot' && e.at !== undefined && this.isField && e.src === head.me?.ent && !head.me.c.drive) this.birds(e.a, e.b, e.at); /* the rest of your own shot was shown when you fired */ else this.events.push({ T: head.T, e }); if (this.events.length > 400) this.events.splice(0, 200);
     if (head.me) this.field.correct(head.me);
     if (before !== head.view) { this.switchView(); this.perf.reset(); } else this.perf.snapshot(t0);
   }
@@ -72,13 +72,15 @@ export class Match {
   }
   /** what a shooter we can see is holding, so each gun sounds like itself */
   private gunOf(id: number) { const w = this.ents.find(e => e.id === id)?.w; return w && WEAP[w].fallMin !== undefined ? w : undefined; }
+  /** any birds in the way of a shot; `at`: the moment the shooter saw, so that every page finds the same ones */
+  private birds(a: Vec3, b: Vec3, at?: number) { for (const p of this.stage.sky.flight.shoot(a, b, at)) { this.stage.sky.burst(p); this.stage.fx.poof(p.x, p.y, p.z); snd('squawk', p.x, p.z); } }
   private play(e: GameEvent) {
     const fx = this.stage.fx, mine = this.head?.me?.ent, f = this.isField;
     switch (e.e) {
       case 'msg': toast(e.text); break;
       case 'hurt': this.field.hurt(e.d, e.x, e.z); break;
       case 'hit': this.field.hit(e.kill); break;
-      case 'shot': this.stage.units.fired(e.src); if (f && e.src === mine && !this.head?.me?.c.drive) break; if (e.big) fx.streak(e.a, e.b, e.team); else fx.tracer(e.a, e.b, e.team); fx.flash(e.a.x, e.a.y, e.a.z, e.big ? 0.9 : 0.6); if (e.dust) fx.dust(e.b, e.hit); snd(this.gunOf(e.src) ?? (e.big ? 'hmg' : 'rifle'), e.a.x, e.a.z); this.foley.impact(e.b, e.hit, this.ents); break;
+      case 'shot': this.stage.units.fired(e.src); if (f && e.src === mine && !this.head?.me?.c.drive) break; this.birds(e.a, e.b, e.at); if (e.big) fx.streak(e.a, e.b, e.team); else fx.tracer(e.a, e.b, e.team); fx.flash(e.a.x, e.a.y, e.a.z, e.big ? 0.9 : 0.6); if (e.dust) fx.dust(e.b, e.hit); snd(this.gunOf(e.src) ?? (e.big ? 'hmg' : 'rifle'), e.a.x, e.a.z); this.foley.impact(e.b, e.hit, this.ents); break;
       case 'shell': this.stage.units.fired(e.src); fx.shell(e, e.team === this.team, e.w); if (!(f && e.src === mine)) snd(e.w, e.a.x, e.a.z); break;
       case 'proj': this.stage.units.fired(e.src); fx.projectile(e.id, e.a, e.d, e.v); if (!(f && e.src === mine)) { fx.flash(e.a.x + e.d.x * 2, e.a.y, e.a.z + e.d.z * 2, 1.4); snd(e.w, e.a.x, e.a.z); } break;
       case 'boom': if (e.id) fx.endProjectile(e.id); fx.boom(e.x, e.z, e.k, e.y); if (e.fire) fx.fire(e.x, e.z, 40, 0.8); snd('boom', e.x, e.z, false, e.k); if (f) this.field.shake(e.x, e.z); break;
@@ -117,7 +119,7 @@ export class Match {
     else { this.command.update(dt); P.lap('control'); this.fog(dt); P.lap('fog'); Object.assign(ears, { x: st.cam.x, z: st.cam.z, yaw: Math.PI, up: st.cam.h * 0.25 }); st.poseRts(); }
     this.foley.update(this.ents, fxDt, f, f && me && !me.dead ? me.ent : 0, this.field.x, this.field.z);
     if (this.slow) st.scenery.setOwners(this.slow.points.map(p => p.own));
-    st.units.sync(this.ents, { field: f, hideId: hide, driveId: drive, steer, selected: id => this.command.sel.has(id), dt: fxDt }); P.lap('units'); st.facing.update(f ? [] : this.ents, f ? null : this.command.plan); st.rally.update(f ? null : this.slow?.cmd?.rally ?? null, st.cam.h); st.fx.aura(f ? undefined : this.ents.find(e => e.w === 'truck' && e.alive)); st.fx.update(fxDt, f); P.lap('effects'); st.scenery.update(dt, f, this.ents); P.lap('scenery'); if (!f) this.labels(); this.speech.update(); P.lap('labels'); st.render(f); P.lap('render');
+    st.units.sync(this.ents, { field: f, hideId: hide, driveId: drive, steer, selected: id => this.command.sel.has(id), dt: fxDt }); P.lap('units'); st.facing.update(f ? [] : this.ents, f ? null : this.command.plan); st.rally.update(f ? null : this.slow?.cmd?.rally ?? null, st.cam.h); st.fx.aura(f ? undefined : this.ents.find(e => e.w === 'truck' && e.alive)); st.sky.update(this.renderT, fxDt, f ? st.fps.position : null); st.fx.update(fxDt, f); P.lap('effects'); st.scenery.update(dt, f, this.ents); P.lap('scenery'); if (!f) this.labels(); this.speech.update(); P.lap('labels'); st.render(f); P.lap('render');
     if ((this.hud -= dt) <= 0) { this.hud = f ? 0.05 : 0.15; if (f) this.field.hud(); else this.command.hud(); text('net', `${Math.round(this.net.ping)} ms`); P.lap('hud'); }
     P.end(this.head.view, st.gpu, st.renderer.info.render);
   };

@@ -55,6 +55,7 @@ const HERE: Vec3 = { x: 0, y: 0, z: 0 }, AHEAD: Vec3 = { x: 0, y: 0, z: 0 }; // 
 const WHITE = new THREE.Color(0xffffff), WING = [0x6b7562, 0x6e6a5c].map(c => new THREE.Color(c)), FLAME = new THREE.Color(0xffa040), SOOT = new THREE.Color(0x2c2825), SIGNAL = new THREE.Color(0xd8352a), MARKED = TEAMS.map(t => new THREE.Color(t.smoke)), VALID = new THREE.Color(0x7dffb0), DANGER = new THREE.Color(0xff4a3a), PLASTER = new THREE.Color(0xb5a68c), BLOOD = new THREE.Color(0x5a2a22), EARTH = new THREE.Color(0xb8a27a), BLAST = [0x2f2b28, 0x45403a, 0x6a6258].map(c => new THREE.Color(c)), BITS = [0x3a332c, 0x8a7c62].map(c => new THREE.Color(c));
 
 export class Fx {
+  /** told how far each rocket and tank shell flew in a frame */ onFly: (a: Vec3, b: Vec3) => void = () => {};
   private scene: THREE.Scene; private world: World; private streaks: { a: Vec3; d: Vec3; len: number; at: number; team: Team }[] = []; private streakMesh: THREE.InstancedMesh; private box: THREE.Mesh; private timed: Timed[] = []; private fires: Fire[] = []; private shells: { path: Path; t: number; own: boolean; w: Thrown }[] = [];
   private planes: { x: number; y: number; z: number; dir: number; /** seconds since its first bomb landed */ t: number; team: Team; /** where it is drawn */ px: number; py: number; pz: number }[] = []; private bombs: { x: number; y: number; z: number; tx: number; ty: number; tz: number; t: number; T: number }[] = []; private laid: { id: number; x: number; z: number; team: Team }[] = [];
   private tracers: { a: Vec3; b: Vec3; life: number; team: Team }[] = []; private projs = new Map<number, { m: THREE.Mesh; d: Vec3; v: number; life: number; puff: number }>(); private projGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.6, 6).rotateX(Math.PI / 2);
@@ -158,6 +159,8 @@ export class Fx {
     if (own) { const g = this.box.geometry.clone(), mt = (this.box.material as THREE.MeshBasicMaterial).clone(), m = new THREE.Mesh(g, mt); mt.color.copy(DANGER); m.frustumCulled = false; m.renderOrder = 2; this.strip(m, x, z, dir); this.add(m, T + 1, u => { mt.depthTest = this.fieldView; mt.opacity = 0.2 + 0.15 * Math.sin(u * T * 8); }, () => { g.dispose(); mt.dispose(); }); }
     this.planes.push({ x, y: y + PLANE.height, z, dir, t: -T, team, px: x, py: y, pz: z });
   }
+  /** what a bird leaves in the air */
+  poof(x: number, y: number, z: number) { this.flash(x, y, z, 1.6, 0.06); for (let i = 0; i < 5; i++) this.cloud(x + rnd(-0.3, 0.3), y + rnd(-0.3, 0.3), z + rnd(-0.3, 0.3), rnd(-1, 1), rnd(-0.3, 0.8), rnd(-1, 1), 1, 2.4, WHITE, 0.95, rnd(0.6, 1.1)); }
   /** a wall falls */
   crumble(x: number, z: number) {
     const y = this.y(x, z); for (let i = 0; i < 4; i++) this.cloud(x, y + rnd(0.4, 2.2), z, rnd(-1, 1), 0, rnd(-1, 1), 1.6, 4, PLASTER, 0.7, rnd(1.2, 2.4));
@@ -195,7 +198,7 @@ export class Fx {
     this.timed = this.timed.filter(t => { t.life -= dt; if (t.life <= 0) { this.drop(t); return false; } t.tick(1 - t.life / t.max, dt); return true; });
     for (const f of this.flashes) if (f.life > 0 && (f.life -= dt) > 0) this.glow.add(f.x, f.y, f.z, f.size, f.size, WHITE, 1);
     for (const d of this.dusts) if (d.life > 0 && (d.life -= dt) > 0) { const k = 1 - d.life / d.max, w = d.k * (0.5 + k * 2); d.y += dt * 0.6; this.haze.add(d.x, d.y, d.z, w, w, d.color, 0.8 * (1 - k)); }
-    for (const [id, p] of this.projs) { p.m.position.x += p.d.x * p.v * dt; p.m.position.y += p.d.y * p.v * dt; p.m.position.z += p.d.z * p.v * dt; const { x, y, z } = p.m.position; if ((p.puff -= dt) <= 0) { p.puff = 0.03; this.flash(x, y, z, 0.5, 0.06); this.dust({ x, y, z }, false); } if ((p.life -= dt) <= 0) this.endProjectile(id); }
+    for (const [id, p] of this.projs) { const from = { x: p.m.position.x, y: p.m.position.y, z: p.m.position.z }; p.m.position.x += p.d.x * p.v * dt; p.m.position.y += p.d.y * p.v * dt; p.m.position.z += p.d.z * p.v * dt; const { x, y, z } = p.m.position; this.onFly(from, { x, y, z }); if ((p.puff -= dt) <= 0) { p.puff = 0.03; this.flash(x, y, z, 0.5, 0.06); this.dust({ x, y, z }, false); } if ((p.life -= dt) <= 0) this.endProjectile(id); }
     const FL = this.flocks; for (const k in FL) FL[k as keyof typeof FL].start(); const big = field ? 1 : 2.2; // seen from high up, small things are drawn larger
     this.shells = this.shells.filter(s => {
       s.t += dt; const u = s.t / s.path.T; if (u >= 1) return false; if (!field && !s.own && u <= 0.7) return true; const p = alongPath(s.path, s.t, HERE), q = alongPath(s.path, s.t + 0.02, AHEAD), thrown = s.w !== 'mortar';
